@@ -1,0 +1,12 @@
+Welcome to the rogue-ra lab.
+
+In this lab a host that relies on IPv6 Router Advertisements is attacked
+with a forged Router Advertisement, a passive monitor detects the attack,
+and the victim is hardened against it.
+
+Containers: router, victim, attacker, monitor, server.
+
+Full instructions: LAB_DOCS/student-manual.md
+Instructor guide:   LAB_DOCS/instructor-guide.md
+
+Press <enter> to start the lab.

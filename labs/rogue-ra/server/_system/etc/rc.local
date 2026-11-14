@@ -1,0 +1,34 @@
+#!/bin/bash
+#
+# rogue-ra server -- boot configuration
+#
+# The server is a benign IPv6 HTTP server on the second subnet.  It reaches
+# the victim LAN through the legitimate router only.
+#
+set -u
+
+IFACE=$(ip -4 -o addr show | awk '/172\.25\.20\.10\// {print $2}' | head -n1 | cut -d@ -f1)
+
+if [ -z "$IFACE" ]; then
+    echo "rogue-ra: could not locate the server interface" >&2
+    exit 0
+fi
+
+sysctl -w net.ipv6.conf.all.disable_ipv6=0 >/dev/null
+sysctl -w "net.ipv6.conf.${IFACE}.accept_ra=0" >/dev/null
+
+ip -6 addr add 2001:db8:1:2::10/64 dev "$IFACE" 2>/dev/null
+ip -6 route add default via 2001:db8:1:2::1 dev "$IFACE" 2>/dev/null
+
+# token.txt and index.html live in /home/ubuntu.  token.txt has already been
+# parameterized with the per-student secret by the time rc.local runs
+# (waitparam.service orders rc.local after parameterization).
+mkdir -p /srv/www
+cp -f /home/ubuntu/index.html /srv/www/index.html 2>/dev/null
+cp -f /home/ubuntu/token.txt /srv/www/token.txt 2>/dev/null
+chmod a+r /srv/www/* 2>/dev/null
+
+pkill -f "http.server 8080" 2>/dev/null
+cd /srv/www && nohup python3 -m http.server 8080 --bind :: >/var/log/rogue-ra-http.log 2>&1 &
+
+exit 0

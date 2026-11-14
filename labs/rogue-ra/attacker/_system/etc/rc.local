@@ -1,0 +1,22 @@
+#!/bin/bash
+#
+# rogue-ra attacker -- boot configuration
+#
+# The attacker gets a global address on the victim LAN.  It ignores Router
+# Advertisements so that its own routing state stays clean.
+#
+set -u
+
+IFACE=$(ip -4 -o addr show | awk '/172\.25\.10\.66\// {print $2}' | head -n1 | cut -d@ -f1)
+
+if [ -z "$IFACE" ]; then
+    echo "rogue-ra: could not locate the attacker interface" >&2
+    exit 0
+fi
+
+sysctl -w net.ipv6.conf.all.disable_ipv6=0 >/dev/null
+sysctl -w "net.ipv6.conf.${IFACE}.accept_ra=0" >/dev/null
+
+ip -6 addr add 2001:db8:1:1::66/64 dev "$IFACE" 2>/dev/null
+
+exit 0

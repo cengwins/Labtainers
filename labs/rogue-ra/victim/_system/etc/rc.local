@@ -21,6 +21,13 @@ sysctl -w "net.ipv6.conf.${IFACE}.accept_ra_pinfo=1" >/dev/null
 sysctl -w "net.ipv6.conf.${IFACE}.autoconf=0" >/dev/null
 sysctl -w "net.ipv6.conf.${IFACE}.dad_transmits=0" >/dev/null
 
+# The Docker network is IPv6-enabled so that Docker installs the ip6tables
+# forwarding rules.  Remove the automatic ULA address/default route Docker
+# assigned: the victim must learn its only default route from the real
+# router's Router Advertisements.
+ip -6 addr flush dev "$IFACE" scope global 2>/dev/null
+ip -6 route flush default 2>/dev/null
+
 ip -6 addr add 2001:db8:1:1::10/64 dev "$IFACE" 2>/dev/null
 
 exit 0

@@ -15,9 +15,11 @@ Ethernet source (`ll_mac_mismatch`), or when an unknown router appears.
 
 The host defense drops RAs whose Ethernet source is not the real router
 (`ip6tables -m mac`), removes the bogus default route, and installs a static
-default route via the legitimate router.  If the kernel lacks the
-`ip6_tables` filter table, it instead sets `accept_ra=0` on the interface,
-which ignores all Router Advertisements while the static route remains.
+default route via the legitimate router.  It tries the legacy `ip6tables`
+backend and then `ip6tables-nft`, because some kernels/containers provide only
+one of them.  If neither backend can install the rule, it instead sets
+`accept_ra=0` on the interface, which ignores all Router Advertisements while
+the static route remains.
 
 ## Threat model
 
@@ -118,16 +120,27 @@ the goals.
   instance (`labtainer rogue-ra -r`) after a previous run; reusing Docker
   endpoints can leave the router with a random MAC, in which case the attack
   and the defense would not target the legitimate link-local address.
-* **Docker IPv6.** Docker networks are created with IPv4 only.  The lab adds
-  global IPv6 addresses to the container interfaces and uses link-local
-  multicast for RAs; no Docker IPv6 configuration is required.
+* **Docker IPv6.** Both lab networks use `IPV6 yes` in `config/start.config`.
+  Docker therefore creates the bridge networks with IPv6 enabled and installs
+  its ip6tables FORWARD rules.  This is required: on current Docker hosts the
+  IPv6 FORWARD policy is DROP, and a purely IPv4 Docker network has no IPv6
+  ACCEPT rules, so bridged Router Advertisements and Neighbor Discovery
+  packets are silently discarded and the victim never learns a default
+  route.  Docker also assigns a ULA prefix and an automatic IPv6
+  address/default route to each container; the `rc.local` scripts remove
+  those automatic values before adding the lab's `2001:db8:` addresses, so
+  the victim's only default route is the one learned from the real router's
+  RAs.  The `IPV6` network option is a small, opt-in addition to
+  `ParseStartConfig.py` and `CreateSubnets` in `labutils.py`; labs that do
+  not set it are unchanged.
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---------|-------|
 | No default route on the victim | `systemctl status radvd` on the router; `ip -6 addr` on both sides; `sysctl net.ipv6.conf.all.disable_ipv6` |
+| Victim receives no RAs at all | confirm both networks report `EnableIPv6: true` in `docker network inspect`; `docker network ls` should show fresh `victim_lan`/`server_lan` networks.  If an old IPv4-only network survived, run `stoplab` (or `docker network rm victim_lan server_lan`) and start again |
 | Detector sees no packets | run it with `sudo`; check the interface found by the IPv4 address; `tcpdump -i <iface> icmp6` |
 | Attack has no effect | confirm the victim's `accept_ra=1` and `accept_ra_defrtr=1`; confirm the attacker sends from the victim LAN; confirm the router's `VICTIM_LAN` link-local is `fe80::a8bb:ccff:fe00:1` (start a fresh instance with `-r` if not) |
-| Defense cannot install the MAC rule | the fallback sets `accept_ra=0` and keeps the static route; check `defense_rules.txt` |
+| Defense cannot install the MAC rule | both `ip6tables` and `ip6tables-nft` failed; the fallback sets `accept_ra=0` and keeps the static route.  Check `defense_rules.txt` and the `defense.log` line that names the backend used |
 | Benign traffic never succeeds | `curl -g -6 http://[2001:db8:1:2::10]:8080/token.txt` from the victim; check `systemctl status`/`/var/log/rogue-ra-http.log` on the server |

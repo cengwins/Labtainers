@@ -44,9 +44,9 @@ router appears (`unknown_router`).
 `victim/harden_host.sh` installs an `ip6tables` rule that drops RAs whose
 Ethernet source is not the real router, removes the bogus default route, and
 installs a static default route via the legitimate router.  It also pins the
-router's link-local address to its real MAC.  If the kernel does not provide
-the `ip6_tables` filter table, the script falls back to `accept_ra=0` and
-keeps the static route.
+router's link-local address to its real MAC.  The script tries the legacy
+`ip6tables` backend and then `ip6tables-nft`; if neither can install the
+rule, it falls back to `accept_ra=0` and keeps the static route.
 
 ## Layout
 
@@ -80,6 +80,12 @@ before so the fixed MAC addresses in `start.config` are applied.  The first
 start may omit it.  All IPv6 addresses, routes, radvd, and the HTTP server are
 configured from `_system/etc/rc.local`, so no manual setup is required.
 
+The lab uses the opt-in `IPV6 yes` NETWORK option.  The option is implemented
+in this repository by `scripts/labtainer-student/bin/ParseStartConfig.py` and
+`labutils.py`; if only the `labs/rogue-ra` directory is copied into an older
+Labtainers checkout, apply that small change first (it is described in the
+instructor guide).
+
 The student tasks are in `docs/student-manual.md`; the expected results,
 assessment mapping and design notes are in `docs/instructor-guide.md`.
 
@@ -97,6 +103,14 @@ assessment mapping and design notes are in `docs/instructor-guide.md`.
 * Labtainers' `start.config` only assigns IPv4 addresses, so IPv6 is
   configured by the containers themselves at boot.  Interfaces are found by
   their IPv4 address (Docker interface names are not stable).
+* Both NETWORK sections in `config/start.config` use `IPV6 yes`.  This makes
+  Docker create the bridge networks with IPv6 enabled and install its IPv6
+  FORWARD rules.  Without those rules, modern Docker hosts drop bridged IPv6
+  frames because the host's IPv6 FORWARD policy is DROP, so Router
+  Advertisements never reach the victim.  Docker also assigns each network a
+  ULA prefix and each container an automatic address/default route; the
+  startup scripts remove those values so that the victim learns its only
+  default route from the legitimate router's RAs.
 * The router's link-local address (`fe80::a8bb:ccff:fe00:1`) comes from the
   fixed MAC in `start.config`.  Start a fresh instance (`labtainer rogue-ra
   -r`) after a previous run; otherwise Docker may reuse an old endpoint with a

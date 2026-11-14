@@ -177,9 +177,18 @@ class ParseStartConfig():
             self.macvlan_use = None
             self.ip_range = None
             self.tap = None
+            # Optional: create the Docker network with IPv6 enabled.  Labs
+            # that configure IPv6 inside their containers need this so that
+            # Docker installs the matching ip6tables forwarding rules;
+            # otherwise bridged IPv6 frames hit the host's FORWARD policy.
+            self.ipv6 = None
             self.logger = logger
 
         def validate(self):
+            if self.ipv6 is not None and self.ipv6 not in ('yes', 'no'):
+                self.logger.error('bad IPV6 value %s for subnet %s, expected yes or no\n' %
+                                  (self.ipv6, self.name))
+                exit(1)
             if not isalphadashscore(self.name):
                 self.logger.error('bad subnet name %s \n' % (self.name))
                 exit(1)

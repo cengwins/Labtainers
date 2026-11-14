@@ -28,16 +28,25 @@ mkdir -p "$RESULT_DIR"
 echo "starting defense at $(date -Is)" | tee "$LOGFILE"
 
 # Prefer a selective rule: drop RAs whose Ethernet source is not the real
-# router.  If the kernel/container does not provide the ip6_tables filter
-# table, fall back to a static host rule: ignore all Router Advertisements
-# and keep the default route configured below.
+# router.  Try the legacy backend first and then the nft backend, because
+# many current kernels/containers provide only one of the two.  If neither
+# backend can install the rule, fall back to a static host rule: ignore all
+# Router Advertisements and keep the default route configured below.
+IPT6=""
 if sudo ip6tables -I INPUT -p icmpv6 --icmpv6-type 134 \
         -m mac ! --mac-source "$LEGIT_MAC" -j DROP 2>/dev/null; then
-    echo "installed selective ip6tables RA guard (legit MAC $LEGIT_MAC)" | tee -a "$LOGFILE"
+    IPT6="ip6tables"
+elif sudo ip6tables-nft -I INPUT -p icmpv6 --icmpv6-type 134 \
+        -m mac ! --mac-source "$LEGIT_MAC" -j DROP 2>/dev/null; then
+    IPT6="ip6tables-nft"
+fi
+
+if [ -n "$IPT6" ]; then
+    echo "installed selective $IPT6 RA guard (legit MAC $LEGIT_MAC)" | tee -a "$LOGFILE"
 else
     sudo sysctl -w "net.ipv6.conf.${IFACE}.accept_ra=0" >/dev/null
     sudo sysctl -w "net.ipv6.conf.${IFACE}.accept_ra_defrtr=0" >/dev/null
-    echo "ip6tables unavailable; disabled RA acceptance (accept_ra=0)" | tee -a "$LOGFILE"
+    echo "no usable ip6tables backend; disabled RA acceptance (accept_ra=0)" | tee -a "$LOGFILE"
 fi
 
 # Remove any route learned from the attacker and restore the legitimate one.
@@ -58,5 +67,13 @@ else
     echo "defense failed: see defense_ping.txt" | tee -a "$LOGFILE"
 fi
 
-sudo ip6tables -L INPUT -n -v > "$RESULT_DIR/defense_rules.txt" 2>&1
+if [ -n "$IPT6" ]; then
+    sudo "$IPT6" -L INPUT -n -v > "$RESULT_DIR/defense_rules.txt" 2>&1
+else
+    {
+        echo "selective RA guard could not be installed"
+        echo "accept_ra=0 on $IFACE"
+        sysctl "net.ipv6.conf.${IFACE}.accept_ra" 2>/dev/null
+    } > "$RESULT_DIR/defense_rules.txt"
+fi
 exit 0

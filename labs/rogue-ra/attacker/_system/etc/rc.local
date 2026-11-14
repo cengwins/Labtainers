@@ -17,6 +17,11 @@ fi
 sysctl -w net.ipv6.conf.all.disable_ipv6=0 >/dev/null
 sysctl -w "net.ipv6.conf.${IFACE}.accept_ra=0" >/dev/null
 
+# Drop Docker's automatic ULA address/default route; the lab uses its own
+# 2001:db8 addressing (see start.config).
+ip -6 addr flush dev "$IFACE" scope global 2>/dev/null
+ip -6 route flush default 2>/dev/null
+
 ip -6 addr add 2001:db8:1:1::66/64 dev "$IFACE" 2>/dev/null
 
 exit 0

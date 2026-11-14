@@ -31,7 +31,13 @@ Artifacts used by the automated assessment are written to
 
 ## Starting the lab
 
-Start with `labtainer rogue-ra` the first time, or `labtainer rogue-ra -r` if
+Build the lab images once with:
+
+```bash
+rebuild rogue-ra
+```
+
+Then start it with `labtainer rogue-ra`, or with `labtainer rogue-ra -r` if
 the lab has been run before.  `-r` creates a fresh instance so the fixed MAC
 addresses in `start.config` are applied; the router's link-local address
 `fe80::a8bb:ccff:fe00:1` depends on them.
@@ -67,7 +73,7 @@ loss`.  Leave the benign traffic running.
 In the **monitor** terminal:
 
 ```bash
-bash run_detector.sh
+./run_detector.sh
 ```
 
 Wait until the detector prints:
@@ -83,7 +89,7 @@ Do not continue until the legitimate router has been learned.
 In the **attacker** terminal:
 
 ```bash
-bash run_attack.sh
+./run_attack.sh
 ```
 
 The tool prints one `sent RA` line per forged advertisement.  It sends
@@ -95,7 +101,7 @@ are sent from the **attacker's Ethernet address**, with Router Lifetime 0.
 In the **victim** terminal:
 
 ```bash
-bash check_victim.sh
+./check_victim.sh
 tail -n 5 ~/.local/result/benign.log
 ```
 
@@ -113,17 +119,18 @@ ALERT ll_mac_mismatch src_ll=fe80::a8bb:ccff:fe00:1 src_mac=aa:bb:cc:00:00:66
 In the **victim** terminal:
 
 ```bash
-bash harden_host.sh
-bash check_victim.sh
+./harden_host.sh
+./check_victim.sh
 cat ~/.local/result/defense_status.txt
 ```
 
 `harden_host.sh` installs an `ip6tables` RA guard that drops advertisements
 whose Ethernet source is not the real router, removes the bogus default
-route, and installs a static default route via the legitimate router.  If the
-kernel does not provide the `ip6_tables` filter table (some containers and
-WSL kernels do not), the script falls back to `accept_ra=0`, which makes the
-host ignore all Router Advertisements while keeping the static route.
+route, and installs a static default route via the legitimate router.  It
+tries the legacy `ip6tables` backend first and, if that filter table is
+unavailable, the `ip6tables-nft` backend.  Only if neither backend can
+install the rule does it fall back to `accept_ra=0`, which makes the host
+ignore all Router Advertisements while keeping the static route.
 
 `defense_status.txt` should contain `DEFENSE_OK`, `check_victim.sh` should
 show `0% packet loss`, and `benign.log` should return to `RESULT OK`.

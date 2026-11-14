@@ -760,6 +760,7 @@ def CreateSubnets(start_config):
             # Fail means does not exist - then we can create
             macvlan = ''
             ip_range = ''
+            ipv6 = ''
             net_type = 'bridge'
             if subnets[subnet_name].macvlan_use is not None:
                 #iface = GetIface(subnets[subnet_name].macvlan)
@@ -773,12 +774,14 @@ def CreateSubnets(start_config):
                 net_type = 'macvlan'
             if subnets[subnet_name].ip_range is not None:
                 ip_range = '--ip-range %s' % subnets[subnet_name].ip_range 
+            if subnets[subnet_name].ipv6 == 'yes':
+                ipv6 = '--ipv6'
             if subnets[subnet_name].gateway != None:
                 logger.debug(subnets[subnet_name].gateway)
                 subnet_gateway = subnets[subnet_name].gateway
-                command = "docker network create -d %s --gateway=%s --subnet %s %s %s %s" % (net_type, subnet_gateway, subnet_network_mask, macvlan, ip_range, subnet_name)
+                command = "docker network create -d %s %s --gateway=%s --subnet %s %s %s %s" % (net_type, ipv6, subnet_gateway, subnet_network_mask, macvlan, ip_range, subnet_name)
             else:
-                command = "docker network create -d %s --subnet %s %s %s %s" % (net_type, subnet_network_mask, macvlan, ip_range, subnet_name)
+                command = "docker network create -d %s %s --subnet %s %s %s %s" % (net_type, ipv6, subnet_network_mask, macvlan, ip_range, subnet_name)
             #logger.debug("Command to execute is (%s)" % command)
             #create_result = subprocess.call(command, shell=True)
             ps = subprocess.Popen(shlex.split(command), stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -827,6 +830,22 @@ def CreateSubnets(start_config):
                         sys.exit(1)
         else:
             logger.error("Already exists! Not creating %s subnet at %s!\n" % (subnet_name, subnet_network_mask))
+            # A lab that needs IPv6 must not silently reuse a network that
+            # was created before IPv6 was requested.  Such a network lacks
+            # Docker's ip6tables forwarding rules and bridged IPv6 traffic
+            # will be dropped by the host.
+            if subnets[subnet_name].ipv6 == 'yes':
+                try:
+                    enabled = subprocess.check_output(
+                        ['docker', 'network', 'inspect', '-f',
+                         '{{.EnableIPv6}}', subnet_name], text=True).strip()
+                except subprocess.CalledProcessError:
+                    enabled = 'false'
+                if enabled.lower() != 'true':
+                    logger.error("Existing network %s does not have IPv6 enabled." % subnet_name)
+                    logger.error("Remove the left-over network and start the lab again:")
+                    logger.error("  docker network rm %s" % subnet_name)
+                    sys.exit(1)
     return has_tap
 def RemoveSubnets(subnets, ignore_stop_error):
     for subnet_name in subnets:

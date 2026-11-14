@@ -533,6 +533,18 @@ as described in \ref{external hosts}
 \item MACVLAN -- Similar to MACVALN\_EXT, except a macvlan will not be created unless the Labtainer lab
 is started as a multi-user lab as descrbed in \ref{multi user}.
 \item IP\_RANGE [range] -- Deprecated
+\item IPV6 [yes/no] -- Optional.  When set to {\tt yes}, the Docker bridge network is created with
+IPv6 enabled.  Docker then installs the corresponding ip6tables forwarding rules, which are required
+for IPv6 traffic to pass between containers on the bridge; without them the host's IPv6 FORWARD
+policy typically drops the packets.  Docker also assigns the network a ULA prefix and gives each
+container an address and default route from it.  Labs that configure IPv6 explicitly (e.g., with
+their own {\tt 2001:db8:} prefixes and Router Advertisements) should remove those automatic values
+in the container startup scripts, e.g.,
+\begin{verbatim}
+    ip -6 addr flush dev eth0 scope global
+    ip -6 route flush default
+\end{verbatim}
+before adding their own addresses.
 \end{itemize}
 
 \item CONTAINER [container name] -- One of these sections is required for each container in the lab.

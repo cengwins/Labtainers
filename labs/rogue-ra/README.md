@@ -120,3 +120,14 @@ assessment mapping and design notes are in `docs/instructor-guide.md`.
 * The detector intentionally does not catch an attacker that spoofs both the
   router's link-local address and its MAC; that limitation is discussed in
   the student manual and the instructor guide.
+
+## Acknowledgements
+
+DeepSeek V4.1 Flash was utilized to generate sections of this work, including
+text, tables, graphs, code, etc.  All generated material was
+reviewed, tested, and adapted by the author, who is responsible for the final
+laboratory implementation and documentation.
+
+This lab builds on the Labtainers framework and uses open-source components
+including `radvd`, Scapy, and Python's `http.server`.  Their respective
+licenses and documentation apply.

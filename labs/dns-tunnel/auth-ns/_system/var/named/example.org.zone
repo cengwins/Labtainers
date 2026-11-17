@@ -1,0 +1,26 @@
+; example.org: a reputation service with a DNS blocklist (DNSBL)
+; A DNSBL is queried as <reversed IPv4>.dnsbl.example.org:
+;   listed IP   -> A 127.0.0.2 (+ TXT reason)
+;   unlisted IP -> NXDOMAIN (many NXDOMAINs from one client is normal here = hard negative)
+$TTL 300
+@	IN	SOA	ns1.example.org. hostmaster.example.org. (
+		2026111701	; serial
+		3600		; refresh
+		900		; retry
+		604800		; expire
+		60 )		; negative-answer TTL
+
+@		IN	NS	ns1.example.org.
+ns1		IN	A	10.0.0.20
+
+@		IN	A	10.0.0.121
+www		IN	A	10.0.0.121
+
+; DNSBL test entry (127.0.0.2 is the standard "always listed" test address)
+2.0.0.127.dnsbl		IN	A	127.0.0.2
+2.0.0.127.dnsbl		IN	TXT	"listed: test entry"
+; two listed example addresses
+45.113.0.203.dnsbl	IN	A	127.0.0.2
+45.113.0.203.dnsbl	IN	TXT	"listed: spam source"
+17.51.100.198.dnsbl	IN	A	127.0.0.4
+17.51.100.198.dnsbl	IN	TXT	"listed: open proxy"

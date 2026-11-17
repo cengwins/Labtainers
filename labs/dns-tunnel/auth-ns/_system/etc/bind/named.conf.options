@@ -1,0 +1,15 @@
+// auth-ns: authoritative-only name server for the benign zones (dns-tunnel step 4).
+// It answers only for the zones in named.conf.local and never recurses.
+options {
+	directory "/var/cache/bind";
+
+	recursion no;                 // authoritative only: no lookups on behalf of clients
+	allow-query { any; };         // the resolver (10.0.0.2) and dig tests may ask
+	allow-transfer { none; };     // no zone transfers
+
+	listen-on { 10.0.0.20; 127.0.0.1; };
+	listen-on-v6 { none; };       // the lab networks are IPv4 only
+
+	dnssec-validation no;         // isolated lab, no Internet trust anchors
+	version "not disclosed";
+};

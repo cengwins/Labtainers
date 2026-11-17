@@ -1,0 +1,28 @@
+; example.com: a normal company domain (web, mail, telemetry)
+$TTL 300
+@	IN	SOA	ns1.example.com. hostmaster.example.com. (
+		2026111701	; serial (YYYYMMDDnn)
+		3600		; refresh
+		900		; retry
+		604800		; expire
+		60 )		; negative-answer TTL
+
+@		IN	NS	ns1.example.com.
+ns1		IN	A	10.0.0.20
+
+@		IN	A	10.0.0.101
+www		IN	A	10.0.0.101
+api		IN	A	10.0.0.102
+login		IN	CNAME	www
+@		IN	MX	10 mail.example.com.
+mail		IN	A	10.0.0.103
+
+; e-mail authentication TXT records (long, high-entropy TXT = hard negative)
+@		IN	TXT	"v=spf1 ip4:10.0.0.103 -all"
+_dmarc		IN	TXT	"v=DMARC1; p=reject; rua=mailto:dmarc@example.com"
+selector1._domainkey IN	TXT	( "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy6MW9rQjd0BYgWdoe00n9FHlOgxCJbw0az8qbZLFHcKF0/b5eVv4JRdPJqQaBaBCgZSnCHzxm20L1IztZKm1WC4BuSinx+SqhvGxkTwXI2W2mDTc3xE3JGePVbNulT0EhwmUT1qccentF6W0Z7Rs0dmSVFxE"
+			"URNUvhJPhVshE8/J65a1t5x7FqhPAU/ZD5kiBYEghfTdTY5yrIOZwBwgka4tPfj3T/usCjQdcydd2dbfUGTkQmX4yfc9A+oINKcRoUv9Tj81JLKZFv30A1+2RfdhwRPImSniwH+McE4eqEl8RO3HgQ88+dzKoUWfllp2vht7MG/ySgXkfzcMzOgEuQIDAQAB" )
+
+; telemetry: every device reports under its own GUID label (many unique subdomains = hard negative)
+ff47d295-0571-42a0-8fa9-0420ec38c32e.telemetry	IN	A	10.0.0.104
+*.telemetry	IN	A	10.0.0.104

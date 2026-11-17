@@ -1,0 +1,4 @@
+dns tunneling
+exfiltration
+covert channel
+anomaly detection

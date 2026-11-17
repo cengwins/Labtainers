@@ -1,0 +1,1 @@
+Detect and mitigate DNS tunneling exfiltration using a log-based detector on the resolver.

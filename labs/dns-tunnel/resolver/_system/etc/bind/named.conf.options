@@ -1,0 +1,41 @@
+// resolver: the company's recursive resolver (dns-tunnel step 5).
+// LAN clients (192.168.50.0/24) may only resolve names through this server,
+// so every query in the lab passes here and is written to the query log.
+options {
+	directory "/var/cache/bind";
+
+	recursion yes;                                  // look names up for clients
+	allow-query { 192.168.50.0/24; localhost; };    // only the LAN and the resolver itself
+	allow-recursion { 192.168.50.0/24; localhost; };
+	allow-transfer { none; };
+
+	listen-on { 192.168.50.2; 127.0.0.1; };         // LAN side only, not the WAN side
+	listen-on-v6 { none; };
+
+	dnssec-validation no;                           // lab zones are not signed
+	qname-minimization off;                         // send the full name upstream (see report notes)
+	version "not disclosed";
+
+	querylog yes;                                   // log every query (see logging below)
+};
+
+// Every client query goes to /var/log/named/queries.log, one line per query, e.g.
+// 17-Nov-2026 18:40:01.123 client @0x7f.. 192.168.50.10#41234 (www.example.com): query: www.example.com IN A +E(0)K (192.168.50.2)
+// The detector (step 8) reads this file.
+logging {
+	channel query_log {
+		file "/var/log/named/queries.log" versions 3 size 50m;
+		print-time yes;
+		severity info;
+	};
+	category queries { query_log; };
+	channel default_log {
+		file "/var/log/named/named.log" versions 3 size 10m;
+		print-time yes;
+		print-severity yes;
+		print-category yes;
+		severity info;
+	};
+	category default { default_log; };
+	category lame-servers { null; };
+};

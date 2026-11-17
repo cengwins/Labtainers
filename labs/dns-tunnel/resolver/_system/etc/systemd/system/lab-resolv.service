@@ -1,0 +1,13 @@
+[Unit]
+Description=dns-tunnel lab: use its own named (127.0.0.1) for DNS
+# Docker rewrites /etc/resolv.conf (nameserver 127.0.0.11) every time the
+# container starts, so this runs at every boot, not only once.
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'printf "nameserver 127.0.0.1\\noptions ndots:0\\n" > /etc/resolv.conf'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

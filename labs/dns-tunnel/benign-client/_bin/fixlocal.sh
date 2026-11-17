@@ -16,3 +16,10 @@
 #   PERMLOCKDIR=/var/labtainer/did_param
 #   echo $1 | sudo -S mkdir -p "$PERMLOCKDIR"
 
+#
+# dns-tunnel step 5: use the company resolver (192.168.50.2) for all DNS.
+# Docker puts its own embedded DNS (127.0.0.11) into resolv.conf at every
+# container start, so a systemd unit (_system/etc/systemd/system/lab-resolv.service)
+# replaces it at every boot. Enable it and run it now.
+echo $1 | sudo -S systemctl enable --now lab-resolv.service >> /tmp/fixlocal.output 2>&1
+echo "resolv.conf: $(grep nameserver /etc/resolv.conf) $(date)" >> /tmp/fixlocal.output

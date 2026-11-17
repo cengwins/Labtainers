@@ -1,0 +1,20 @@
+// resolver zones (dns-tunnel step 5).
+// The lab has no Internet and no real root servers. Instead of following
+// referrals from the root, the resolver is told directly which server is
+// authoritative for each zone ("static-stub" = a hard-wired delegation).
+// It then sends normal iterative (non-recursive) queries to that server,
+// exactly as it would after following the real delegation chain.
+
+// benign zones -> auth-ns
+zone "example.com" { type static-stub; server-addresses { 10.0.0.20; }; };
+zone "example.net" { type static-stub; server-addresses { 10.0.0.20; }; };
+zone "example.org" { type static-stub; server-addresses { 10.0.0.20; }; };
+
+// attacker's domain -> evil-ns (its tunnel server answers from step 6 on).
+// The resolver does not know this zone is malicious; to it this is just
+// another delegated domain.
+zone "sync-cdn.test" { type static-stub; server-addresses { 10.0.0.10; }; };
+
+// Empty local root zone: any other name gets an immediate NXDOMAIN instead of
+// the resolver trying to reach the real Internet root servers.
+zone "." { type master; file "/etc/bind/db.lab-root"; };

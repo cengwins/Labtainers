@@ -35,9 +35,11 @@ LABEL version=$version
 ENV APT_SOURCE $apt_source
 RUN /usr/bin/apt-source.sh
 #
-#  put package installation here, e.g.,
-#     RUN apt-get update && apt-get install -y --no-install-recommends somepackage
-#
+# dns-tunnel step 3: same tool set on every container (python3, dig, named, dnslib)
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip bind9 dnsutils
+RUN pip3 install --no-cache-dir dnslib
+# bind9 enables named.service on install; keep it off until a later step configures it
+RUN systemctl disable named
 #
 #
 # Install the system files found in the _system directory

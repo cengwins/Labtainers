@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+import asyncio
+import ssl
+import h2.config
+import h2.connection
+import h2.events
+import h2.exceptions
+import h2.settings
+
+
+class BaselineH2Proxy:
+    def __init__(self, reader, writer, backend_host, backend_port):
+        self.reader = reader
+        self.writer = writer
+        self.backend_host = backend_host
+        self.backend_port = backend_port
+        self.peer = writer.get_extra_info("peername")
+
+        config = h2.config.H2Configuration(client_side=False, header_encoding="utf-8")
+        self.conn = h2.connection.H2Connection(config=config)
+        self.active_streams = set()
+        self.bg_tasks = set()  # Hold task references so in-flight backend work isn't GC'd mid-request
+        self.write_lock = asyncio.Lock()  # Serialize TLS StreamWriter writes/drains across concurrent tasks
+        self.stats = {"opened": 0, "completed": 0, "client_rst": 0, "server_rst": 0}
+
+    async def flush(self):
+        async with self.write_lock:
+            data = self.conn.data_to_send()
+            if data:
+                self.writer.write(data)
+                await self.writer.drain()
+
+    async def forward_to_backend(self, stream_id, method, path):
+        try:
+            up_reader, up_writer = await asyncio.open_connection(
+                self.backend_host, self.backend_port
+            )
+            req = (
+                f"{method} {path} HTTP/1.1\r\n"
+                f"Host: {self.backend_host}:{self.backend_port}\r\n"
+                f"Connection: close\r\n\r\n"
+            ).encode("ascii")
+            up_writer.write(req)
+            await up_writer.drain()
+
+            raw_response = await up_reader.read()
+            up_writer.close()
+            await up_writer.wait_closed()
+
+            header_blob, _, body = raw_response.partition(b"\r\n\r\n")
+            status_line = header_blob.split(b"\r\n", 1)[0].decode("latin1")
+            parts = status_line.split(" ")
+            status_code = parts[1] if len(parts) >= 2 else "502"
+
+            if stream_id not in self.active_streams:
+                return
+
+            self.conn.send_headers(
+                stream_id=stream_id,
+                headers=[
+                    (":status", status_code),
+                    ("content-type", "application/json"),
+                    ("content-length", str(len(body))),
+                ],
+            )
+            self.conn.send_data(stream_id=stream_id, data=body, end_stream=True)
+            await self.flush()
+
+            self.active_streams.discard(stream_id)
+            self.stats["completed"] += 1
+        except h2.exceptions.StreamClosedError:
+            self.active_streams.discard(stream_id)
+        except Exception as exc:
+            if stream_id in self.active_streams:
+                try:
+                    self.conn.send_headers(
+                        stream_id=stream_id,
+                        headers=[(":status", "502"), ("content-length", "0")],
+                        end_stream=True,
+                    )
+                    await self.flush()
+                except Exception:
+                    pass
+                self.active_streams.discard(stream_id)
+            print(f"[PROXY] Upstream error for {self.peer}: {exc}", flush=True)
+
+    async def handle(self):
+        self.conn.initiate_connection()
+        # [RFC 9113 Sec 6.5.2] Standard recommended default concurrent stream limit
+        self.conn.update_settings({h2.settings.SettingCodes.MAX_CONCURRENT_STREAMS: 100})  # [RFC 9113 Sec 6.5.2] Recommended stream limit
+        await self.flush()
+
+        try:
+            while True:
+                # [RFC 9113 Sec 6.9.2] Matches 64 KiB default flow-control window
+                data = await self.reader.read(65536)  # [RFC 9113 Sec 6.9.2] 64 KiB initial flow-control window
+                if not data:
+                    break
+
+                try:
+                    events = self.conn.receive_data(data)
+                except h2.exceptions.ProtocolError:
+                    self.stats["server_rst"] += 1
+                    await self.flush()
+                    break
+
+                for event in events:
+                    if isinstance(event, h2.events.RequestReceived):
+                        headers = dict(event.headers)
+                        method = headers.get(":method", "GET")
+                        path = headers.get(":path", "/")
+                        self.active_streams.add(event.stream_id)
+                        self.stats["opened"] += 1
+                        task = asyncio.create_task(
+                            self.forward_to_backend(event.stream_id, method, path)
+                        )
+                        self.bg_tasks.add(task)
+                        task.add_done_callback(self.bg_tasks.discard)
+                    elif isinstance(event, h2.events.StreamReset):
+                        self.stats["client_rst"] += 1
+                        self.active_streams.discard(event.stream_id)
+                    elif isinstance(event, h2.events.ConnectionTerminated):
+                        break
+
+                await self.flush()
+        except (ConnectionResetError, BrokenPipeError, ssl.SSLError):
+            pass
+        finally:
+            print(
+                f"[PROXY] Closed {self.peer} | "
+                f"OPENED={self.stats['opened']} "
+                f"COMPLETED={self.stats['completed']} "
+                f"CLIENT_RST={self.stats['client_rst']} "
+                f"SERVER_RST={self.stats['server_rst']}",
+                flush=True,
+            )
+            try:
+                self.writer.close()
+                await self.writer.wait_closed()
+            except Exception:
+                pass
+
+
+async def start_proxy():
+    ssl_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ssl_ctx.load_cert_chain(
+        certfile="/home/ubuntu/proxy.crt",
+        keyfile="/home/ubuntu/proxy.key",
+    )
+    ssl_ctx.set_alpn_protocols(["h2"])
+
+    # [TOPOLOGY/OS] Listen on unprivileged TLS port 8443; forward to backend 172.16.0.10:8080
+    server = await asyncio.start_server(
+        lambda r, w: BaselineH2Proxy(r, w, "172.16.0.10", 8080).handle(),
+        host="0.0.0.0",
+        port=8443,
+        ssl=ssl_ctx,
+    )
+    print("[PROXY] Baseline HTTP/2 TLS Proxy listening on 0.0.0.0:8443 -> 172.16.0.10:8080", flush=True)
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(start_proxy())
+    except KeyboardInterrupt:
+        pass

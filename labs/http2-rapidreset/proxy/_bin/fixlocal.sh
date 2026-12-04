@@ -16,3 +16,14 @@
 #   PERMLOCKDIR=/var/labtainer/did_param
 #   echo $1 | sudo -S mkdir -p "$PERMLOCKDIR"
 
+if [ ! -f /home/ubuntu/proxy.crt ]; then
+    # [STANDARD] Self-signed X.509 cert (RSA-2048, 365 days) for offline lab TLS 1.3
+    openssl req -x509 -newkey rsa:2048 -nodes \
+        -keyout /home/ubuntu/proxy.key \
+        -out /home/ubuntu/proxy.crt \
+        -days 365 \
+        -subj "/CN=192.168.10.2" >/dev/null 2>&1
+fi
+
+chmod +x /home/ubuntu/proxy.py
+nohup python3 /home/ubuntu/proxy.py > /home/ubuntu/proxy.log 2>&1 &

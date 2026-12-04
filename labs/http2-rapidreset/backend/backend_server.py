@@ -42,9 +42,11 @@ class BackendHandler(BaseHTTPRequestHandler):
         # Suppressing BaseHTTPRequestHandler's call of log_message so only [BACKEND] logs are seen
         pass
 
+class FastThreadingHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 512  # [OS/TCP] Override Python's default listen(5) backlog so concurrent bursts don't drop SYNs
 
 if __name__ == "__main__":
     # [TOPOLOGY/OS] 0.0.0.0 binds all interfaces (incl. 172.16.0.10); 8080 = unprivileged port (>1023)
-    server = ThreadingHTTPServer(("0.0.0.0", 8080), BackendHandler)
+    server = FastThreadingHTTPServer(("0.0.0.0", 8080), BackendHandler)
     print("[BACKEND] Listening on 0.0.0.0:8080", flush=True)
     server.serve_forever()

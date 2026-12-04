@@ -2,37 +2,145 @@
 import argparse
 import asyncio
 import random
+import ssl
 import time
-import httpx
+import h2.config
+import h2.connection
+import h2.errors
+import h2.events
 
 
 def percentile(sorted_data, p):
     if not sorted_data:
         return 0.0
     index = (len(sorted_data) - 1) * (p / 100.0)
-    floorIndex = int(index)
-    ceilingIndex = min(floorIndex + 1, len(sorted_data) - 1)
-    return sorted_data[floorIndex] + (sorted_data[ceilingIndex] - sorted_data[floorIndex]) * (index - floorIndex)
+    floor_idx = int(index)
+    ceil_idx = min(floor_idx + 1, len(sorted_data) - 1)
+    return sorted_data[floor_idx] + (sorted_data[ceil_idx] - sorted_data[floor_idx]) * (index - floor_idx)
 
 
-async def single_request(client, url, cancel_prob, latencies, stats):
+class BenignH2Client:
+    def __init__(self, host, port, path):
+        self.host = host
+        self.port = port
+        self.path = path
+        self.conn = h2.connection.H2Connection(
+            config=h2.config.H2Configuration(client_side=True, header_encoding="utf-8")
+        )
+        self.io_lock = asyncio.Lock()
+        self.pending = {}
+        self.statuses = {}
+        self.reader = None
+        self.writer = None
+
+    async def flush(self):
+        data = self.conn.data_to_send()
+        if data:
+            self.writer.write(data)
+            await self.writer.drain()
+
+    async def connect(self):
+        # [ARBITRARY] Disable CA check for offline self-signed cert while keeping TLS 1.3 + ALPN 'h2'
+        ssl_ctx = ssl.create_default_context()
+        ssl_ctx.check_hostname = False
+        ssl_ctx.verify_mode = ssl.CERT_NONE
+        ssl_ctx.set_alpn_protocols(["h2"])
+
+        # [RFC 9113 Sec 9.1] Multiplex all streams over 1 persistent TCP/TLS connection
+        self.reader, self.writer = await asyncio.open_connection(
+            self.host, self.port, ssl=ssl_ctx
+        )
+        async with self.io_lock:
+            self.conn.initiate_connection()
+            await self.flush()
+
+    async def read_loop(self):
+        try:
+            while True:
+                # [RFC 9113 Sec 6.9.2] 64 KiB initial flow-control window
+                data = await self.reader.read(65536)
+                if not data:
+                    break
+                async with self.io_lock:
+                    events = self.conn.receive_data(data)
+                    for event in events:
+                        if isinstance(event, h2.events.ResponseReceived):
+                            headers = dict(event.headers)
+                            self.statuses[event.stream_id] = int(headers.get(":status", "500"))
+                        elif isinstance(event, h2.events.DataReceived):
+                            if event.flow_controlled_length > 0:
+                                self.conn.acknowledge_received_data(
+                                    event.flow_controlled_length, event.stream_id
+                                )
+                        elif isinstance(event, h2.events.StreamEnded):
+                            fut = self.pending.pop(event.stream_id, None)
+                            status = self.statuses.pop(event.stream_id, 500)
+                            if fut and not fut.done():
+                                fut.set_result(status)
+                        elif isinstance(event, h2.events.StreamReset):
+                            fut = self.pending.pop(event.stream_id, None)
+                            self.statuses.pop(event.stream_id, None)
+                            if fut and not fut.done():
+                                fut.set_exception(RuntimeError("Stream reset by server"))
+                    await self.flush()
+        except Exception:
+            pass
+        finally:
+            for fut in self.pending.values():
+                if not fut.done():
+                    fut.set_exception(ConnectionError("Connection closed"))
+            self.pending.clear()
+
+    async def close(self):
+        try:
+            async with self.io_lock:
+                self.conn.close_connection()
+                await self.flush()
+            self.writer.close()
+            await self.writer.wait_closed()
+        except Exception:
+            pass
+
+
+async def single_request(client, cancel_prob, latencies, stats):
     start = time.perf_counter()
-    task = asyncio.create_task(client.get(url))
+    loop = asyncio.get_running_loop()
+    fut = loop.create_future()
+
+    async with client.io_lock:
+        stream_id = client.conn.get_next_available_stream_id()
+        client.pending[stream_id] = fut
+        client.conn.send_headers(
+            stream_id=stream_id,
+            headers=[
+                (":method", "GET"),
+                (":path", client.path),
+                (":scheme", "https"),
+                (":authority", f"{client.host}:{client.port}"),
+            ],
+            end_stream=True,
+        )
+        await client.flush()
 
     if random.random() < cancel_prob:
         await asyncio.sleep(random.uniform(0.002, 0.008))  # [RANDOM] 2-8ms abort window (< 15ms backend delay)
-        if not task.done():
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                stats["cancelled"] += 1
-                return
+        if not fut.done():
+            client.pending.pop(stream_id, None)
+            client.statuses.pop(stream_id, None)
+            fut.cancel()
+            async with client.io_lock:
+                try:
+                    client.conn.reset_stream(stream_id, error_code=h2.errors.ErrorCodes.CANCEL)
+                    await client.flush()
+                except Exception:
+                    pass
+            stats["cancelled"] += 1
+            return
 
     try:
-        resp = await task
+        status = await asyncio.wait_for(fut, timeout=5.0)  # [RANDOM] 5.0s timeout bound for DoS tests
         elapsed_ms = (time.perf_counter() - start) * 1000.0
-        if resp.status_code == 200:
+        if status == 200:
             latencies.append(elapsed_ms)
             stats["completed"] += 1
         else:
@@ -42,25 +150,27 @@ async def single_request(client, url, cancel_prob, latencies, stats):
 
 
 async def run_traffic(args):
-    url = f"https://{args.host}:{args.port}{args.path}"
     latencies = []
     stats = {"completed": 0, "cancelled": 0, "errors": 0}
+    client = BenignH2Client(args.host, args.port, args.path)
 
-    # [RFC 9113 Sec 9.1] Multiplex all streams over 1 persistent TCP connection
-    limits = httpx.Limits(max_connections=1, max_keepalive_connections=1)
-    # [RANDOM] timeout=5.0s arbitrary bound to avoid hanging during DoS tests
-    async with httpx.AsyncClient(http2=True, verify=False, limits=limits, timeout=5.0) as client:
-        end_time = float("inf") if args.continuous else (time.monotonic() + args.duration)
-        try:
-            while time.monotonic() < end_time:
-                batch = [
-                    single_request(client, url, args.cancel_rate, latencies, stats)
-                    for _ in range(args.concurrency)
-                ]
-                await asyncio.gather(*batch)
-                await asyncio.sleep(args.interval)
-        except asyncio.CancelledError:
-            pass
+    await client.connect()
+    reader_task = asyncio.create_task(client.read_loop())
+
+    end_time = float("inf") if args.continuous else (time.monotonic() + args.duration)
+    try:
+        while time.monotonic() < end_time:
+            batch = [
+                single_request(client, args.cancel_rate, latencies, stats)
+                for _ in range(args.concurrency)
+            ]
+            await asyncio.gather(*batch)
+            await asyncio.sleep(args.interval)
+    except asyncio.CancelledError:
+        pass
+    finally:
+        reader_task.cancel()
+        await client.close()
 
     latencies.sort()
     attempted = stats["completed"] + stats["errors"]

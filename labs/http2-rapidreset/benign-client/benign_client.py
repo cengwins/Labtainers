@@ -19,9 +19,8 @@ async def single_request(client, url, cancel_prob, latencies, stats):
     start = time.perf_counter()
     task = asyncio.create_task(client.get(url))
 
-    # Simulate natural browser navigation or gRPC deadline cancellation (2%-5%)
     if random.random() < cancel_prob:
-        await asyncio.sleep(random.uniform(0.002, 0.008))
+        await asyncio.sleep(random.uniform(0.002, 0.008))  # [RANDOM] 2-8ms abort window (< 15ms backend delay)
         if not task.done():
             task.cancel()
             try:
@@ -47,8 +46,9 @@ async def run_traffic(args):
     latencies = []
     stats = {"completed": 0, "cancelled": 0, "errors": 0}
 
-    # Multiplex all concurrent streams over a single persistent HTTP/2 TLS connection
+    # [RFC 9113 Sec 9.1] Multiplex all streams over 1 persistent TCP connection
     limits = httpx.Limits(max_connections=1, max_keepalive_connections=1)
+    # [RANDOM] timeout=5.0s arbitrary bound to avoid hanging during DoS tests
     async with httpx.AsyncClient(http2=True, verify=False, limits=limits, timeout=5.0) as client:
         end_time = float("inf") if args.continuous else (time.monotonic() + args.duration)
         try:
@@ -82,13 +82,13 @@ async def run_traffic(args):
 
 def main():
     parser = argparse.ArgumentParser(description="HTTP/2 Multiplexed Benign Traffic Generator")
-    parser.add_argument("--host", default="192.168.10.2", help="Target reverse proxy IP")
-    parser.add_argument("--port", type=int, default=8443, help="Target reverse proxy TLS port")
+    parser.add_argument("--host", default="192.168.10.2", help="Target reverse proxy IP")  # [TOPOLOGY] Proxy EXTERNAL_NET IP
+    parser.add_argument("--port", type=int, default=8443, help="Target reverse proxy TLS port")  # [OS] Unprivileged port (>1023)
     parser.add_argument("--path", default="/api/data", help="Target endpoint path")
-    parser.add_argument("--duration", type=int, default=15, help="Run duration in seconds")
-    parser.add_argument("--concurrency", type=int, default=10, help="Concurrent streams per batch")
-    parser.add_argument("--interval", type=float, default=0.1, help="Pause between batches in seconds")
-    parser.add_argument("--cancel-rate", type=float, default=0.03, help="Natural RST_STREAM probability")
+    parser.add_argument("--duration", type=int, default=15, help="Run duration in seconds")  # [RANDOM] 15s test window
+    parser.add_argument("--concurrency", type=int, default=10, help="Concurrent streams per batch")  # [RANDOM] < 100 RFC stream limit
+    parser.add_argument("--interval", type=float, default=0.1, help="Pause between batches in seconds")  # [RANDOM] 100ms batch pause
+    parser.add_argument("--cancel-rate", type=float, default=0.03, help="Natural RST_STREAM probability")  # [RANDOM] 3% benign abort noise
     parser.add_argument("--continuous", action="store_true", help="Run until interrupted (Ctrl+C)")
     args = parser.parse_args()
     try:

@@ -1,8 +1,12 @@
 Welcome to the rogue-ra lab.
 
 In this lab a host that relies on IPv6 Router Advertisements is attacked
-with a forged Router Advertisement, a passive monitor detects the attack,
-and the victim is hardened against it.
+with forged Router Advertisements, a passive monitor detects the attack,
+and the victim is hardened against it while the attack continues.
+
+You will compare three attack variants (spoofed router, rogue router, and
+redirect with a fake prefix/DNS), watch the detector distinguish them, and
+verify that benign HTTP, DNS and ICMPv6 traffic recovers after the defense.
 
 Containers: router, victim, attacker, monitor, server.
 

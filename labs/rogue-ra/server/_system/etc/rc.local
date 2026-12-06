@@ -2,10 +2,18 @@
 #
 # rogue-ra server -- boot configuration
 #
-# The server is a benign IPv6 HTTP server on the second subnet.  It reaches
-# the victim LAN through the legitimate router only.
+# The server is a benign IPv6 host on the second subnet.  It reaches the
+# victim LAN through the legitimate router only, runs a small HTTP service
+# and a small DNS service for the benign traffic generator.
 #
 set -u
+
+. /home/ubuntu/lab_env.sh
+
+# The student scripts run as ubuntu, while some tools run as root.  Create
+# the shared artifact directory once and keep it writable by ubuntu.
+mkdir -p /home/ubuntu/.local/result
+chown -R ubuntu:ubuntu /home/ubuntu/.local 2>/dev/null || true
 
 IFACE=$(ip -4 -o addr show | awk '/172\.25\.20\.10\// {print $2}' | head -n1 | cut -d@ -f1)
 
@@ -18,22 +26,32 @@ sysctl -w net.ipv6.conf.all.disable_ipv6=0 >/dev/null
 sysctl -w "net.ipv6.conf.${IFACE}.accept_ra=0" >/dev/null
 
 # Drop Docker's automatic ULA address/default route; the lab uses its own
-# 2001:db8 addressing and routes all server traffic through the lab router.
+# per-instance 2001:db8 addressing and routes all server traffic through the
+# lab router.
 ip -6 addr flush dev "$IFACE" scope global 2>/dev/null
 ip -6 route flush default 2>/dev/null
 
-ip -6 addr add 2001:db8:1:2::10/64 dev "$IFACE" 2>/dev/null
-ip -6 route add default via 2001:db8:1:2::1 dev "$IFACE" 2>/dev/null
+ip -6 addr add "${SERVER6}/64" dev "$IFACE" 2>/dev/null
+ip -6 route add default via "${ROUTER_SRV6}" dev "$IFACE" 2>/dev/null
 
 # token.txt and index.html live in /home/ubuntu.  token.txt has already been
 # parameterized with the per-student secret by the time rc.local runs
 # (waitparam.service orders rc.local after parameterization).
-mkdir -p /srv/www
+mkdir -p /srv/www /home/ubuntu/.local/result
 cp -f /home/ubuntu/index.html /srv/www/index.html 2>/dev/null
 cp -f /home/ubuntu/token.txt /srv/www/token.txt 2>/dev/null
 chmod a+r /srv/www/* 2>/dev/null
 
-pkill -f "http.server 8080" 2>/dev/null
-cd /srv/www && nohup python3 -m http.server 8080 --bind :: >/var/log/rogue-ra-http.log 2>&1 &
+# HTTP service (IPv6 any address)
+pkill -f "http.server ${HTTP_PORT}" 2>/dev/null
+cd /srv/www && nohup python3 -m http.server "$HTTP_PORT" --bind :: >/var/log/rogue-ra-http.log 2>&1 &
+
+# DNS service for the benign traffic generator
+pkill -f "dns_server.py" 2>/dev/null
+nohup python3 /home/ubuntu/dns_server.py \
+    --name "$SERVER_NAME" --addr "$SERVER6" --ipv4 172.25.20.10 \
+    --port "$DNS_PORT" \
+    --log /home/ubuntu/.local/result/dns_queries.log \
+    >/var/log/rogue-ra-dns.log 2>&1 &
 
 exit 0

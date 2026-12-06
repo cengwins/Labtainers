@@ -9,12 +9,6 @@
 # Then record the modes in git:
 #
 #     git add labs/rogue-ra
-#     git update-index --chmod=+x \
-#         labs/rogue-ra/*/_bin/fixlocal.sh \
-#         labs/rogue-ra/*/_system/etc/rc.local \
-#         labs/rogue-ra/instr_config/pregrade.sh \
-#         labs/rogue-ra/attacker/*.sh labs/rogue-ra/victim/*.sh \
-#         labs/rogue-ra/monitor/*.sh
 #
 set -e
 LAB="labs/rogue-ra"
@@ -23,5 +17,7 @@ chmod 0755 "$LAB"/*/_bin/fixlocal.sh
 chmod 0755 "$LAB"/*/_system/etc/rc.local
 chmod 0755 "$LAB"/instr_config/pregrade.sh
 chmod 0755 "$LAB"/attacker/*.sh "$LAB"/victim/*.sh "$LAB"/monitor/*.sh
+chmod 0755 "$LAB"/attacker/*.py "$LAB"/monitor/*.py "$LAB"/server/*.py "$LAB"/tools/*.py
+chmod 0644 "$LAB"/*/lab_env.sh
 
 echo "rogue-ra: executable bits restored"

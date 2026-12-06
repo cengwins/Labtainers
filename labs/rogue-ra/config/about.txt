@@ -1,1 +1,1 @@
-Rogue IPv6 Router Advertisement: attack SLAAC/NDP, detect the rogue router, and defend the host.
+Rogue IPv6 Router Advertisement: attack SLAAC/NDP with spoofed, rogue and redirect RAs, detect the attack, and defend the host while measuring impact.

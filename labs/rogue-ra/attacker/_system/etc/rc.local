@@ -7,6 +7,13 @@
 #
 set -u
 
+. /home/ubuntu/lab_env.sh
+
+# The student scripts run as ubuntu, while some tools run as root.  Create
+# the shared artifact directory once and keep it writable by ubuntu.
+mkdir -p /home/ubuntu/.local/result
+chown -R ubuntu:ubuntu /home/ubuntu/.local 2>/dev/null || true
+
 IFACE=$(ip -4 -o addr show | awk '/172\.25\.10\.66\// {print $2}' | head -n1 | cut -d@ -f1)
 
 if [ -z "$IFACE" ]; then
@@ -18,10 +25,10 @@ sysctl -w net.ipv6.conf.all.disable_ipv6=0 >/dev/null
 sysctl -w "net.ipv6.conf.${IFACE}.accept_ra=0" >/dev/null
 
 # Drop Docker's automatic ULA address/default route; the lab uses its own
-# 2001:db8 addressing (see start.config).
+# per-instance 2001:db8 addressing.
 ip -6 addr flush dev "$IFACE" scope global 2>/dev/null
 ip -6 route flush default 2>/dev/null
 
-ip -6 addr add 2001:db8:1:1::66/64 dev "$IFACE" 2>/dev/null
+ip -6 addr add "${ATTACKER6}/64" dev "$IFACE" 2>/dev/null
 
 exit 0

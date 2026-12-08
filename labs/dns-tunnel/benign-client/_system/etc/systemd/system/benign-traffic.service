@@ -1,0 +1,15 @@
+[Unit]
+Description=dns-tunnel lab: benign DNS traffic generator (step 7)
+After=network.target lab-resolv.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu
+# "+" = run as root: make sure the log directory exists and belongs to ubuntu
+ExecStartPre=+/bin/sh -c 'mkdir -p /var/log/dns-tunnel && chown ubuntu:ubuntu /var/log/dns-tunnel'
+ExecStart=/usr/bin/python3 /home/ubuntu/traffic_generator.py --names /home/ubuntu/names.txt
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -23,3 +23,10 @@
 # replaces it at every boot. Enable it and run it now.
 echo $1 | sudo -S systemctl enable --now lab-resolv.service >> /tmp/fixlocal.output 2>&1
 echo "resolv.conf: $(grep nameserver /etc/resolv.conf) $(date)" >> /tmp/fixlocal.output
+#
+# dns-tunnel step 7: benign traffic. The generator (~/traffic_generator.py, names in
+# ~/names.txt) runs as a systemd service so it starts again after every lab restart
+# and keeps going in the background. It logs to /var/log/dns-tunnel/benign.log.
+echo $1 | sudo -S systemctl daemon-reload >> /tmp/fixlocal.output 2>&1
+echo $1 | sudo -S systemctl enable --now benign-traffic.service >> /tmp/fixlocal.output 2>&1
+echo "benign-traffic: $(systemctl is-active benign-traffic.service) $(date)" >> /tmp/fixlocal.output

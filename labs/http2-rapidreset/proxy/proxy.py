@@ -7,6 +7,8 @@ import h2.events
 import h2.exceptions
 import h2.settings
 
+# Module-level set keeps in-flight Phantom Stream tasks alive even after client socket closes
+BG_TASKS = set()
 
 class BaselineH2Proxy:
     def __init__(self, reader, writer, backend_host, backend_port):
@@ -19,8 +21,7 @@ class BaselineH2Proxy:
         config = h2.config.H2Configuration(client_side=False, header_encoding="utf-8")
         self.conn = h2.connection.H2Connection(config=config)
         self.active_streams = set()
-        self.bg_tasks = set()  # Hold task references so in-flight backend work isn't GC'd mid-request
-        self.write_lock = asyncio.Lock()  # Serialize TLS StreamWriter writes/drains across concurrent tasks
+        self.write_lock = asyncio.Lock()
         self.stats = {"opened": 0, "completed": 0, "client_rst": 0, "server_rst": 0}
 
     async def flush(self):
@@ -86,13 +87,12 @@ class BaselineH2Proxy:
 
     async def handle(self):
         self.conn.initiate_connection()
-        # [RFC 9113 Sec 6.5.2] Standard recommended default concurrent stream limit
-        self.conn.update_settings({h2.settings.SettingCodes.MAX_CONCURRENT_STREAMS: 100})  # [RFC 9113 Sec 6.5.2] Recommended stream limit
+        self.conn.update_settings(
+            {h2.settings.SettingCodes.MAX_CONCURRENT_STREAMS: 100})  # [RFC 9113 Sec 6.5.2] Recommended stream limit
         await self.flush()
 
         try:
             while True:
-                # [RFC 9113 Sec 6.9.2] Matches 64 KiB default flow-control window
                 data = await self.reader.read(65536)  # [RFC 9113 Sec 6.9.2] 64 KiB initial flow-control window
                 if not data:
                     break
@@ -114,10 +114,14 @@ class BaselineH2Proxy:
                         task = asyncio.create_task(
                             self.forward_to_backend(event.stream_id, method, path)
                         )
-                        self.bg_tasks.add(task)
-                        task.add_done_callback(self.bg_tasks.discard)
+                        BG_TASKS.add(task)
+                        task.add_done_callback(BG_TASKS.discard)
                     elif isinstance(event, h2.events.StreamReset):
-                        self.stats["client_rst"] += 1
+                        # remote_reset=True -> client sent RST_STREAM; False -> server sent RST_STREAM (e.g. MadeYouReset)
+                        if getattr(event, "remote_reset", True):
+                            self.stats["client_rst"] += 1
+                        else:
+                            self.stats["server_rst"] += 1
                         self.active_streams.discard(event.stream_id)
                     elif isinstance(event, h2.events.ConnectionTerminated):
                         break
@@ -149,11 +153,10 @@ async def start_proxy():
     )
     ssl_ctx.set_alpn_protocols(["h2"])
 
-    # [TOPOLOGY/OS] Listen on unprivileged TLS port 8443; forward to backend 172.16.0.10:8080
     server = await asyncio.start_server(
-        lambda r, w: BaselineH2Proxy(r, w, "172.16.0.10", 8080).handle(),
-        host="0.0.0.0",
-        port=8443,
+        lambda r, w: BaselineH2Proxy(r, w, "172.16.0.10", 8080).handle(),  # [TOPOLOGY/OS] Backend IP & unprivileged port
+        host="0.0.0.0",  # [OS] Bind all container interfaces
+        port=8443,       # [OS] Unprivileged HTTPS alternate port (>1023)
         ssl=ssl_ctx,
     )
     print("[PROXY] Baseline HTTP/2 TLS Proxy listening on 0.0.0.0:8443 -> 172.16.0.10:8080", flush=True)

@@ -1,0 +1,15 @@
+[Unit]
+Description=dns-tunnel lab: DNS tunneling detector (step 8)
+After=named.service
+Wants=named.service
+
+[Service]
+# root: the detector calls apply_block.sh, which rewrites the RPZ zone and runs rndc
+User=root
+WorkingDirectory=/home/ubuntu
+ExecStart=/usr/bin/python3 /home/ubuntu/detector.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

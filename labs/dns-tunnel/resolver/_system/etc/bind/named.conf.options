@@ -17,6 +17,16 @@ options {
 	version "not disclosed";
 
 	querylog yes;                                   // log every query (see logging below)
+
+	// step 8: blocking. Domains the detector blocks are listed in the policy
+	// zone rpz.local (see named.conf.local and ~/apply_block.sh); the
+	// resolver answers NXDOMAIN for them. qname-wait-recurse no: decide on
+	// the name at once, WITHOUT first asking the domain's name server, so a
+	// blocked tunnel query never reaches evil-ns.
+	// min-update-interval 0: use a new version of the zone at once. The
+	// default (60 s) makes BIND defer an rndc reload that comes less than
+	// 60 s after the previous one ("new zone version came too soon").
+	response-policy { zone "rpz.local"; } qname-wait-recurse no min-update-interval 0;
 };
 
 // Every client query goes to /var/log/named/queries.log, one line per query, e.g.
@@ -38,4 +48,11 @@ logging {
 	};
 	category default { default_log; };
 	category lame-servers { null; };
+	// step 8: one line per query rewritten by the RPZ block
+	channel rpz_log {
+		file "/var/log/named/rpz.log" versions 3 size 10m;
+		print-time yes;
+		severity info;
+	};
+	category rpz { rpz_log; };
 };

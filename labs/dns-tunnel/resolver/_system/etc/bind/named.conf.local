@@ -18,3 +18,12 @@ zone "sync-cdn.test" { type static-stub; server-addresses { 10.0.0.10; }; };
 // Empty local root zone: any other name gets an immediate NXDOMAIN instead of
 // the resolver trying to reach the real Internet root servers.
 zone "." { type master; file "/etc/bind/db.lab-root"; };
+
+// step 8: response policy zone for blocking (written by ~/apply_block.sh,
+// which needs a writable file: /var/lib/bind belongs to the bind user).
+zone "rpz.local" {
+	type master;
+	file "/var/lib/bind/db.rpz.local";
+	allow-query { localhost; };
+	allow-transfer { none; };
+};

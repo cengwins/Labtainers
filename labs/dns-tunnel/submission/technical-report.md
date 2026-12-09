@@ -6,7 +6,7 @@ Fevzi Fırat Tatar · 2522001
 
 ## Abstract
 
-This project builds a five-container Labtainers exercise for detecting abnormal DNS query patterns and verifying a resolver-side response policy. It compares simple rules for individual queries with an aggregate detector that scores recent traffic by client and parent domain. A 25-run synthetic evaluation showed that the aggregate detector identified all ten mixed episodes and generated no routine benign alerts. It missed all five sparse episodes and falsely alerted on a benign domain in each of the five burst tests. Live checks established that BIND rewrote a fixed case probe to NXDOMAIN while an ordinary DNS lookup continued to resolve.
+This project builds a five-container Labtainers exercise in which a real DNS tunnel carries a file from a workstation, through the organization's BIND resolver, to an outside authority. Students capture a window of the resolver's live query log, detect the tunnel, block its domain with a Response Policy Zone (RPZ), and verify that ordinary DNS still works. The report compares simple rules for individual queries (Method A) with an aggregate detector that scores recent traffic by client and parent domain (Method B). A short live pass of about four minutes (one run per condition) is reported. Method B alerted on the fast and medium tunnels at the tenth tunnel query and raised no benign alert, but missed a slow tunnel. Method A flagged every tunnel query and also 15% of benign queries. Every block came after part of the file had reached the attacker: 9 to 14 of 16 chunks.
 
 ## 1. Introduction
 
@@ -18,7 +18,7 @@ The existing Labtainers DNS exercises provide useful patterns for configuring DN
 
 A DNS query name can carry information meaningful to a different party. A recursive lookup sometimes forwards the complete question name to a domain's authoritative service. An operator of that authority could observe it. If an internal application used the name to convey private information, the query could violate confidentiality even while following the permitted DNS route.
 
-Length and lexical unpredictability can support an investigation, but content delivery networks and telemetry routinely use long or apparently random labels. Repeated legitimate queries make a useful stress case. The detector's job is to surface evidence with enough context that the defender can judge or enforce a policy. The exercise evaluates that decision using offline observations and a separate live resolver-policy check.
+Length and lexical unpredictability can support an investigation, but content delivery networks and telemetry routinely use long or apparently random labels. Repeated legitimate queries make a useful stress case. The detector's job is to surface evidence with enough context that the defender can judge or enforce a policy. The exercise evaluates that decision on the resolver's real query log while a working tunnel and ordinary background traffic share the resolver.
 
 [[page]]
 # Threat model and architecture
@@ -43,95 +43,95 @@ benign-client  .11  --+                     +-- auth-ns .20
 
 The resolver answers client queries on 192.168.50.2 and reaches the authorities from 10.0.0.2. BIND static-stub declarations map the case zone to `evil-ns` and the three example zones to `auth-ns`. An empty root zone handles names outside these declarations. LAN clients have no default route and the resolver disables LAN-to-WAN forwarding at the IP layer. The separate authorities make it possible to distinguish case policy effects from disruption to the ordinary zones.
 
-The benign client starts its own generator during Labtainers initialization. Its everyday lookups include TXT and DNS blocklist queries, and it also exercises legitimate long labels in CDN and telemetry names. A per-student numeric identifier personalizes the case zone in both BIND configurations and in the resolver's local metadata file. The topology and the baseline A records are stable across students.
+The victim runs the tunnel client as a one-shot service (`tunnel-client.service`): it sends one file when the lab starts and again whenever it is started. The tunnel server on `evil-ns` listens on port 5353; the resolver forwards the `t.<case domain>` sub-zone to it. The benign client starts its own generator during Labtainers initialization. Its everyday lookups include TXT and DNS blocklist queries, and it also exercises legitimate long labels in CDN and telemetry names. A per-student numeric identifier personalizes the case zone in both BIND configurations and in the resolver's local metadata file. The topology and the baseline A records are stable across students.
 
 [[page]]
 # Security scenario and defense
 
 ## 5. Scenario implementation
 
-The initial proposal described a live file-transfer scenario. The implemented exercise uses a seeded fixture to represent suspicious DNS observations. It writes BIND-formatted question lines and a companion CSV with timestamps, names, types, clients, and ground-truth labels. The assigned case record is a fixed A reply on the separate authority. The trace represents one aspect of tunneling that can be studied from question logs. The live record gives the policy phase a stable, independently defined target.
+`tunnel_client.py` on `victim` reads a 315-byte secret file, splits it into 20-byte chunks, encodes each chunk in base32, and sends it as the leftmost labels of an A query: `<seq>.<total>.<session>.<checksum>.<data>.t.<case domain>`. A manifest query (sequence 0) carries the file's SHA-256, so one transfer is 17 queries, 0.25 s apart by default (`--interval`). The resolver forwards the queries to `tunnel_server.py` on `evil-ns`, which answers, reassembles the file, checks the hash, and logs one `CHUNK` line per received chunk. The client stops at the first NXDOMAIN, which is what an RPZ block returns. A fixed A record at the case authority (`probe.<case domain>`) gives the policy check a stable target that does not depend on the tunnel.
 
-Students first observe ordinary resolution and establish a live baseline. They then analyze a mixed trace, identify the case client and domain, and explain a false positive from the per-query detector. They use the observed domain to apply an RPZ rule. A final pair of DNS lookups verifies the result.
+Students first observe ordinary resolution and establish a live baseline. They mark the end of the resolver's query log (`capture.sh start`), start the victim's tunnel service, and after at least 30 seconds copy everything logged since the mark (`capture.sh save`). They run the detector in batch mode on that window, identify the client and domain, and explain a per-query false positive. They block the observed domain with an RPZ rule. A final pair of DNS lookups verifies the result, and the authority's log shows how much of the file had already arrived.
 
 ## 6. Detection and response
 
 **Method A.** Per-query checks use long labels, overall subdomain length, Shannon entropy computed over subdomain characters, digit share, and selected record types. An ordinary TXT request requires another unusual feature to trigger a flag. This method provides explainable baselines in `query-flags.log`.
 
-**Method B.** The detector keeps a 60-second window for each client and parent domain. It awards one point each for high unique-name count, high mean length, high mean entropy, high total length of distinct subdomains, and sufficient TXT or NULL share. The default alert threshold is three points. The phase of the exercise that scores saved traces runs in batch mode and cannot modify BIND policy.
+**Method B.** The detector keeps a 60-second window for each client and parent domain. It awards one point each for high unique-name count, high mean length, high mean entropy, high total length of distinct subdomains, and sufficient TXT or NULL share. The default alert threshold is three points. The student's analysis of the captured window runs in batch mode and cannot modify BIND policy.
 
 **Response.** On the resolver, `detector.service` runs the detector live on the query log with `--no-block`. It writes alerts but never changes policy. The student applies the response by hand with `sudo ./apply_block.sh <domain>` after interpreting the evidence. Automatic blocking exists only when the detector is started without `--no-block`; it then calls `apply_block.sh` once an alert has held for 5 s (`--sustain`). `apply_block.sh` stores the apex and wildcard RPZ records, reloads the zone, and records the change. BIND's policy returns NXDOMAIN for the matched case probe. The resolver retains separate handling for the three ordinary zones. Its `rpz.log` shows when a reply is rewritten.
 
-**Automated assessment.** The verifier records an initial ordinary and case answer, evidence for the assigned case alert, the absence of benign alerts in the mixed trace, observed policy enforcement, and preserved ordinary resolution. Labtainers exposes six results (five verifier markers and the resolver's root-written RPZ block log) and one aggregate goal. Students can inspect their answers as well as the log-based grades.
+**Automated assessment.** The verifier records an initial ordinary and case answer; checks that the captured window is part of the resolver's own query log and that the detector output belongs to it; records an alert for the case client and domain and the absence of alerts for any other client or domain; and then records observed policy enforcement and preserved ordinary resolution. Labtainers exposes six results (five verifier markers and the resolver's root-written RPZ block log) and one aggregate goal. Students can inspect their answers as well as the log-based grades.
 
 [[page]]
 # Experimental methodology
 
 ## 7. Research questions
 
-1. How do individual-query flags compare with aggregate alerts in mixed DNS logs?
-2. How quickly does the aggregate method first alert on detected cases?
-3. What errors appear when observations are sparse or legitimate DNS activity becomes intense?
-4. Can BIND enforce a case-domain policy while preserving resolution of a named control?
+1. How do individual-query flags compare with aggregate alerts on the live resolver log?
+2. How quickly, and after how many tunnel queries, does the aggregate method alert at different tunnel pacings?
+3. Does ordinary background traffic raise aggregate alerts?
+4. How much of the file reaches the authority before a manual or an automatic block?
 
-## Dataset and repetitions
+## Data collection
 
-The evaluation runs 25 fixtures generated from five scenario classes and seeds 519 through 523. Every class includes ordinary queries across three benign parent domains. The baseline contains only that background. Two mixed classes add a case episode with A or TXT observations. A sparse class represents widely separated suspicious observations. Benign stress adds a burst of unique legitimate CDN-style names. Each fixture is reproducible from its seed.
+All data come from the running lab. `eval/live_evaluate.py run` drives the lab from the host with `docker exec`. For each run it marks the end of the resolver's query log, waits 5 s, starts `tunnel_client.py` on `victim` with a chosen pacing and session identifier, waits 5 s after the client exits, and saves the new part of the query log together with the matching parts of the live alert log, the RPZ block log, the client log, and the authority's exfil log. Three pacings are used: fast (`--interval 0.25`, the default), medium (1 s), and slow (10 s). To keep the pass short, the slow run sends the first 100 bytes of the file (5 chunks and the manifest); its queries have the same shape as the full transfer. A benign-only window records one minute with no tunnel.
 
-## Unit of measurement
+Two blocking modes are measured. In manual mode the alert-only service is restarted (no state from earlier runs) and the script runs `apply_block.sh <domain>` as soon as the service writes an alert for the victim. This mimics a student with `sudo`, with a scripted reaction of about half a second, so it is a best case for a human analyst. In automatic mode a second detector instance without `--no-block` blocks by itself after its alert has held for 5 s.
 
-At query level, Method A makes one decision per timestamp, client, name, and type. At episode level, the unit is one client and parent-domain pair over a fixture. The episode label comes from the ground truth. A method predicts a positive episode if it emits any flag or alert for the corresponding pair. Counting the episode once prevents repeated alert lines for the same incident from inflating the number of detections.
+This report uses a short pass of about four minutes with one run per condition (Table 1, Table 2). Every count is a parameter of the script, so a longer study uses the same commands.
 
-The aggregate detector still uses its normal sliding window. The episode only defines how predictions are summarized. True positive and false positive count detected signal and benign episodes respectively. True negative and false negative count benign and signal episodes that did not trigger a prediction. FPR is FP divided by all benign units. Precision is TP divided by all predicted positive units. Recall is TP divided by all actual positive units. F1 is the harmonic mean of precision and recall when defined. Results pool like units across the five independent fixtures in each scenario.
+## Labels and units
 
-Delay is the trace time from the first positive observation to the first alert for the corresponding episode. Delay statistics include detected episodes. An undetected episode contributes to the false negative count. The fixed probe verifies DNS reply status before and after a policy update and the ordinary control checks collateral service impact on one measured name.
+Every query is labelled by client address. Queries from the victim (192.168.50.10) are tunnel traffic; queries from any other client are benign. During the runs the victim sends only the tunnel, so the label is exact for these windows; it would not be on a real network. Method A is scored per query. Both methods are also scored per episode: one (client, parent domain) pair within one saved window. A method predicts a positive episode if it flags or alerts on any of its queries; repeated alerts count once. Precision, recall, F1, and false-positive rate (FPR) are computed from pooled counts. Delay is the log time from the victim's first query in the window to the first Method B alert. Leakage is the number of distinct data chunks of that run's session in the authority's log.
+
+`live_evaluate.py score` recomputes the tables from the saved raw logs alone (`eval/live-results/raw.tar.gz`).
 
 [[page]]
 # Results
 
-## 8. Offline detector evaluation
+## 8. Live detector evaluation
 
 [[results]]
 
-Table 1. Pooled episode-level confusion counts over five runs per scenario. An episode is positive for Method A on any query flag and for Method B on any aggregate alert.
+Table 1. Short live pass, one window per condition (`eval/live-results/summary.csv`). Method A per query: precision, recall, FPR. Method B per episode: confusion counts, recall, FPR, and delay from the first tunnel query to the first alert. A dash is undefined.
+
+Method B alerted on the fast and medium tunnels at the victim's tenth query, 2.3 s and 9.1 s after its first query, with a score of 3 (10 unique subdomains, mean length 64, entropy about 4.5 bits per character, volume 640). It raised no alert for any of the 16 benign episodes in the four windows. It did not alert on the slow tunnel: at 10 s pacing a 60-second window holds at most seven tunnel queries, below the unique-name (15) and volume (600) rules.
+
+Method A flagged every tunnel query at every pacing, but also 15 of 99 benign queries (6 of 42 in the benign-only minute, FPR 0.14), mostly long hexadecimal and GUID labels under the example zones. Per episode it flagged 10 of 16 benign pairs.
 
 [[metrics]]
 
-Table 2. Pooled metrics from `eval/results/summary.csv`: Method A query-level FPR, episode-level P, R, F1, and FPR, and Method B mean first-alert delay (s). A dash is undefined.
+Table 2. Blocking runs (`eval/live-results/leak-summary.csv`). Times are seconds after the victim's first tunnel query. Chunks received are distinct data chunks (of 16) in the authority's log before the block.
 
-In both mixed conditions Method B reached precision, recall, and F1 of 1.00. Method A found every positive but flagged 10 of 15 benign episodes (precision 0.33, F1 0.50) and 165 of 600 benign background queries (27.5%) per condition.
+No block prevented loss. With the scripted manual reaction, the RPZ rule was in place 0.57 s (fast) and 0.66 s (medium) after the alert, when 11 and 9 of 16 chunks had reached `evil-ns`. The automatic instance blocked 5.3 s after its alert, when 14 of 16 chunks had arrived. In every blocked run the client stopped at the next query with NXDOMAIN and the file was not completed.
 
-Method B first alerted after 12.0 seconds for mixed A and 4.0 seconds for mixed TXT observations (SD 0.0 s over five detections; timing is fixed per condition). The TXT/NULL component explains the earlier TXT alert.
+## Supplementary idle log and policy verification
 
-Method B missed all five sparse episodes and raised five false positives across 15 benign-stress episodes (FPR 33.3%). Legitimate name variety can meet the same aggregate criteria.
+Before the rebuild used for the pass, the same lab ran for 84 minutes with only background traffic and one boot-time tunnel run (3,216 queries, kept in `eval/live-results/idle-before-rebuild.tar.gz`). The detector produced one window alert, for the tunnel, and none for benign traffic; Method A flagged 552 of 3,199 benign queries (17.3%).
 
-## Live DNS policy verification and grading
-
-Two earlier Docker builds with different student identities and case domains passed the verifier checks.
-
-The final configuration was rerun on one instance (case zone `sync-cdn-692032.test`). The baseline returned NOERROR for both the ordinary name and the case probe. The mixed trace gave 160 queries, 74 Method A flags, and 3 Method B alerts, all for the case client and domain; the first alert scored 3 (13 unique subdomains, mean length 48.0, entropy 4.61, volume 624). After `apply_block.sh`, the probe returned NXDOMAIN, the ordinary name still resolved, and `blocks.log` recorded the BLOCK. `gradelab` passed all six results and `lab_complete`; a fixture with all five markers but no block log fails it.
-
-The lab also contains a DNS tunnel client on `victim` and its authority on `evil-ns`. A default run (16 data chunks and a manifest as A queries, 0.25 s apart) raised a live alert from the alert-only service for the case client and domain (score 3; 10 unique subdomains, mean length 64.0, entropy 4.64, volume 640), and no block followed, as configured. A second detector instance with blocking enabled, with the client paced at `--interval 1.0`, blocked the case domain after the alert had held 5.0 s. The manifest and 14 of 16 data chunks had already been answered; the client stopped with NXDOMAIN at chunk 15, and the ordinary name still resolved.
+In the student flow the baseline returned NOERROR for both the ordinary name and the case probe. After `apply_block.sh` the probe returned NXDOMAIN, `www.example.com` still returned NOERROR and 10.0.0.101, and `blocks.log` recorded the block. `gradelab` results for that run and for the fixtures are given in the instructor guide and `testsets/labs/dns-tunnel`.
 
 # Discussion and reproducibility
 
 ## 9. Limitations and interpretation
 
-The seeded inputs exercise the detector in a controlled environment. A hit rate on these fixtures describes the behavior of this implementation on the chosen conditions. It does not estimate prevalence or accuracy on enterprise traffic. The benign stress scenario is particularly relevant to the response policy. The alert logic attributes a pattern to one client, while a domain rule affects every client that uses the resolver.
+**Sample size.** The reported pass has one run per condition, a one-minute benign-only window, and one lab instance. It shows behavior, not accuracy: no rate in Table 1 or Table 2 has a meaningful confidence interval, and the delay standard deviations are undefined. The runs are short and the slow condition sends a shortened file. A longer study with the same script is needed before quoting rates.
 
-The aggregate method misses the sparse positive episodes because the available evidence within the moving window is insufficient to reach the scoring threshold. It raised no alert in any of the five sparse runs, so a low-and-slow tunnel evades it. The benign-stress false alerts come from 40-character hexadecimal CDN labels, which meet the count, length, entropy, and volume rules just as tunnel data does. The comparison also shows why a per-query flag can still help an analyst inspect isolated events. High query-level flag volume makes automatic action based on those flags unsuitable for this experiment's ordinary background.
+**Traffic and labels.** The benign traffic comes from the lab's own generator, so its mix and rate are design choices; real enterprise DNS is larger and more varied. A real burst of many unique long names in one zone (for example a CDN prefetch) can meet the same aggregate rules as a tunnel. Labels by client address are exact here only because the victim sends nothing but the tunnel during a run. There is one topology, one tunnel implementation, and A records only.
 
-Parent domains use the last two labels because the exercise operates under simple test zones. Real public suffixes and internal naming conventions would need explicit treatment. The query log supplies no response codes, so the planned NXDOMAIN ratio is not used. The features also include a digit share but no hexadecimal-character ratio, and the label count is computed but not scored.
+**Detection.** The aggregate method misses a tunnel paced at 10 s, so low-and-slow exfiltration evades it at the default thresholds. Method A catches every tunnel query but flags about one benign query in six, which makes automatic action on it unsuitable. Parent domains use the last two labels because the exercise uses simple test zones; real public suffixes need explicit treatment. The query log has no response codes, so the planned NXDOMAIN ratio is not used.
 
-Automatic blocking reacts after data has left. The default tunnel client finishes in about 4 s, less than the 5 s sustain time, and the detector checks the sustain time only when a new query from that client arrives. With blocking enabled, a default run therefore completes before any block. In the paced live test, 14 of 16 data chunks passed before the block. Automatic blocking limits further loss but does not prevent the first transfer. This is one reason the lab keeps live detection alert-only and leaves the block to the student. The fixture never transfers data. Therefore the report measures first-alert delay and resolver responses without estimating bytes disclosed. Measuring delivery to an authority would require separate instrumentation and evidence tied to the specific query.
+**Response.** Blocking reacts after data has left. Even a near-instant scripted reaction let 9 to 11 of 16 chunks through, and a human analyst is slower. The automatic instance waits for its 5 s sustain time and checks it only when a new query arrives. A default fast transfer lasts about 4 s and alerts after 2.3 s (Table 1), so it ends before the sustain time can pass. This is one reason the lab keeps live detection alert-only and leaves the block to the student. The automated assessment is a convenience for honest runs: the student holds `sudo` and can edit the evidence files.
 
 ## 10. Conclusion
 
-The lab gives students a reproducible method for inspecting abnormal DNS observations and testing a resolver defense. Aggregate scoring produced clean alerts for the mixed fixtures, while sparse observations and legitimate bursts exposed different failure modes. The live check demonstrates how to verify a scoped response and retest an ordinary name.
+The lab gives students a reproducible way to find a working DNS tunnel in a real resolver log and to test a scoped resolver defense against an ordinary control. On the live traffic, aggregate scoring alerted on fast and medium tunnels without benign alerts, while the slow tunnel and the data lost before every block show its limits. The comparison with per-query rules shows why context across queries matters for an automatic response.
 
 ## Reproduction and references
 
 - Build the lab with `rebuild dns-tunnel` and follow the student manual. The instructor guide lists the expected outputs and explains assessment collection.
-- Run `python3 labs/dns-tunnel/eval/evaluate.py /path/to/new-output`. The checked-in CSVs retain per-run and pooled counts. The bundled first mixed fixture includes the original query input and labels.
+- With the lab running, run `python3 labs/dns-tunnel/eval/live_evaluate.py run DIR` and then `score DIR` (see `eval/README.md`). The checked-in `eval/live-results` holds the raw logs and CSVs of the pass in this report.
 - Naval Postgraduate School, [Labtainers](https://nps.edu/web/c3o/labtainers) and its linked Lab Designer User Guide.
 - Internet Systems Consortium, [BIND 9 Administrator Reference Manual](https://bind9.readthedocs.io/en/stable/reference.html), response-policy zone behavior and BIND logging.

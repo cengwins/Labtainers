@@ -1,0 +1,4 @@
+mode,speed,interval_s,runs,alerted_runs,alert_s_mean,blocked_runs,complete_runs,chunks_mean,chunks_min,chunks_max,chunks_total,bytes_mean,block_s_mean,alert_to_block_s_mean
+manual,fast,0.25,1,1,2.268,1,0,11,11,11,16,220,2.841,0.573
+manual,medium,1.0,1,1,9.033,1,0,9,9,9,16,180,9.695,0.662
+auto,medium,1.0,1,1,9.028,1,0,14,14,14,16,280,14.363,5.335

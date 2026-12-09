@@ -10,5 +10,5 @@ dns-tunnel.pdf: student-guide.md build_pdf.py
 ../submission/instructor-guide.pdf: ../instructor-guide.md build_pdf.py
 	$(PYTHON) build_pdf.py $< $@ 'Instructor guide'
 
-../submission/technical-report.pdf: ../submission/technical-report.md build_pdf.py ../eval/results/summary.csv
+../submission/technical-report.pdf: ../submission/technical-report.md build_pdf.py ../eval/live-results/summary.csv ../eval/live-results/leak-summary.csv
 	$(PYTHON) build_pdf.py $< $@ 'Technical report'

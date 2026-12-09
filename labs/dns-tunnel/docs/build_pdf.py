@@ -51,19 +51,23 @@ def inline(content):
     return re.sub(r"`([^`]+)`", r'<font name="Courier" size="9.5">\1</font>', text)
 
 
-def results_table():
-    path = LAB / "eval/results/summary.csv"
-    with path.open(newline="") as stream:
-        result = {(row["scenario"], row["method"]): row for row in csv.DictReader(stream)
-                  if row["unit"] == "episode"}
-    rows = [["Scenario", "A TP", "A FP", "A TN", "A FN", "B TP", "B FP", "B TN", "B FN"]]
-    names = {"baseline": "Benign baseline", "mixed": "Mixed A", "txt": "Mixed TXT",
-             "sparse": "Sparse", "benign-stress": "Benign stress"}
-    for key, title in names.items():
-        rows.append([title] + [result[(key, method)][field]
-                              for method in ("A", "B") for field in ("tp", "fp", "tn", "fn")])
-    table = Table(rows, colWidths=[119] + [44] * 8, hAlign="LEFT", repeatRows=1)
-    table.setStyle(TableStyle([
+RESULTS = LAB / "eval/live-results"
+CONDITIONS = {"fast": "Fast (0.25 s)", "medium": "Medium (1 s)", "slow": "Slow (10 s)",
+              "benign-only": "Benign only"}
+
+
+def read_csv(name):
+    with (RESULTS / name).open(newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def fmt(value, digits=2):
+    return "-" if value in ("", None) else f"{float(value):.{digits}f}"
+
+
+def styled(rows, widths, divider=None, size=8.5):
+    table = Table(rows, colWidths=widths, hAlign="LEFT", repeatRows=1)
+    style = [
         ("FONTNAME", (0, 0), (-1, 0), "LabSans-Bold"),
         ("FONTNAME", (0, 1), (-1, -1), "LabSans"),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -71,49 +75,43 @@ def results_table():
         ("BACKGROUND", (0, 0), (-1, 0), NAVY),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [PALE, colors.white]),
         ("ALIGN", (1, 0), (-1, -1), "CENTER"),
-        ("LINEBEFORE", (5, 1), (5, -1), 0.6, RULE),
-        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("FONTSIZE", (0, 0), (-1, -1), size),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
+    ]
+    if divider:
+        style.append(("LINEBEFORE", (divider, 1), (divider, -1), 0.6, RULE))
+    table.setStyle(TableStyle(style))
     return table
+
+
+def results_table():
+    """Table 1: detection on live windows, from eval/live-results/summary.csv."""
+    result = {(row["condition"], row["method"], row["unit"]): row for row in read_csv("summary.csv")}
+    rows = [["Condition", "Runs", "A P", "A R", "A FPR", "B TP", "B FP", "B TN", "B FN",
+             "B R", "B FPR", "Delay s"]]
+    for key, title in CONDITIONS.items():
+        if (key, "B", "episode") not in result:
+            continue
+        a, b = result[(key, "A", "query")], result[(key, "B", "episode")]
+        rows.append([title, a["runs"], fmt(a["precision"]), fmt(a["recall"]), fmt(a["fpr"], 3)]
+                    + [b[f] for f in ("tp", "fp", "tn", "fn")]
+                    + [fmt(b["recall"]), fmt(b["fpr"]), fmt(b["first_alert_s"], 1)])
+    return styled(rows, [88, 30, 33, 33, 40, 35, 35, 35, 35, 33, 38, 48], divider=5)
 
 
 def metrics_table():
-    """Precision/recall/F1/FPR and delay, copied from eval/results/summary.csv."""
-    path = LAB / "eval/results/summary.csv"
-    with path.open(newline="") as stream:
-        result = {(row["scenario"], row["method"], row["unit"]): row
-                  for row in csv.DictReader(stream)}
-
-    def fmt(value):
-        return "-" if value == "" else f"{float(value):.2f}"
-
-    rows = [["Scenario", "A qry FPR", "A P", "A R", "A F1", "A FPR",
-             "B P", "B R", "B F1", "B FPR", "B dly"]]
-    names = {"baseline": "Benign baseline", "mixed": "Mixed A", "txt": "Mixed TXT",
-             "sparse": "Sparse", "benign-stress": "Benign stress"}
-    for key, title in names.items():
-        a, b = result[(key, "A", "episode")], result[(key, "B", "episode")]
-        rows.append([title, fmt(result[(key, "A", "query")]["fpr"])]
-                    + [fmt(a[f]) for f in ("precision", "recall", "f1", "fpr")]
-                    + [fmt(b[f]) for f in ("precision", "recall", "f1", "fpr")]
-                    + [fmt(b["first_alert_s"])])
-    table = Table(rows, colWidths=[83] + [40] * 10, hAlign="LEFT", repeatRows=1)
-    table.setStyle(TableStyle([
-        ("FONTNAME", (0, 0), (-1, 0), "LabSans-Bold"),
-        ("FONTNAME", (0, 1), (-1, -1), "LabSans"),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("TEXTCOLOR", (0, 1), (-1, -1), NAVY),
-        ("BACKGROUND", (0, 0), (-1, 0), NAVY),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [PALE, colors.white]),
-        ("ALIGN", (1, 0), (-1, -1), "CENTER"),
-        ("LINEBEFORE", (6, 1), (6, -1), 0.6, RULE),
-        ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
-    return table
+    """Table 2: data reaching evil-ns before a block, from eval/live-results/leak-summary.csv."""
+    rows = [["Response", "Pacing", "Runs", "Alerted", "Blocked", "Alert s", "Block s",
+             "Chunks recv.", "Complete"]]
+    for row in read_csv("leak-summary.csv"):
+        mode = "Manual (scripted)" if row["mode"] == "manual" else "Auto (sustain 5 s)"
+        chunks = "%s of %s (%s-%s)" % (fmt(row["chunks_mean"], 1), row["chunks_total"],
+                                       row["chunks_min"], row["chunks_max"])
+        rows.append([mode, CONDITIONS[row["speed"]].split(" ")[0], row["runs"], row["alerted_runs"],
+                     row["blocked_runs"], fmt(row["alert_s_mean"], 1), fmt(row["block_s_mean"], 1),
+                     chunks, row["complete_runs"]])
+    return styled(rows, [92, 46, 32, 44, 44, 42, 42, 92, 49])
 
 
 def flowables(source):

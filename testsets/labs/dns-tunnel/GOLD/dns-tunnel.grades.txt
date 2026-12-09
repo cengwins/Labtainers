@@ -1,0 +1,20 @@
+Labname dns-tunnel
+
+Student              |    lab_complete |        baseline |      case_alert | no_benign_alert | policy_verified |    benign_after | case_block_logg |
+==================== | =============== | =============== | =============== | =============== | =============== | =============== | =============== |
+baseline_at_example. |                 |               Y |                 |                 |                 |                 |                 |
+forged_at_example.te |                 |               Y |               Y |               Y |               Y |               Y |                 |
+verified_at_example. |               Y |               Y |               Y |               Y |               Y |               Y |               Y |
+What is automatically assessed for this lab:
+	baseline: Both the ordinary name and the case probe initially resolved.
+	case_alert: The offline detector identified the assigned case domain.
+	no_benign_alert: The detector kept benign domains clear during the mixed exercise.
+	policy_verified: The case probe returned NXDOMAIN after a successful RPZ update.
+	benign_after: The ordinary name still resolved after the RPZ update.
+	case_block_logged: The resolver's own RPZ log (written by apply_block.sh as root, collected at stoplab) records a successful block of a lab case zone.
+	lab_complete: Completed baseline, analysis, and live mitigation verification.
+
+
+Student              | Source
+==================== |====================
+forged_at_example.te | verified_at_example. 

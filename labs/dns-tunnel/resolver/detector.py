@@ -27,11 +27,11 @@ and compares two detection methods:
   score >= --threshold (default 3)       -> ALERT line in alerts.log
   alert holds for --sustain s (default 5) -> apply_block.sh <parent domain>
 
-  All thresholds are command-line options. The defaults are PROVISIONAL: they
-  were set on benign traffic and a synthetic attack log, and have to be
-  re-checked against real tunnel runs (step 6) before the evaluation.
+  All thresholds are command-line options. The lab evaluates the defaults
+  with labeled synthetic logs and checks RPZ with separate, fixed DNS probes.
 
-Output files (all in /var/log/dns-tunnel/):
+Output files (written to --log-dir; it defaults to /var/log/dns-tunnel/
+in live mode and to ./detector-output in --batch mode):
   alerts.log      <UTC time> <client> <domain> <score> uniq=.. len=.. ent=.. vol=.. txt=.. n=..
   query-flags.log <UTC time> <client> <qname> <qtype> <reasons>     (method A)
   detector.log    start/stop messages, blocks requested
@@ -45,7 +45,7 @@ NXDOMAIN ratio of the plan is NOT used here.
 
 Usage:
   detector.py                                   live: follow the query log, alert and block
-  detector.py --file q.log --batch --no-block   offline: score a saved log, then exit
+  detector.py --file q.log --batch              offline: score a saved log, then exit
 """
 import argparse
 import math
@@ -212,7 +212,7 @@ def main():
     ap.add_argument("--file", default=QUERY_LOG, help="BIND query log to read")
     ap.add_argument("--batch", action="store_true", help="read the file once and exit (offline)")
     ap.add_argument("--from-start", action="store_true", help="live mode: also read old lines")
-    ap.add_argument("--log-dir", default=LOG_DIR)
+    ap.add_argument("--log-dir", help="directory for detector output")
     ap.add_argument("--no-block", action="store_true", help="alert only, never call apply_block.sh")
     ap.add_argument("--window", type=float, default=60, help="window length, seconds")
     ap.add_argument("--min-unique", type=int, default=15)
@@ -224,6 +224,10 @@ def main():
     ap.add_argument("--sustain", type=float, default=5, help="seconds an alert must hold before blocking")
     ap.add_argument("--realert", type=float, default=10, help="min seconds between ALERT lines per key")
     a = ap.parse_args()
+    if a.batch:
+        a.no_block = True
+    if a.log_dir is None:
+        a.log_dir = "detector-output" if a.batch else LOG_DIR
 
     os.makedirs(a.log_dir, exist_ok=True)
     alerts = open(os.path.join(a.log_dir, "alerts.log"), "a", buffering=1)

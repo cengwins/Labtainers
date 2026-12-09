@@ -1,0 +1,4 @@
+zone "sync-cdn-CASE_ID.test" {
+    type master;
+    file "/var/named/case.zone";
+};

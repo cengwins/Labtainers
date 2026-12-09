@@ -1,1 +1,1 @@
-Detect and mitigate DNS tunneling exfiltration using a log-based detector on the resolver.
+Analyze DNS tunneling indicators in synthetic resolver logs and verify BIND response policy in a live lab.

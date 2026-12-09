@@ -23,3 +23,9 @@
 # replaces it at every boot. Enable it and run it now.
 echo $1 | sudo -S systemctl enable --now lab-resolv.service >> /tmp/fixlocal.output 2>&1
 echo "resolv.conf: $(grep nameserver /etc/resolv.conf) $(date)" >> /tmp/fixlocal.output
+# dns-tunnel step 6: start the student's DNS tunnel client. Mirrors how the
+# benign client starts benign-traffic.service. It runs once at lab build time;
+# the unit itself (tunnel-client.service) controls restart behavior.
+echo $1 | sudo -S systemctl daemon-reload >> /tmp/fixlocal.output 2>&1
+echo $1 | sudo -S systemctl enable --now tunnel-client.service >> /tmp/fixlocal.output 2>&1
+echo "tunnel-client: $(systemctl is-active tunnel-client.service) $(date)" >> /tmp/fixlocal.output

@@ -1,0 +1,21 @@
+[Unit]
+Description=dns-tunnel lab: DNS tunnel exfiltration client (step 6)
+# start after resolv.conf has been pointed at the lab resolver, so the
+# tunnel's queries go to 192.168.50.2 (and into the resolver query log)
+After=network.target lab-resolv.service
+Wants=lab-resolv.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu
+# fill in tunnel_client.py: it should read ~/secret.txt, encode it, and send
+# the chunks as query names under the assigned case domain, via the resolver.
+ExecStart=/usr/bin/python3 /home/ubuntu/tunnel_client.py
+# Restart policy:
+#   - for a one-shot client that exfiltrates once and exits, leave Restart=no.
+#   - for a client that loops continuously, change to Restart=always and add
+#     RestartSec=3 (as benign-traffic.service does).
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

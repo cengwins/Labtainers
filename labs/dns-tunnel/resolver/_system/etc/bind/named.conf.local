@@ -10,10 +10,24 @@ zone "example.com" { type static-stub; server-addresses { 10.0.0.20; }; };
 zone "example.net" { type static-stub; server-addresses { 10.0.0.20; }; };
 zone "example.org" { type static-stub; server-addresses { 10.0.0.20; }; };
 
-// attacker's domain -> evil-ns (its tunnel server answers from step 6 on).
-// The resolver does not know this zone is malicious; to it this is just
-// another delegated domain.
-zone "sync-cdn.test" { type static-stub; server-addresses { 10.0.0.10; }; };
+// The case authority serves a fixed probe for live RPZ verification.
+zone "sync-cdn-CASE_ID.test" { type static-stub; server-addresses { 10.0.0.10; }; };
+
+// step 6 (student DNS tunnel): forward the tunnel sub-zone to the student's
+// tunnel server on evil-ns at a high port (5353), so that server needs no root
+// and does not clash with named's :53. This zone is MORE SPECIFIC than the
+// case static-stub above, so BIND's longest-suffix match sends only
+// "<data>.t.sync-cdn-...test" here, while "probe.sync-cdn-...test" still goes to
+// evil-ns:53 (named) for the graded baseline/verify probes. The query is still
+// a client query on this resolver, so it is written to the query log and the
+// detector sees it. When the detector blocks sync-cdn-...test, the RPZ wildcard
+// also covers t.sync-cdn-...test (qname-wait-recurse no), so the tunnel is cut
+// before this forward is used.
+zone "t.sync-cdn-CASE_ID.test" {
+	type forward;
+	forward only;
+	forwarders { 10.0.0.10 port 5353; };
+};
 
 // Empty local root zone: any other name gets an immediate NXDOMAIN instead of
 // the resolver trying to reach the real Internet root servers.

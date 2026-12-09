@@ -1,0 +1,11 @@
+# records service data (confidential)
+# Served on TCP 5432 to clients on the application tier.
+
+DBFLAG=DB_SECRET_TOKEN
+
+id | name            | account   | note
+---+-----------------+-----------+------------------
+ 1 | Acme Ltd        | 100-204   | net-30
+ 2 | Globex          | 100-887   | card=4012-xxxx-9931
+ 3 | Initech         | 100-553   | card=4111-xxxx-7720
+(3 rows)

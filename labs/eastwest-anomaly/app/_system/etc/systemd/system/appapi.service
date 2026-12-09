@@ -1,0 +1,14 @@
+[Unit]
+Description=Application API endpoint (HTTP 8080)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/mkdir -p /srv/api
+ExecStart=/usr/bin/python3 -m http.server 8080 --directory /srv/api
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

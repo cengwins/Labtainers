@@ -1,0 +1,15 @@
+[Unit]
+Description=Benign east-west traffic generator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=admin
+Environment=HOME=/home/admin
+ExecStart=/usr/bin/python3 /usr/local/bin/traffic_gen.py admin
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

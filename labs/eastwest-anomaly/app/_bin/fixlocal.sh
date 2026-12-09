@@ -22,4 +22,8 @@ cat <&3
 exec 3<&-
 SH
 chmod 755 /usr/local/bin/getdata.sh"
+
+# Application API endpoint and benign traffic generator.
+run "systemctl enable --now appapi.service"
+run "systemctl enable --now benign.service"
 exit 0

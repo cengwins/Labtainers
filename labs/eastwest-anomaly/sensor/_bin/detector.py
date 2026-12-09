@@ -1,100 +1,155 @@
 #!/usr/bin/env python3
 """East-west anomaly detector.
 
-Reads the per-LAN captures that the hidden tap mirrors to this sensor
-(/taps/*.pcap), reconstructs TCP connection attempts (SYN packets) and raises
-two behaviour alerts:
+Reconstructs east-west connection attempts from the tap (via flowbuilder),
+learns a baseline of normal behaviour during an initial learning period, and
+then raises three named alerts on the traffic that follows:
 
-  SCAN            one internal host opens connections to many different
-                  destination host:port pairs in a short time.
-  NEW_ADMIN_SSH   an SSH connection to a server comes from a host other than
-                  the IT admin workstation (the only host that normally
-                  administers servers over SSH).
+  SCAN            one host opens connections to many distinct dst:port pairs.
+  SSH_BRUTEFORCE  one host makes many SSH (TCP/22) attempts to a single host
+                  in a short window -- the signature of password guessing.
+  NEW_ADMIN_SSH   an SSH connection on an edge that never carried SSH during
+                  the learning period (only the IT admin administers hosts over
+                  SSH normally).
 
-It inspects connection metadata only (who, to whom, port), never payload.
+Each alert carries a threat and a certainty weight; per host these are summed
+into a Low / Medium / High score.  Hosts named in the allowlist are suppressed,
+which the student uses to silence the admin workstation's monitoring sweep.
+
+Only connection metadata is inspected, never payload.
 """
-import glob
 import os
-import re
-import subprocess
 import sys
 from collections import defaultdict
 
-TAP_DIR = "/taps"
-ADMIN_IP = "10.1.1.13"          # the only host that normally SSHes to servers
-SCAN_FANOUT = 6                 # distinct dst:port from one src -> scan
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flowbuilder
 
-LINE = re.compile(
-    r"^(?P<ts>\d+\.\d+)\s+IP\s+(?P<src>\d+\.\d+\.\d+\.\d+)\.(?P<sport>\d+)\s+>\s+"
-    r"(?P<dst>\d+\.\d+\.\d+\.\d+)\.(?P<dport>\d+):"
-)
+CONF = os.path.expanduser("~/detector.conf")
+ALLOWLIST = os.path.expanduser("~/allowlist.txt")
+ALERT_LOG = os.path.expanduser("~/alerts.log")
+
+BRUTE_WINDOW = 20.0        # seconds; window for the brute-force burst count
+
+# Per-alert (threat, certainty) weights; the product contributes to the score.
+WEIGHTS = {"SCAN": (2, 3), "SSH_BRUTEFORCE": (3, 2), "NEW_ADMIN_SSH": (3, 3)}
+HIGH, MEDIUM = 12, 6       # score thresholds
 
 
-def read_syns(pcap):
-    """Yield (ts, src, dst, dport) for every SYN-only packet in a capture."""
-    cmd = ["tcpdump", "-nn", "-tt", "-r", pcap,
-           "tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0"]
+def load_conf():
+    conf = {"SCAN_FANOUT": 6, "BRUTE_MIN": 5, "LEARN_SECS": 180}
     try:
-        out = subprocess.run(cmd, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, text=True).stdout
-    except FileNotFoundError:
-        sys.exit("tcpdump not found")
-    for line in out.splitlines():
-        m = LINE.match(line)
-        if m:
-            yield (float(m["ts"]), m["src"], m["dst"], int(m["dport"]))
+        with open(CONF) as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                if "=" in line:
+                    key, val = (p.strip() for p in line.split("=", 1))
+                    if key in conf:
+                        conf[key] = int(val)
+    except OSError:
+        pass
+    return conf
 
 
-def collect():
-    syns = []
-    for pcap in sorted(glob.glob(os.path.join(TAP_DIR, "*.pcap"))):
-        syns.extend(read_syns(pcap))
-    return syns
+def load_allowlist():
+    hosts = set()
+    try:
+        with open(ALLOWLIST) as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                if line:
+                    hosts.add(line)
+    except OSError:
+        pass
+    return hosts
 
 
-def detect_scan(syns):
-    targets = defaultdict(set)
-    for _, src, dst, dport in syns:
-        targets[src].add((dst, dport))
-    alerts = []
-    for src, pairs in targets.items():
-        if len(pairs) >= SCAN_FANOUT:
-            alerts.append((src, sorted(pairs)))
-    return alerts
+def learn_baseline(flows, learn_end):
+    """Normal SSH edges and the per-host fan-out seen during the learning period."""
+    ssh_edges = set()
+    for f in flows:
+        if f.ts <= learn_end and f.dport == 22:
+            ssh_edges.add((f.src, f.dst))
+    return ssh_edges
 
 
-def detect_admin_ssh(syns):
-    alerts = []
-    seen = set()
-    for _, src, dst, dport in syns:
-        if dport == 22 and src != ADMIN_IP and (src, dst) not in seen:
-            seen.add((src, dst))
-            alerts.append((src, dst))
-    return alerts
+def max_burst(times):
+    """Largest number of events falling within any BRUTE_WINDOW-second window."""
+    times = sorted(times)
+    best = i = 0
+    for j in range(len(times)):
+        while times[j] - times[i] > BRUTE_WINDOW:
+            i += 1
+        best = max(best, j - i + 1)
+    return best
+
+
+def detect(flows, conf):
+    """Return {src: {alert_type: detail}} for the post-learning traffic."""
+    if not flows:
+        return {}, 0
+    learn_end = flows[0].ts + conf["LEARN_SECS"]
+    ssh_edges = learn_baseline(flows, learn_end)
+    test = [f for f in flows if f.ts > learn_end]
+
+    fanout = defaultdict(set)                       # src -> {(dst, dport)}
+    ssh_attempts = defaultdict(list)                # (src, dst) -> [ts] on port 22
+    new_ssh = defaultdict(set)                      # src -> {dst} new SSH edges
+    for f in test:
+        fanout[f.src].add((f.dst, f.dport))
+        if f.dport == 22:
+            ssh_attempts[(f.src, f.dst)].append(f.ts)
+            if (f.src, f.dst) not in ssh_edges:
+                new_ssh[f.src].add(f.dst)
+
+    alerts = defaultdict(dict)
+    for src, pairs in fanout.items():
+        if len(pairs) >= conf["SCAN_FANOUT"]:
+            alerts[src]["SCAN"] = "%d distinct dst:port pairs" % len(pairs)
+    for (src, dst), times in ssh_attempts.items():
+        burst = max_burst(times)
+        if burst >= conf["BRUTE_MIN"]:
+            alerts[src]["SSH_BRUTEFORCE"] = "%d SSH attempts to %s within %ds" % (
+                burst, dst, int(BRUTE_WINDOW))
+    for src, dsts in new_ssh.items():
+        alerts[src]["NEW_ADMIN_SSH"] = "new SSH edge(s) to " + ", ".join(sorted(dsts))
+    return alerts, len(test)
+
+
+def score(kinds):
+    total = sum(t * c for k, (t, c) in WEIGHTS.items() if k in kinds)
+    return "HIGH" if total >= HIGH else "MEDIUM" if total >= MEDIUM else "LOW"
 
 
 def main():
-    syns = collect()
-    print("east-west detector: %d connection attempts seen across %s" %
-          (len(syns), TAP_DIR))
-    n = 0
+    conf = load_conf()
+    allowed = load_allowlist()
+    flows = flowbuilder.build_flows()
+    alerts, n_test = detect(flows, conf)
 
-    for src, pairs in detect_scan(syns):
-        n += 1
-        print("\n[ALERT] SCAN  source=%s  touched %d host:port pairs" %
-              (src, len(pairs)))
-        for dst, dport in pairs:
-            print("        -> %s:%d" % (dst, dport))
+    print("east-west detector: %d connection attempts (%d after the learning period)" %
+          (len(flows), n_test))
+    print("thresholds: SCAN_FANOUT=%(SCAN_FANOUT)d BRUTE_MIN=%(BRUTE_MIN)d "
+          "LEARN_SECS=%(LEARN_SECS)d" % conf)
+    if allowed:
+        print("allowlisted sources (suppressed): %s" % ", ".join(sorted(allowed)))
 
-    for src, dst in detect_admin_ssh(syns):
-        n += 1
-        print("\n[ALERT] NEW_ADMIN_SSH  %s -> %s:22  "
-              "(SSH to a server from a non-admin host)" % (src, dst))
+    raised = 0
+    with open(ALERT_LOG, "a") as log:
+        for src in sorted(alerts):
+            if src in allowed:
+                continue
+            kinds = alerts[src]
+            level = score(kinds)
+            print("\n[HOST %s] score=%s" % (src, level))
+            for kind in ("SCAN", "SSH_BRUTEFORCE", "NEW_ADMIN_SSH"):
+                if kind in kinds:
+                    raised += 1
+                    print("    ALERT %s src=%s score=%s  (%s)" %
+                          (kind, src, level, kinds[kind]))
+                    log.write("ALERT %s src=%s score=%s\n" % (kind, src, level))
 
-    if n == 0:
-        print("\nno anomalies")
-    else:
-        print("\n%d alert(s)" % n)
+    print("\n%d alert(s) raised" % raised if raised else "\nno anomalies")
     return 0
 
 

@@ -1,25 +1,46 @@
 #!/usr/bin/env python3
-# Simple TCP connect scanner used from the compromised web server to discover
-# reachable services on the other tiers.
-#   scan.py <host> [host...]
-import socket, sys
+"""TCP connect scanner used from a compromised host to discover reachable
+services on neighbouring machines.
+
+    scan.py [--rate fast|slow] <host> [host...]
+
+In fast mode the hosts are probed back to back.  In slow mode a delay is
+inserted between probes, which spreads the scan out in time -- useful for
+seeing how the detector behaves against a low-and-slow sweep.
+"""
+import argparse
+import socket
+import time
 
 PORTS = [22, 80, 443, 3306, 5432, 8080]
+SLOW_DELAY = 3.0          # seconds between probes in slow mode
 
-def scan(host):
+
+def scan(host, delay):
     print("scanning %s" % host)
-    for p in PORTS:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(1.0)
+    for port in PORTS:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(1.0)
         try:
-            s.connect((host, p))
-            print("  %5d open" % p)
+            sock.connect((host, port))
+            print("  %5d open" % port)
         except (socket.timeout, ConnectionRefusedError, OSError):
             pass
         finally:
-            s.close()
+            sock.close()
+        if delay:
+            time.sleep(delay)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="simple TCP connect scanner")
+    ap.add_argument("--rate", choices=["fast", "slow"], default="fast")
+    ap.add_argument("hosts", nargs="+")
+    args = ap.parse_args()
+    delay = SLOW_DELAY if args.rate == "slow" else 0.0
+    for host in args.hosts:
+        scan(host, delay)
+
 
 if __name__ == "__main__":
-    hosts = sys.argv[1:] or ["10.2.2.11", "10.2.3.11"]
-    for h in hosts:
-        scan(h)
+    main()

@@ -1,18 +1,11 @@
 #!/bin/bash
-#
-#  This script will be run after parameterization has completed, e.g., 
-#  use this to compile source code that has been parameterized.
-#  The container user password will be passed as the first argument,
-#  (the user ID is the second parameter)
-#  If this script is to use sudo and the sudoers for the lab
-#  does not permit nopassword, then use:
-#  echo $1 | sudo -S the-command
-#
-#  If you issue commands herein to start services, and those services
-#  have unit files prescribing their being started after the
-#  waitparam.service, then first create the flag directory that
-#  waitparam sleeps on:
-#
-#   PERMLOCKDIR=/var/labtainer/did_param
-#   echo $1 | sudo -S mkdir -p "$PERMLOCKDIR"
+# ws1: compromised workstation (foothold for the user-to-user scenario).
+# Runs the normal peer file share and the benign traffic generator so the host
+# contributes to the learned baseline before the attack is launched.
+# $1 = container user password.
+PW="$1"
+run(){ echo "$PW" | sudo -S bash -c "$1"; }
 
+run "systemctl enable --now share.service"
+run "systemctl enable --now benign.service"
+exit 0

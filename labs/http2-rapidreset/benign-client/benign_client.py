@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import asyncio
+import csv
 import random
 import ssl
 import time
@@ -9,6 +10,8 @@ import h2.connection
 import h2.errors
 import h2.events
 
+def now_ms():
+    return int(time.time() * 1000)
 
 def percentile(sorted_data, p):
     if not sorted_data:
@@ -40,7 +43,7 @@ class BenignH2Client:
             await self.writer.drain()
 
     async def connect(self):
-        # [ARBITRARY] Disable CA check for offline self-signed cert while keeping TLS 1.3 + ALPN 'h2'
+        # [RANDOM] Disable CA check for offline self-signed cert while keeping TLS 1.3 + ALPN 'h2'
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
         ssl_ctx.verify_mode = ssl.CERT_NONE
@@ -57,8 +60,7 @@ class BenignH2Client:
     async def read_loop(self):
         try:
             while True:
-                # [RFC 9113 Sec 6.9.2] 64 KiB initial flow-control window
-                data = await self.reader.read(65536)
+                data = await self.reader.read(65536)  # [RFC 9113 Sec 6.9.2] 64 KiB initial flow-control window
                 if not data:
                     break
                 async with self.io_lock:
@@ -102,7 +104,7 @@ class BenignH2Client:
             pass
 
 
-async def single_request(client, cancel_prob, latencies, stats):
+async def single_request(client, cancel_prob, latencies, stats, csv_writer):
     start = time.perf_counter()
     loop = asyncio.get_running_loop()
     fut = loop.create_future()
@@ -134,7 +136,9 @@ async def single_request(client, cancel_prob, latencies, stats):
                     await client.flush()
                 except Exception:
                     pass
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
             stats["cancelled"] += 1
+            csv_writer.writerow([now_ms(), stream_id, "CANCELLED", 0, f"{elapsed_ms:.2f}"])
             return
 
     try:
@@ -143,16 +147,24 @@ async def single_request(client, cancel_prob, latencies, stats):
         if status == 200:
             latencies.append(elapsed_ms)
             stats["completed"] += 1
+            csv_writer.writerow([now_ms(), stream_id, "COMPLETED", status, f"{elapsed_ms:.2f}"])
         else:
             stats["errors"] += 1
+            csv_writer.writerow([now_ms(), stream_id, "ERROR", status, f"{elapsed_ms:.2f}"])
     except Exception:
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
         stats["errors"] += 1
+        csv_writer.writerow([now_ms(), stream_id, "ERROR", 0, f"{elapsed_ms:.2f}"])
 
 
 async def run_traffic(args):
     latencies = []
     stats = {"completed": 0, "cancelled": 0, "errors": 0}
     client = BenignH2Client(args.host, args.port, args.path)
+
+    csv_file = open("/home/ubuntu/benign_requests.csv", "w", newline="")
+    csv_writer = csv.writer(csv_file)
+    csv_writer.writerow(["timestamp_ms", "stream_id", "outcome", "status_code", "latency_ms"])
 
     await client.connect()
     reader_task = asyncio.create_task(client.read_loop())
@@ -161,16 +173,19 @@ async def run_traffic(args):
     try:
         while time.monotonic() < end_time:
             batch = [
-                single_request(client, args.cancel_rate, latencies, stats)
+                single_request(client, args.cancel_rate, latencies, stats, csv_writer)
                 for _ in range(args.concurrency)
             ]
             await asyncio.gather(*batch)
+            csv_file.flush()
             await asyncio.sleep(args.interval)
     except asyncio.CancelledError:
         pass
     finally:
         reader_task.cancel()
         await client.close()
+        csv_file.flush()
+        csv_file.close()
 
     latencies.sort()
     attempted = stats["completed"] + stats["errors"]

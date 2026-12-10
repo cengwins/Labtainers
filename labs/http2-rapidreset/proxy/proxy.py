@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import asyncio
+import csv
 import ssl
+import time
 import h2.config
 import h2.connection
 import h2.events
@@ -9,6 +11,29 @@ import h2.settings
 
 # Module-level set keeps in-flight Phantom Stream tasks alive even after client socket closes
 BG_TASKS = set()
+CSV_WRITER = None
+CSV_FILE = None
+
+def now_ms():
+    return int(time.time() * 1000)
+
+def log_proxy_event(peer, event, stream_id, stats, active_count):
+    if CSV_WRITER is None:
+        return
+    ip, port = (peer[0], peer[1]) if peer else ("unknown", 0)
+    CSV_WRITER.writerow([
+        now_ms(),
+        ip,
+        port,
+        event,
+        stream_id,
+        stats["opened"],
+        stats["completed"],
+        stats["client_rst"],
+        stats["server_rst"],
+        active_count,
+    ])
+    CSV_FILE.flush()
 
 class BaselineH2Proxy:
     def __init__(self, reader, writer, backend_host, backend_port):
@@ -69,6 +94,7 @@ class BaselineH2Proxy:
 
             self.active_streams.discard(stream_id)
             self.stats["completed"] += 1
+            log_proxy_event(self.peer, "STREAM_DONE", stream_id, self.stats, len(self.active_streams))
         except h2.exceptions.StreamClosedError:
             self.active_streams.discard(stream_id)
         except Exception as exc:
@@ -83,6 +109,7 @@ class BaselineH2Proxy:
                 except Exception:
                     pass
                 self.active_streams.discard(stream_id)
+            log_proxy_event(self.peer, "UPSTREAM_ERR", stream_id, self.stats, len(self.active_streams))
             print(f"[PROXY] Upstream error for {self.peer}: {exc}", flush=True)
 
     async def handle(self):
@@ -90,6 +117,7 @@ class BaselineH2Proxy:
         self.conn.update_settings(
             {h2.settings.SettingCodes.MAX_CONCURRENT_STREAMS: 100})  # [RFC 9113 Sec 6.5.2] Recommended stream limit
         await self.flush()
+        log_proxy_event(self.peer, "CONN_OPEN", 0, self.stats, 0)
 
         try:
             while True:
@@ -101,6 +129,7 @@ class BaselineH2Proxy:
                     events = self.conn.receive_data(data)
                 except h2.exceptions.ProtocolError:
                     self.stats["server_rst"] += 1
+                    log_proxy_event(self.peer, "SERVER_RST", 0, self.stats, len(self.active_streams))
                     await self.flush()
                     break
 
@@ -111,18 +140,22 @@ class BaselineH2Proxy:
                         path = headers.get(":path", "/")
                         self.active_streams.add(event.stream_id)
                         self.stats["opened"] += 1
+                        log_proxy_event(self.peer, "STREAM_OPEN", event.stream_id, self.stats, len(self.active_streams))
                         task = asyncio.create_task(
                             self.forward_to_backend(event.stream_id, method, path)
                         )
                         BG_TASKS.add(task)
                         task.add_done_callback(BG_TASKS.discard)
                     elif isinstance(event, h2.events.StreamReset):
-                        # remote_reset=True -> client sent RST_STREAM; False -> server sent RST_STREAM (e.g. MadeYouReset)
+                        # remote_reset=True -> client sent RST_STREAM; False -> server sent RST_STREAM
                         if getattr(event, "remote_reset", True):
                             self.stats["client_rst"] += 1
+                            rst_type = "CLIENT_RST"
                         else:
                             self.stats["server_rst"] += 1
+                            rst_type = "SERVER_RST"
                         self.active_streams.discard(event.stream_id)
+                        log_proxy_event(self.peer, rst_type, event.stream_id, self.stats, len(self.active_streams))
                     elif isinstance(event, h2.events.ConnectionTerminated):
                         break
 
@@ -130,6 +163,7 @@ class BaselineH2Proxy:
         except (ConnectionResetError, BrokenPipeError, ssl.SSLError):
             pass
         finally:
+            log_proxy_event(self.peer, "CONN_CLOSE", 0, self.stats, len(self.active_streams))
             print(
                 f"[PROXY] Closed {self.peer} | "
                 f"OPENED={self.stats['opened']} "
@@ -146,6 +180,15 @@ class BaselineH2Proxy:
 
 
 async def start_proxy():
+    global CSV_WRITER, CSV_FILE
+    CSV_FILE = open("/home/ubuntu/proxy_events.csv", "w", newline="")
+    CSV_WRITER = csv.writer(CSV_FILE)
+    CSV_WRITER.writerow([
+        "timestamp_ms", "peer_ip", "peer_port", "event", "stream_id",
+        "opened", "completed", "client_rst", "server_rst", "active_streams"
+    ])
+    CSV_FILE.flush()
+
     ssl_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ssl_ctx.load_cert_chain(
         certfile="/home/ubuntu/proxy.crt",

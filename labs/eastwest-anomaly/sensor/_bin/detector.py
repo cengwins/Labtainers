@@ -29,7 +29,7 @@ CONF = os.path.expanduser("~/detector.conf")
 ALLOWLIST = os.path.expanduser("~/allowlist.txt")
 ALERT_LOG = os.path.expanduser("~/alerts.log")
 
-BRUTE_WINDOW = 20.0        # seconds; window for the brute-force burst count
+BRUTE_WINDOW = 30.0        # seconds; window for the brute-force burst count
 
 # Per-alert (threat, certainty) weights; the product contributes to the score.
 WEIGHTS = {"SCAN": (2, 3), "SSH_BRUTEFORCE": (3, 2), "NEW_ADMIN_SSH": (3, 3)}

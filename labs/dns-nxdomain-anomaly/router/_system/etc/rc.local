@@ -1,0 +1,14 @@
+#!/bin/bash
+# Router between CLIENT_LAN and SERVICES (no NAT, no upstream).
+# Start from a clean firewall, as the routers in the other Labtainers labs do.
+iptables -F; iptables -X; iptables -t nat -F; iptables -t nat -X
+iptables -P INPUT ACCEPT; iptables -P OUTPUT ACCEPT; iptables -P FORWARD ACCEPT
+echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null
+# The lab has no way out: no default route, so nothing is forwarded to the
+# Docker bridge (.254) and from there to the host or the Internet.
+route del default 2>/dev/null
+route del -host 172.17.0.1 2>/dev/null
+echo "nameserver 172.30.20.10" > /etc/resolv.conf
+# DNS policy: clients may only use the resolver.
+/usr/local/bin/fwpolicy.sh apply
+exit 0

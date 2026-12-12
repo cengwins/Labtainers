@@ -1,5 +1,8 @@
 #!/bin/bash
-# Use the lab resolver. "search corp.lab" creates realistic suffix NXDOMAINs.
+# Default route through the router; DNS from the resolver in SERVICES.
+# "search corp.lab" creates realistic suffix NXDOMAINs.
+/usr/bin/set_default_gw.sh 172.30.10.1
+route del -host 172.17.0.1 2>/dev/null
 echo "search corp.lab" > /etc/resolv.conf
-echo "nameserver 172.30.0.10" >> /etc/resolv.conf
+echo "nameserver 172.30.20.10" >> /etc/resolv.conf
 exit 0

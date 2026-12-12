@@ -2,11 +2,11 @@
 $TTL 300
 @       IN SOA  ns.lab. admin.lab. ( 2026110801 3600 600 86400 60 )
         IN NS   ns.lab.
-ns              IN A    172.30.0.10
-shop            IN A    172.30.0.20
-news            IN A    172.30.0.20
-mail            IN A    172.30.0.20
-wiki            IN A    172.30.0.20
-intranet.corp   IN A    172.30.0.20
-files.corp      IN A    172.30.0.20
+ns              IN A    172.30.20.10
+shop            IN A    172.30.20.20
+news            IN A    172.30.20.20
+mail            IN A    172.30.20.20
+wiki            IN A    172.30.20.20
+intranet.corp   IN A    172.30.20.20
+files.corp      IN A    172.30.20.20
 ; oldbackup.corp.lab was decommissioned on purpose (client2's stale config).

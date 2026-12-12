@@ -3,4 +3,4 @@ $TTL 300
 @       IN SOA  ns.lab. admin.lab. ( 1 3600 600 86400 60 )
         IN NS   ns.lab.
 lab.    IN NS   ns.lab.
-ns.lab. IN A    172.30.0.10
+ns.lab. IN A    172.30.20.10

@@ -1,4 +1,4 @@
-acl labnet { 172.30.0.0/24; 127.0.0.0/8; };
+acl labnet { 172.30.10.0/24; 172.30.20.0/24; 127.0.0.0/8; };
 
 options {
     directory "/var/cache/bind";

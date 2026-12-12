@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""DNS response monitor for the resolver (passive IDS sensor).
+"""DNS response monitor (passive IDS sensor) for the resolver and the router.
 
-Sniffs DNS *responses* leaving the resolver and writes one CSV line per
+Sniffs DNS *responses* leaving this host (the resolver's answers, or on the
+router the answers it forwards to the client LAN) and writes one CSV line per
 response:
 
     ts,client,qname,qtype,rcode
-    1731070000.123,172.30.0.103,qkzjfwta.lab,A,3
+    1731070000.123,172.30.10.103,qkzjfwta.lab,A,3
 
 rcode 0 = NOERROR, 3 = NXDOMAIN, 2 = SERVFAIL, 5 = REFUSED.
 
   dns_monitor.py                       # eth0 -> /home/ubuntu/logs/dns_log.csv
   dns_monitor.py -i eth0 -o -          # print to stdout
+  dns_monitor.py -i auto:172.30.10.1   # the interface holding this IP (router)
 """
 import argparse
+import fcntl
 import os
 import socket
 import struct
@@ -24,6 +27,26 @@ PACKET_OUTGOING = 4     # only packets this host sends
 QTYPES = {1: "A", 2: "NS", 5: "CNAME", 6: "SOA", 12: "PTR", 15: "MX",
           16: "TXT", 28: "AAAA", 33: "SRV", 65: "HTTPS", 255: "ANY"}
 HEADER = "ts,client,qname,qtype,rcode" # The format of log we write
+
+SIOCGIFADDR = 0x8915
+
+
+def iface_for_ip(ip):
+    # Find the interface that has this IPv4 address (the router has two).
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for index, name in socket.if_nameindex():
+            request = struct.pack("256s", name.encode()[:15])
+            try:
+                answer = fcntl.ioctl(probe.fileno(), SIOCGIFADDR, request)
+            except OSError:
+                continue
+            if socket.inet_ntoa(answer[20:24]) == ip:
+                return name
+    finally:
+        probe.close()
+    raise SystemExit("no interface has address " + ip)
+
 
 #The function which parse the qname from packet 
 def parse_qname(packet, position):
@@ -115,7 +138,8 @@ def parse_frame(frame, port=53):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-i", "--iface", default="eth0")
+    parser.add_argument("-i", "--iface", default="eth0",
+                        help="interface name, or auto:<ip> for the one holding that IP")
     parser.add_argument("-o", "--out", default="/home/ubuntu/logs/dns_log.csv",
                     help="CSV output file, or - for stdout")
     parser.add_argument("--port", type=int, default=53)
@@ -135,6 +159,8 @@ def main():
             out.write(HEADER + "\n")
 
     raw_socket = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
+    if args.iface.startswith("auto:"):
+        args.iface = iface_for_ip(args.iface[len("auto:"):])
     raw_socket.bind((args.iface, 0))
     sys.stderr.write("dns_monitor: listening on {} -> {}\n".format(args.iface, args.out))
 

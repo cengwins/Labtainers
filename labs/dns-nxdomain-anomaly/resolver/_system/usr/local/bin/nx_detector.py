@@ -4,7 +4,7 @@
 DNS responses -> dns_monitor.py -> dns_log.csv -> nx_detector.py
     -> count NXDOMAINs and different failed names per client
     -> threshold or behavior check -> terminal + alerts.log
-    -> with --respond -> mitigate.sh -> RPZ quarantine
+    -> with --respond -> mitigate.sh -> quarantine (RPZ on the resolver, iptables on the router)
 
 Usage:
   nx_detector.py --mode threshold
@@ -105,7 +105,7 @@ def main():
     parser.add_argument("--alerts-file", default=DEFAULT_ALERTS)
     parser.add_argument("--append", action="store_true", help="keep alerts from earlier runs")
     parser.add_argument("--stats", action="store_true", help="show peak counts without writing alerts")
-    parser.add_argument("--ignore", default="172.30.0.10,172.30.0.20",
+    parser.add_argument("--ignore", default="172.30.20.10,172.30.20.20",
                         help="comma-separated server IPs to exclude")
     args = parser.parse_args()
 

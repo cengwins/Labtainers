@@ -101,7 +101,7 @@ def main():
     ap.add_argument("--ramp-minutes", type=float, default=20.0)
     ap.add_argument("--delay", type=float, default=float(conf.get("DGA_START_DELAY", 0)),
                     help="seconds to wait before starting")
-    ap.add_argument("--server", default=conf.get("RESOLVER", "172.30.0.10"))
+    ap.add_argument("--server", default=conf.get("RESOLVER", "172.30.20.10"))
     ap.add_argument("--port", type=int, default=53)
     ap.add_argument("--max", type=int, default=100000, help="max DGA index")
     ap.add_argument("--keep-alive", default=conf.get("DGA_KEEP_ALIVE", "yes"))

@@ -1,0 +1,5 @@
+#!/bin/bash
+# Run by Labtainers at stoplab: is the benign client still served?
+trap "echo Timed out; exit" SIGTERM
+echo "CHECK lookup $(dig +short +time=2 +tries=1 shop.lab | head -1)"
+echo "CHECK http $(curl -s -m 3 -o /dev/null -w '%{http_code}' http://shop.lab)"

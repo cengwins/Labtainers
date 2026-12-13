@@ -1,8 +1,14 @@
 #!/bin/bash
 # Run by Labtainers at stoplab: is the infected client still contained, and
 # can it reach a DNS server other than the resolver?
+# The checks go to a file, not to stdout: a timestamped prestop.stdout result
+# would make checkwork ignore every log-file result in the boolean goals.
 trap "echo Timed out; exit" SIGTERM
-st=$(dig +time=2 +tries=1 shop.lab 2>&1 | grep -oE 'status: [A-Z]+|timed out|refused' | head -1)
-echo "CHECK lookup ${st:-none}"
-st=$(dig @172.30.20.20 +time=2 +tries=1 shop.lab 2>&1 | grep -oE 'status: [A-Z]+|timed out|refused' | head -1)
-echo "CHECK bypass ${st:-none}"
+out=/home/ubuntu/logs/stop_checks.txt
+mkdir -p /home/ubuntu/logs
+{
+    st=$(dig +time=2 +tries=1 shop.lab 2>&1 | grep -oE 'status: [A-Z]+|timed out|refused' | head -1)
+    echo "CHECK lookup ${st:-none}"
+    st=$(dig @172.30.20.20 +time=2 +tries=1 shop.lab 2>&1 | grep -oE 'status: [A-Z]+|timed out|refused' | head -1)
+    echo "CHECK bypass ${st:-none}"
+} > "$out"

@@ -54,9 +54,10 @@ Part B: Analyse the DNS log (on the resolver, in a second terminal)
         nx_detector.py --mode behavior --alerts-file /tmp/behavior.log
      Use nx_detector.py --stats to see each client's window features.
      Which features separate the infected client from client2?
-  6. Write your verdict to ~/labels.txt on the resolver, one line per client,
-     with one of: benign, misconfigured, infected. Example format:
-        172.30.10.10X  benign
+  6. Write your verdict to ~/labels.txt on the resolver: one line per
+     client, its IP address, a space, and one of the words benign,
+     misconfigured or infected, for example:
+        172.30.10.10X benign
 
 Part C: The router
   7. From client3 try another DNS server, over UDP and over TCP:
@@ -97,12 +98,20 @@ Part D: Measure the detectors
      the malware be and stay unnoticed by each detector?
 
 Finish
-  12. Quarantine the infected client again on both hosts
-      (sudo mitigate.sh quarantine <ip> on the resolver and on the router)
-      and make sure the router's DNS policy is applied (fwpolicy.sh status).
-      Your labels must be in ~/labels.txt on the resolver, and the alerts
-      from tasks 1 and 8 in ~/logs/alerts.log on the resolver and the
-      router. Then run stoplab.
+  12. Before you stop the lab, check each of these; they are graded:
+      - ~/labels.txt on the resolver has a line for each of the three
+        clients (task 6).
+      - The infected client is quarantined on the resolver and on the
+        router: sudo mitigate.sh list on each shows its address. If not:
+           sudo mitigate.sh quarantine <ip>
+      - ~/logs/alerts.log on the resolver (task 1) and on the router
+        (task 8) still holds the alert for that client. If one was
+        overwritten, run the detector there again on the saved log:
+           sudo -v; nx_detector.py --mode behavior --respond
+      - The router's DNS policy is applied: sudo fwpolicy.sh status shows
+        six DROP rules. If not: sudo fwpolicy.sh apply
+      If you stopped the malware in task 9, leave it stopped. Then run
+      stoplab on the host.
 
 Questions for your report
   - Why is the number of NXDOMAINs alone a weak signal? Name one benign

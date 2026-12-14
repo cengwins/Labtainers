@@ -113,3 +113,4 @@ if [ "$action" = "quarantine" ]; then
 else
     echo "$(date +%s) RELEASE $ip" | tee -a "$log"
 fi
+chown ubuntu:ubuntu "$log" 2>/dev/null || true

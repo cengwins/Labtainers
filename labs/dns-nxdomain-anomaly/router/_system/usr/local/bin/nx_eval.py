@@ -27,6 +27,7 @@ import tempfile
 DEFAULT_LOG = "/home/ubuntu/logs/dns_log.csv"
 DETECTOR = "/usr/local/bin/nx_detector.py"
 NXDOMAIN = 3
+DGA_NAME = re.compile(r"^[a-z]{7,}\.lab$")
 MARKER = re.compile(r"^nxlab-exp-([a-z0-9]+)-(start|end)\.lab$")
 ALERT = re.compile(r"^ALERT ts=([0-9.]+) client=([0-9.]+) ")
 
@@ -47,7 +48,7 @@ def read_log(path):
 
 
 def find_runs(rows):
-    # (name, start, end) from the marker lookups; the whole log if none.
+    # (name, start, end, marker_client) from marker lookups; whole log if none.
     starts = {}
     runs = []
     for ts, client, name, qtype, code in rows:
@@ -56,11 +57,12 @@ def find_runs(rows):
             continue
         run, edge = match.groups()
         if edge == "start":
-            starts[run] = ts
+            starts[run] = (ts, client)
         elif run in starts:
-            runs.append((run, starts.pop(run), ts))
+            start_ts, marker_client = starts.pop(run)
+            runs.append((run, start_ts, ts, marker_client))
     if not runs and rows:
-        runs.append(("all", rows[0][0], rows[-1][0]))
+        runs.append(("all", rows[0][0], rows[-1][0], None))
     return runs
 
 
@@ -94,7 +96,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("log", nargs="?", default=DEFAULT_LOG)
-    parser.add_argument("--infected", default="172.30.10.103")
+    parser.add_argument("--infected", default=None,
+                        help="infected client IP (auto-detected from experiment markers if omitted)")
     parser.add_argument("--modes", default="threshold,behavior")
     parser.add_argument("--detector-args", default="",
                         help='extra nx_detector.py options, e.g. "--window 120"')
@@ -113,16 +116,20 @@ def main():
     header = ["run", "detector", "dga_per_min", "detected", "delay_s",
               "lookups_before_alert", "false_alarms"]
     results = []
-    for run, start, end in runs:
+    for run, start, end, marker_client in runs:
+        infected = args.infected or marker_client or "172.30.10.103"
         part = [r for r in rows if start <= r[0] <= end and not MARKER.match(r[2])]
-        infected_nx = [r[0] for r in part if r[1] == args.infected and r[4] == NXDOMAIN]
+        infected_nx = [r[0] for r in part
+                       if r[1] == infected and r[4] == NXDOMAIN and DGA_NAME.match(r[2])]
+        if not infected_nx:
+            infected_nx = [r[0] for r in part if r[1] == infected and r[4] == NXDOMAIN]
         minutes = max((end - start) / 60.0, 1e-9)
         rate = len(infected_nx) / minutes
         for mode in args.modes.split(","):
             alerts = run_detector(args.detector, part, mode.strip(), extra)
-            others = sorted(ip for ip in alerts if ip != args.infected)
-            if args.infected in alerts and infected_nx:
-                alert_ts = alerts[args.infected]
+            others = sorted(ip for ip in alerts if ip != infected)
+            if infected in alerts and infected_nx:
+                alert_ts = alerts[infected]
                 delay = "{:.1f}".format(alert_ts - infected_nx[0])
                 before = str(sum(1 for ts in infected_nx if ts <= alert_ts))
                 found = "yes"

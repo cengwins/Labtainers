@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Offline unit tests for dns-nxdomain-anomaly core scripts."""
+import argparse
+import os
+import re
+import socket
+import struct
+import sys
+import unittest
+
+LAB_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RESOLVER_BIN = os.path.join(LAB_DIR, "resolver", "_system", "usr", "local", "bin")
+sys.path.insert(0, RESOLVER_BIN)
+
+import types
+
+if "fcntl" not in sys.modules:
+    try:
+        import fcntl  # noqa: F401
+    except ImportError:
+        sys.modules["fcntl"] = types.ModuleType("fcntl")
+
+import dns_monitor  # noqa: E402
+import nx_detector  # noqa: E402
+import nx_eval  # noqa: E402
+import nxdga  # noqa: E402
+
+
+def build_dns_packet(qname, qtype=1, rcode=3, is_response=True):
+    flags = (0x8180 if is_response else 0x0100) | (rcode & 0x0F)
+    header = struct.pack("!HHHHHH", 0x1234, flags, 1, 0, 0, 0)
+    labels = b"".join(bytes([len(p)]) + p.encode("ascii") for p in qname.split(".") if p)
+    question = labels + b"\x00" + struct.pack("!HH", qtype, 1)
+    return header + question
+
+
+def build_eth_ipv4_udp_frame(src_ip, dst_ip, src_port, dst_port, payload, proto=17):
+    eth = b"\x00" * 12 + struct.pack("!H", 0x0800)
+    udp_len = 8 + len(payload)
+    udp = struct.pack("!HHHH", src_port, dst_port, udp_len, 0) + payload
+    total_len = 20 + len(udp)
+    ip = struct.pack(
+        "!BBHHHBBH4s4s",
+        0x45,
+        0,
+        total_len,
+        0,
+        0,
+        64,
+        proto,
+        0,
+        socket.inet_aton(src_ip),
+        socket.inet_aton(dst_ip),
+    )
+    return eth + ip + udp
+
+
+class TestDgaGenerator(unittest.TestCase):
+    def test_deterministic_random_mode(self):
+        name1 = nxdga.dga("17082", 124, "random")
+        name2 = nxdga.dga("17082", 124, "random")
+        self.assertEqual(name1, name2)
+        self.assertRegex(name1, r"^[a-z]{7,12}\.lab$")
+
+    def test_dictionary_mode_format(self):
+        name = nxdga.dga("51692", 10, "dictionary")
+        self.assertTrue(name.endswith(".lab"))
+        label = name[:-4]
+        self.assertRegex(label, r"^[a-z]+$")
+        self.assertGreaterEqual(len(label), 6)
+
+
+class TestDnsMonitor(unittest.TestCase):
+    def test_parse_nxdomain_udp_frame(self):
+        dns_payload = build_dns_packet("qkzjfwta.lab", qtype=1, rcode=3, is_response=True)
+        frame = build_eth_ipv4_udp_frame("172.30.20.10", "172.30.10.147", 53, 51234, dns_payload)
+        parsed = dns_monitor.parse_frame(frame, port=53)
+        self.assertEqual(parsed, ("172.30.10.147", "qkzjfwta.lab", "A", 3))
+
+    def test_ignore_dns_query_packet(self):
+        dns_payload = build_dns_packet("shop.lab", qtype=1, rcode=0, is_response=False)
+        frame = build_eth_ipv4_udp_frame("172.30.10.147", "172.30.20.10", 53, 51234, dns_payload)
+        self.assertIsNone(dns_monitor.parse_frame(frame, port=53))
+
+    def test_ignore_non_udp_frame(self):
+        dns_payload = build_dns_packet("qkzjfwta.lab", qtype=1, rcode=3, is_response=True)
+        frame = build_eth_ipv4_udp_frame("172.30.20.10", "172.30.10.147", 53, 51234, dns_payload, proto=6)
+        self.assertIsNone(dns_monitor.parse_frame(frame, port=53))
+
+
+class TestNxDetector(unittest.TestCase):
+    def _default_args(self, mode="behavior"):
+        return argparse.Namespace(
+            mode=mode,
+            nx_threshold=20,
+            min_queries=15,
+            ratio=0.5,
+            diversity=0.8,
+        )
+
+    def test_suffix_retry_multi_label_order(self):
+        recent = {}
+        self.assertFalse(nx_detector.is_suffix_retry(recent, 100.0, "172.30.10.111", "shpo.lab", "A", 3))
+        self.assertTrue(nx_detector.is_suffix_retry(recent, 100.2, "172.30.10.111", "shpo.lab.corp.lab", "A", 3))
+
+    def test_suffix_retry_single_label_probe_order(self):
+        recent = {}
+        self.assertFalse(nx_detector.is_suffix_retry(recent, 200.0, "172.30.10.111", "abcdefghij.corp.lab", "A", 3))
+        self.assertTrue(nx_detector.is_suffix_retry(recent, 200.1, "172.30.10.111", "abcdefghij", "A", 3))
+
+    def test_suffix_retry_expires_after_two_seconds(self):
+        recent = {}
+        self.assertFalse(nx_detector.is_suffix_retry(recent, 300.0, "172.30.10.111", "shpo.lab", "A", 3))
+        self.assertFalse(nx_detector.is_suffix_retry(recent, 303.0, "172.30.10.111", "shpo.lab.corp.lab", "A", 3))
+
+    def test_behavior_separates_dga_from_misconfigured(self):
+        args = self._default_args("behavior")
+
+        # Misconfigured client: 25 repeated NXDOMAINs on one stale hostname -> low diversity
+        stale_rows = []
+        for i in range(25):
+            stats = nx_detector.update_window(stale_rows, 1000.0 + i, "oldbackup-42.corp.lab", 3, 60.0)
+        total, nx_count, distinct, ratio, diversity = stats
+        self.assertEqual(distinct, 1)
+        self.assertFalse(nx_detector.is_alert(total, nx_count, ratio, diversity, args))
+
+        # Infected DGA client: 20 distinct NXDOMAINs in 40 s -> high ratio and diversity
+        dga_rows = []
+        for i in range(20):
+            name = nxdga.dga("17082", i, "random")
+            stats = nx_detector.update_window(dga_rows, 1000.0 + i * 2.0, name, 3, 60.0)
+        total, nx_count, distinct, ratio, diversity = stats
+        self.assertEqual(distinct, 20)
+        self.assertTrue(nx_detector.is_alert(total, nx_count, ratio, diversity, args))
+
+
+class TestNxEval(unittest.TestCase):
+    def test_find_runs_captures_marker_client(self):
+        rows = [
+            (100.0, "172.30.10.147", "nxlab-exp-r30-start.lab", "A", 3),
+            (102.0, "172.30.10.147", "qkzjfwta.lab", "A", 3),
+            (220.0, "172.30.10.147", "nxlab-exp-r30-end.lab", "A", 3),
+        ]
+        runs = nx_eval.find_runs(rows)
+        self.assertEqual(runs, [("r30", 100.0, 220.0, "172.30.10.147")])
+        self.assertTrue(nx_eval.DGA_NAME.match("qkzjfwta.lab"))
+        self.assertFalse(nx_eval.DGA_NAME.match("oldbackup-42.corp.lab"))
+        self.assertFalse(nx_eval.DGA_NAME.match("shpo.lab"))
+
+
+if __name__ == "__main__":
+    unittest.main()

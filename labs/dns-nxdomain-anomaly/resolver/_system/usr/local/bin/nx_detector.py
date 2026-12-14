@@ -43,7 +43,26 @@ def parse_row(line):
 
     if not math.isfinite(ts) or not (0 <= code <= 15):
         return None
-    return ts, ip, name, code
+    return ts, ip, name, parts[3].upper(), code
+
+
+def is_suffix_retry(recent_failures, ts, ip, name, qtype, code):
+    """Match each .corp.lab retry to one failed lookup within two seconds."""
+    if code != NXDOMAIN:
+        return False
+
+    key = (ip, qtype)
+    pending = recent_failures.get(key, [])
+    pending = [(t, n) for t, n in pending if 0 <= ts - t <= 2]
+    recent_failures[key] = pending
+
+    for index, (_, original_name) in enumerate(pending):
+        if name == original_name + ".corp.lab":
+            pending.pop(index)
+            return True
+
+    pending.append((ts, name))
+    return False
 
 
 def update_window(rows, ts, name, code, seconds):
@@ -135,6 +154,7 @@ def main():
         skip_ips.append(ip.strip())
 
     client_rows = {}
+    recent_failures = {}
     max_counts = {}
     alert_ips = []
     alert_file = None
@@ -166,8 +186,11 @@ def main():
                 row = parse_row(line)
                 if row is None:
                     continue
-                ts, ip, name, code = row
+                ts, ip, name, qtype, code = row
                 if ip in skip_ips:
+                    continue
+
+                if is_suffix_retry(recent_failures, ts, ip, name, qtype, code):
                     continue
 
                 if ip not in client_rows:

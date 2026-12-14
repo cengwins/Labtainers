@@ -1,0 +1,11 @@
+#!/bin/bash
+# Run by Labtainers at stoplab: is the benign client still served?
+# The checks go to a file, not to stdout: a timestamped prestop.stdout result
+# would make checkwork ignore every log-file result in the boolean goals.
+trap "echo Timed out; exit" SIGTERM
+out=/home/ubuntu/logs/stop_checks.txt
+mkdir -p /home/ubuntu/logs
+{
+    echo "CHECK lookup $(dig +short +time=2 +tries=1 shop.lab | head -1)"
+    echo "CHECK http $(curl -s -m 3 -o /dev/null -w '%{http_code}' http://shop.lab)"
+} > "$out"

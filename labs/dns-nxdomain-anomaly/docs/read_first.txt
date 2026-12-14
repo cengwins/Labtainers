@@ -1,5 +1,122 @@
-The lab manual is at 
-   file://LAB_DOCS/dns-nxdomain-anomaly.pdf
+DNS NXDOMAIN anomaly detection lab
 
-You may open these by right clicking
-and select "Open Link".
+One of the three clients on this network is infected with malware that uses
+a domain generation algorithm (DGA) to find its command-and-control (C2)
+server: it looks up one generated name after another until one exists. Most
+of those names do not exist, so the infected host causes a stream of NXDOMAIN
+answers. The benign clients cause NXDOMAINs too (typos, search-domain
+suffixes, browser probes, a misconfigured application). Your job is to tell
+them apart from the network side, contain the infected host before its
+malware finds the C2 name, and measure how well the detectors work.
+
+Topology
+  CLIENT_LAN 172.30.10.0/24   client1 .101   client2 .102   client3 .103
+  SERVICES   172.30.20.0/24   resolver .10 (BIND9)          web .20
+  router     .1 on both networks: forwards between them and lets clients
+             use only the resolver for DNS
+
+  The resolver and the router each run a DNS sensor that writes every DNS
+  answer sent to a client to ~/logs/dns_log.csv (ts,client,qname,qtype,rcode;
+  rcode 0 = NOERROR, 3 = NXDOMAIN). Both have the detector nx_detector.py and
+  a response script mitigate.sh (quarantine | release | list):
+    resolver: quarantine through a response policy zone (RPZ) in BIND
+    router:   quarantine through an iptables rule
+  The client terminals open as tabs of one window.
+
+Before you start
+  - The VM needs at least 2 CPUs and 4 GB RAM; with less the containers stall
+    and the timing results are meaningless.
+  - The infection on one client starts about 2 minutes after the lab starts,
+    and its malware can find the C2 name a few minutes later. Do task 1
+    right away.
+  - nx_detector.py --respond needs sudo without a password prompt: run
+    sudo -v in the same terminal first.
+  - ~/logs/alerts.log is rewritten by every detector run and is graded. For
+    your own experiments use --stats or --alerts-file /tmp/test.log.
+
+Part A: Contain the infection
+  1. On the resolver, start the behavioral detector live, with the response:
+        sudo -v
+        nx_detector.py --mode behavior --follow --respond
+     Leave it running. Which client is flagged, and when?
+  2. From client1 and from the flagged client run:  dig shop.lab
+     What does each of them get now?
+  3. On the flagged client:  tail ~/logs/dga.log
+     Did the malware find its C2 name?
+
+Part B: Analyse the DNS log (on the resolver, in a second terminal)
+  4. Watch the sensor:  tail -f ~/logs/dns_log.csv
+     Find the NXDOMAIN answers of each client. What does each benign client
+     look up that does not exist?
+  5. Run the baseline detector on the saved log:
+        nx_detector.py --mode threshold --alerts-file /tmp/threshold.log
+     and the behavioral one:
+        nx_detector.py --mode behavior --alerts-file /tmp/behavior.log
+     Use nx_detector.py --stats to see each client's window features.
+     Which features separate the infected client from client2?
+  6. Write your verdict to ~/labels.txt on the resolver: one line per
+     client, its IP address, a space, and one of the words benign,
+     misconfigured or infected, for example:
+        172.30.10.10X benign
+
+Part C: The router
+  7. From client3 try another DNS server, over UDP and over TCP:
+        dig @172.30.20.20 shop.lab
+        dig +tcp @172.30.20.20 shop.lab
+     On the router:  sudo fwpolicy.sh status    (look at the counters)
+     Then remove the policy on the router (sudo fwpolicy.sh remove), repeat
+     both commands, and apply it again (sudo fwpolicy.sh apply). What changed?
+     What could an infected host do if this policy were missing, and what
+     would the sensor on the resolver see?
+  8. Compare the two quarantines. The resolver's RPZ quarantine is active
+     now. On the flagged client try:
+        dig shop.lab
+        curl -m 3 http://172.30.20.20
+     Then let the router find and quarantine it too, from the router's own
+     sensor log:
+        sudo -v                                       (on the router)
+        nx_detector.py --mode behavior --respond
+     and repeat both commands on the flagged client. What does the host lose in each case? What
+     can malware that already knows an IP address still do under RPZ?
+
+Part D: Measure the detectors
+  9. Stop the malware and lift both quarantines:
+        client3:   sudo systemctl stop dga
+        resolver:  sudo mitigate.sh release 172.30.10.103
+        router:    sudo mitigate.sh release 172.30.10.103
+     Stop the live detector (Ctrl-C). Then on client3 run:
+        dga_experiment.sh
+     It replays the malware at 2, 10, 30 and 60 lookups per minute, in
+     dictionary mode, and as a slow ramp, about 21 minutes in total.
+  10. On the resolver:  nx_eval.py --csv ~/logs/eval.csv
+     For each run: which detector found the infected client, how quickly,
+     after how many lookups, and with which false alarms?
+  11. Repeat with other settings, for example:
+        nx_eval.py --detector-args "--nx-threshold 5"
+        nx_eval.py --detector-args "--window 300"
+     Which benign client causes false alarms first, and why? How slow can
+     the malware be and stay unnoticed by each detector?
+
+Finish
+  12. Before you stop the lab, check each of these; they are graded:
+      - ~/labels.txt on the resolver has a line for each of the three
+        clients (task 6).
+      - The infected client is quarantined on the resolver and on the
+        router: sudo mitigate.sh list on each shows its address. If not:
+           sudo mitigate.sh quarantine <ip>
+      - ~/logs/alerts.log on the resolver (task 1) and on the router
+        (task 8) still holds the alert for that client. If one was
+        overwritten, run the detector there again on the saved log:
+           sudo -v; nx_detector.py --mode behavior --respond
+      - The router's DNS policy is applied: sudo fwpolicy.sh status shows
+        six DROP rules. If not: sudo fwpolicy.sh apply
+      If you stopped the malware in task 9, leave it stopped. Then run
+      stoplab on the host.
+
+Questions for your report
+  - Why is the number of NXDOMAINs alone a weak signal? Name one benign
+    source that would defeat each of the two detectors.
+  - What does the attacker gain from a slower or dictionary-based DGA, and
+    what does it cost them?
+  - The detector trusts that every client lookup reaches the monitored
+    resolver. Which part of this lab enforces that, and how could it fail?

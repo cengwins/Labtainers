@@ -138,11 +138,11 @@ def main():
     if c2 is None:
         emit("GAVE_UP")
         return
-    # Beacon phase: re-resolve the C2 name once a minute (no C2 traffic).
+    # After success: re-resolve the C2 name once a minute (DNS only, no C2 traffic).
     while a.keep_alive == "yes":
         time.sleep(60)
         rcode, ip = lookup(c2[1], a.server, a.port)
-        emit("BEACON {} rcode={} ip={}".format(c2[1], rcode, ip))
+        emit("RECHECK {} rcode={} ip={}".format(c2[1], rcode, ip))
         if rcode == 3:
             emit("QUARANTINED {}".format(c2[1]))
 

@@ -1,0 +1,48 @@
+%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> >> endobj
+4 0 obj << /Length 2169 >> stream
+BT
+/F2 13 Tf 1 0 0 1 48 785 Tm (CENG519 - Rogue DHCP Attack Detection & Automated L2 Mitigation Lab) Tj
+/F1 11 Tf 1 0 0 1 48 766 Tm (Student Laboratory Manual \(Labtainers Environment\)) Tj
+/F2 11 Tf 1 0 0 1 48 733 Tm (1. Topology & Architecture) Tj
+/F1 10 Tf 1 0 0 1 48 716 Tm (  - legit-dhcp \(SERVER_NET\): Authorized dnsmasq DHCP/DNS server \(.10, gw .1\)) Tj
+/F1 10 Tf 1 0 0 1 48 700 Tm (  - attacker \(SERVER_NET\): Rogue DHCP & DNS spoofer \(.20\)) Tj
+/F1 10 Tf 1 0 0 1 48 684 Tm (  - monitor \(br0 bridge\): Inline L2 bridge between SERVER_NET and CLIENT_NET \(.2\)) Tj
+/F1 10 Tf 1 0 0 1 48 668 Tm (  - client \(CLIENT_NET\): Victim workstation running dhclient & traffic_generator.py) Tj
+/F2 11 Tf 1 0 0 1 48 636 Tm (2. Session Parameterization \(/etc/rogue-dhcp/config.env\)) Tj
+/F1 10 Tf 1 0 0 1 48 619 Tm (  Each student instance is randomized with unique SUBNET_OCTET, ROGUE_HOST_OCTET,) Tj
+/F1 10 Tf 1 0 0 1 48 603 Tm (  and LEASE_SECONDS values. Inspect /etc/rogue-dhcp/config.env before starting.) Tj
+/F2 11 Tf 1 0 0 1 48 571 Tm (3. Lab Tasks) Tj
+/F2 10 Tf 1 0 0 1 48 554 Tm (  Task 1 \(Baseline\):) Tj
+/F3 9.5 Tf 1 0 0 1 48 538 Tm (    On client: python3 /opt/rogue-dhcp/traffic_generator.py --cycles 2 --interval 1) Tj
+/F2 10 Tf 1 0 0 1 48 510.5 Tm (  Task 2 \(Passive Detection & Attack\):) Tj
+/F3 9.5 Tf 1 0 0 1 48 494.5 Tm (    On monitor:  sudo python3 /opt/rogue-dhcp/detector.py) Tj
+/F3 9.5 Tf 1 0 0 1 48 479.0 Tm (    On attacker: sudo python3 /opt/rogue-dhcp/attack.py) Tj
+/F1 10 Tf 1 0 0 1 48 463.5 Tm (    Renew DHCP on client \(sudo dhclient -r eth0 && sudo dhclient -1 eth0\) and) Tj
+/F1 10 Tf 1 0 0 1 48 447.5 Tm (    observe default gateway and DNS poisoning.) Tj
+/F2 10 Tf 1 0 0 1 48 419.5 Tm (  Task 3 \(Automated L2 Mitigation\):) Tj
+/F3 9.5 Tf 1 0 0 1 48 403.5 Tm (    On monitor:  sudo python3 /opt/rogue-dhcp/detector.py --defend) Tj
+/F1 10 Tf 1 0 0 1 48 388.0 Tm (    Renew DHCP on client twice to verify ebtables blocking and service recovery.) Tj
+/F2 10 Tf 1 0 0 1 48 360.0 Tm (  Task 4 \(Automated Assessment\):) Tj
+/F1 10 Tf 1 0 0 1 48 344.0 Tm (    Run 'checkwork rogue-dhcp' on the host machine to verify all 4 goals.) Tj
+ET
+endstream endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj
+7 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier >> endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000261 00000 n 
+0000002482 00000 n 
+0000002552 00000 n 
+0000002627 00000 n 
+trailer << /Size 8 /Root 1 0 R >>
+startxref
+2695
+%%EOF

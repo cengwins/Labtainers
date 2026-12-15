@@ -1,0 +1,3 @@
+Welcome to the Rogue DHCP Attack Detection & Automated L2 Mitigation Lab.
+Please review the student manual in docs/rogue-dhcp.pdf before starting.
+Run 'checkwork rogue-dhcp' on the host once all tasks are complete.

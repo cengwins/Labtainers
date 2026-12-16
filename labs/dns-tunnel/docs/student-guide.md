@@ -17,14 +17,14 @@ The LAN (192.168.50.0/24) contains `victim` (.10), `benign-client` (.11), and th
 
 ## Start the lab and collect a baseline
 
-From the Labtainers student environment, run `rebuild dns-tunnel` on a source checkout. Use `labtainer dns-tunnel` to reopen an existing deployment. Work in the `resolver` terminal unless a step names `victim`.
+From the Labtainers student environment, run `rebuild dns-tunnel` on a source checkout. Use `labtainer dns-tunnel` to reopen an existing deployment. Use the `resolver` terminal unless a step names another host.
 
 1. On `victim`, run `dig www.example.com A +noall +comments +answer`. Record the DNS status and address.
 2. On `resolver`, run `python3 ~/lab_check.py baseline`. This checks an ordinary name and a second, assigned name before any mitigation. Follow the reset procedure at the end if the baseline fails.
-3. Examine the newest lines of `/var/log/named/queries.log` (`tail -n 20`). Compare client addresses and record types. Identify a query made by the background traffic generator.
+3. Run `tail -n 20 /var/log/named/queries.log`. Compare client addresses and record types. Identify a query made by the background traffic generator.
 
 [[page]]
-# Capture and analyze live traffic
+# Analyze live DNS traffic
 
 ## Capture a window of the query log
 
@@ -32,7 +32,7 @@ From the Labtainers student environment, run `rebuild dns-tunnel` on a source ch
 
 4. On `resolver`, run `./capture.sh start`.
 5. On `victim`, a suspicious service called `tunnel-client.service` already ran once when the lab started (see `systemctl status tunnel-client.service`). Run it again inside your window: `sudo systemctl start tunnel-client.service`. It finishes within a few seconds; `systemctl status` then shows it inactive again.
-6. Wait at least 30 seconds so the window also holds background traffic after the incident. On `resolver`, run `./capture.sh save window`. It reports how many queries it saved to `window/queries.log`.
+6. Wait at least 60 seconds so the window also holds background traffic after the incident. On `resolver`, run `./capture.sh save window`. It reports how many queries it saved to `window/queries.log`.
 
 ## Run the detector on the window
 
@@ -43,9 +43,11 @@ cd ~
 python3 detector.py --batch --file window/queries.log --log-dir analysis
 ```
 
-Inspect `analysis/query-flags.log` and `analysis/alerts.log`. The first lists per-query flags (Method A). The second lists window alerts by client and parent domain (Method B). Record the alerting client, the domain, the first alert time, and two features in the alert line. Compare it with the live, alert-only detector that the resolver runs all the time (`/var/log/dns-tunnel/alerts.log`). Find an example of ordinary traffic flagged by the per-query rules.
+Method A flags individual queries in `analysis/query-flags.log`. Method B groups queries by client and parent domain in `analysis/alerts.log`. Record the client, domain, first alert time and two alert features. Compare your findings with the live alerts in `/var/log/dns-tunnel/alerts.log`.
 
-7. Run `python3 lab_check.py analysis window analysis` to record the analysis evidence. It checks that `window/queries.log` is really a part of this resolver's query log, that the detector output belongs to that window, that the window contains an alert for the incident, and that it contains no alert for any other client or domain.
+7. Run `python3 lab_check.py analysis window analysis`. This checks the capture against the resolver log and looks for an incident alert with no unrelated alerts.
+
+**If Method A flagged no benign queries**, wait another minute and run `./capture.sh save extended` before starting a new capture. This keeps the original start time. Repeat the detector command with `extended/queries.log` and a new output directory, `extra`. Use this only for question 2. Keep your step 7 evidence unchanged.
 
 ## Optional: a low-and-slow run (before you block)
 
@@ -62,11 +64,13 @@ The live detector service is alert-only: it writes `/var/log/dns-tunnel/alerts.l
 9. Run `python3 lab_check.py verify`. Record the status of the assigned name and the ordinary name.
 10. On `victim`, repeat the ordinary lookup and compare it with your baseline. Start `tunnel-client.service` once more and read `~/tunnel-client.log`: where did the transfer stop?
 
-End the lab from the host with `stoplab dns-tunnel` so Labtainers collects the assessment artifact. To repeat the exercise before stopping, remove lab RPZ entries with `sudo ~/apply_block.sh --clear`, rerun the baseline, and use new window and analysis directories. A block also survives a lab restart, so the service's automatic run at start-up may show as failed until you clear it.
+**Before stopping**, collect the evidence for all required questions, including the authority log for question 4. Then run `stoplab dns-tunnel` on the host to collect your assessment.
+
+**To reset**, run `sudo ~/apply_block.sh --clear` on the resolver. Blocks survive restarts. Repeat the baseline only for a new attempt because it clears your assessment evidence. Choose fresh capture and analysis directories.
 
 ## Questions to submit
 
 1. Which observations identify the suspicious client and domain? From your window, calculate the delay from that client's first query to the first window alert, and count its queries up to the alert.
-2. Why could a legitimate query appear in the per-query flags? Cite one flag and its matching line in `window/queries.log`.
-3. In the low-and-slow run, what happens to the window alerts? Use the alert features (unique names, volume) to explain the result.
+2. Why might Method A flag a legitimate query? Cite a flag and its matching query from the same capture. If neither capture contains a benign flag, cite a benign query and explain why it stayed unflagged.
+3. **Optional.** If you completed the low-and-slow run, how did the alerts change? Explain your observations using the number of unique names and their total length.
 4. How did you verify which names the policy affected? On `evil-ns`, `~/exfil.log` lists every chunk the authority received. How many chunks of your step 5 transfer arrived, and how many of the step 10 transfer? What does this say about detecting first and blocking second?

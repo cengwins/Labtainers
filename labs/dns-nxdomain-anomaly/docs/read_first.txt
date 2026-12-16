@@ -26,8 +26,9 @@ Topology
   a response script mitigate.sh (quarantine | release | list):
     resolver: quarantine through a response policy zone (RPZ) in BIND
     router:   quarantine through an iptables rule
-  The client terminals open as tabs of one window. Check each client's IP
-  with "ip -4 addr show" or directly from the DNS sensor log.
+  Two windows open: the three clients, and the resolver (two tabs) with the
+  router. Check each client's IP with "ip -4 addr show" or directly from the
+  DNS sensor log.
 
 Before you start
   - VM resources: minimum 2 vCPUs and 4 GB RAM; 4 vCPUs and 6 GB RAM
@@ -36,6 +37,9 @@ Before you start
   - IMPORTANT: The infection starts about 3 minutes after the lab boots, and
     the malware can find its C2 name a few minutes later. Start Part A right
     away before reading the rest of the tasks.
+  - Run the live detector (task 1) in the first resolver tab and use the
+    second tab for the other resolver tasks. More terminals: on the host,
+    moreterm.py dns-nxdomain-anomaly <container>
   - nx_detector.py --respond needs sudo without a password prompt: run
     "sudo -v" in the same terminal first.
   - ~/logs/alerts.log is overwritten by every detector run and is graded. For

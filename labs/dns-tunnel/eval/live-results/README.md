@@ -2,12 +2,9 @@
 
 **This is a short demonstration pass, not a full study.** It has one run per condition and a 1-minute benign-only window. The numbers show how the detector behaves on real lab traffic; they are not accuracy estimates. A longer study uses the same commands with larger counts (see `../README.md`).
 
-Recorded on 2026-12-09 from 20:28:11 to 20:32:09 UTC on one lab instance (case domain `sync-cdn-692032.test`), with the default plan in `plan.json`:
-
-```
-python3 labs/dns-tunnel/eval/live_evaluate.py run ~/Desktop/ceng519/dns-tunnel-live-eval-20261209-2328
-python3 labs/dns-tunnel/eval/live_evaluate.py score ~/Desktop/ceng519/dns-tunnel-live-eval-20261209-2328
-```
+The original measurements ran on 2026-12-09 from 20:28:11 to 20:32:09 UTC
+on one lab instance (case domain `sync-cdn-692032.test`). See the [measurement
+plan](plan.json) and [offline verification instructions](../README.md).
 
 | Phase | Runs | Pacing (`--interval`) | Transfer |
 |---|---|---|---|
@@ -40,3 +37,12 @@ python3 labs/dns-tunnel/resolver/detector.py --batch --file idle-before-rebuild/
 ```
 
 it gives `queries=3216 method_a_flags=569 method_b_alerts=1`. The one window alert is the boot-time tunnel (192.168.50.10, at its 10th query); no benign client or domain alerted in 84 minutes. Method A flagged the 17 tunnel queries and 552 of 3,199 benign queries (17.3%).
+
+## Benign windows
+
+[benign-windows.csv](benign-windows.csv) covers the first 16 complete five-minute
+windows starting at the first benign query in the idle recording.
+[The scorer](../score_benign_windows.py) selects the benign client, discards
+the incomplete tail and starts a fresh detector for each window. These
+windows share one recording. See the [separate trials](../benign-follow-up/README.md)
+for the comparison across five seeds.

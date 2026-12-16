@@ -1,0 +1,6 @@
+; Empty root zone for the isolated lab: no TLDs exist except the
+; static-stub zones in named.conf.local, so other names are NXDOMAIN.
+$TTL 300
+@		IN	SOA	resolver.lab. hostmaster.lab. ( 2026111701 3600 900 604800 60 )
+@		IN	NS	resolver.lab.
+resolver.lab.	IN	A	127.0.0.1	; the root "server" is this resolver itself

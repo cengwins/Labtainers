@@ -1,4 +1,20 @@
-# Detector evaluation on the live lab
+# DNS detector evaluation
+
+## Verify the archived results
+
+Run this command from the repository root with Python 3.8 or later, tar and cmp.
+It works offline, extracts the logs into a temporary directory and compares
+eight regenerated CSV files byte for byte with the checked-in tables.
+
+```sh
+sh labs/dns-tunnel/eval/verify_results.sh
+```
+
+- [Original evaluation](live-results/README.md) covers one run per condition and four detection and blocking tables.
+- [Sixteen five-minute windows](live-results/benign-windows.csv) measure variation within one archived idle recording.
+- [Paired benign trials](benign-follow-up/README.md) include two sets of five runs and the ten-minute study's means and sample standard deviations.
+
+## Original lab measurements
 
 There is no synthetic traffic. `live_evaluate.py` measures the lab's detector on the resolver's real query log (`/var/log/named/queries.log`) while the lab's own programs run: the tunnel client on `victim` (`tunnel_client.py`), the tunnel server on `evil-ns` (`tunnel-server.service`, which logs one `CHUNK` line per received chunk), and the benign generator on `benign-client`.
 

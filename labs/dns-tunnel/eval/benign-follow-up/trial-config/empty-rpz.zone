@@ -1,0 +1,6 @@
+; rpz.local: response policy zone of the resolver (dns-tunnel step 8).
+; This is the EMPTY starting copy. fixlocal.sh copies it to
+; /var/lib/bind/db.rpz.local, and apply_block.sh rewrites that copy.
+$TTL 60
+@ IN SOA localhost. root.localhost. ( 1 3600 600 86400 60 )
+@ IN NS localhost.

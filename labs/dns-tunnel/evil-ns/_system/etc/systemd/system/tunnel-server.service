@@ -13,7 +13,7 @@ WorkingDirectory=/home/ubuntu
 # "t.case-<id>.test", decode the labels, reassemble ~/secret.txt (FLAG line).
 # The resolver forwards that sub-zone here (see resolver named.conf.local).
 # --verbose: one CHUNK line per received data chunk in the exfil log, so the
-# defender (and eval/live_evaluate.py) can count what reached evil-ns before a block.
+# defender can count what reached evil-ns before a block.
 ExecStart=/usr/bin/python3 /home/ubuntu/tunnel_server.py --verbose
 Restart=no
 

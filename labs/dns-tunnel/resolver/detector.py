@@ -27,9 +27,7 @@ and compares two detection methods:
   score >= --threshold (default 3)       -> ALERT line in alerts.log
   alert holds for --sustain s (default 5) -> apply_block.sh <parent domain>
 
-  All thresholds are command-line options. The lab evaluates the defaults
-  on windows of the live query log (eval/live_evaluate.py), labelled by
-  client address, and checks RPZ with separate, fixed DNS probes.
+  All thresholds are command-line options.
 
 Output files (written to --log-dir; it defaults to /var/log/dns-tunnel/
 in live mode and to ./detector-output in --batch mode):

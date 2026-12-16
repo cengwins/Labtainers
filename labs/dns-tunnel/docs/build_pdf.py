@@ -2,7 +2,6 @@
 """Render the lab's Markdown sources to paginated PDFs using ReportLab."""
 
 import argparse
-import csv
 import os
 import re
 from html import escape
@@ -13,14 +12,12 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
-    PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Table, TableStyle,
+    PageBreak, Paragraph, Preformatted, SimpleDocTemplate,
 )
 
-LAB = Path(__file__).resolve().parents[1]
 NAVY = colors.HexColor("#182C44")
 TEAL = colors.HexColor("#006E66")
 GREY = colors.HexColor("#536374")
-PALE = colors.HexColor("#EFF5F4")
 RULE = colors.HexColor("#C5D5D8")
 WIDTH = 483
 
@@ -51,69 +48,6 @@ def inline(content):
     return re.sub(r"`([^`]+)`", r'<font name="Courier" size="9.5">\1</font>', text)
 
 
-RESULTS = LAB / "eval/live-results"
-CONDITIONS = {"fast": "Fast (0.25 s)", "medium": "Medium (1 s)", "slow": "Slow (10 s)",
-              "benign-only": "Benign only"}
-
-
-def read_csv(name):
-    with (RESULTS / name).open(newline="") as stream:
-        return list(csv.DictReader(stream))
-
-
-def fmt(value, digits=2):
-    return "-" if value in ("", None) else f"{float(value):.{digits}f}"
-
-
-def styled(rows, widths, divider=None, size=8.5):
-    table = Table(rows, colWidths=widths, hAlign="LEFT", repeatRows=1)
-    style = [
-        ("FONTNAME", (0, 0), (-1, 0), "LabSans-Bold"),
-        ("FONTNAME", (0, 1), (-1, -1), "LabSans"),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("TEXTCOLOR", (0, 1), (-1, -1), NAVY),
-        ("BACKGROUND", (0, 0), (-1, 0), NAVY),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [PALE, colors.white]),
-        ("ALIGN", (1, 0), (-1, -1), "CENTER"),
-        ("FONTSIZE", (0, 0), (-1, -1), size),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]
-    if divider:
-        style.append(("LINEBEFORE", (divider, 1), (divider, -1), 0.6, RULE))
-    table.setStyle(TableStyle(style))
-    return table
-
-
-def results_table():
-    """Table 1: detection on live windows, from eval/live-results/summary.csv."""
-    result = {(row["condition"], row["method"], row["unit"]): row for row in read_csv("summary.csv")}
-    rows = [["Condition", "Runs", "A P", "A R", "A FPR", "B TP", "B FP", "B TN", "B FN",
-             "B R", "B FPR", "Delay s"]]
-    for key, title in CONDITIONS.items():
-        if (key, "B", "episode") not in result:
-            continue
-        a, b = result[(key, "A", "query")], result[(key, "B", "episode")]
-        rows.append([title, a["runs"], fmt(a["precision"]), fmt(a["recall"]), fmt(a["fpr"], 3)]
-                    + [b[f] for f in ("tp", "fp", "tn", "fn")]
-                    + [fmt(b["recall"]), fmt(b["fpr"]), fmt(b["first_alert_s"], 1)])
-    return styled(rows, [88, 30, 33, 33, 40, 35, 35, 35, 35, 33, 38, 48], divider=5)
-
-
-def metrics_table():
-    """Table 2: data reaching evil-ns before a block, from eval/live-results/leak-summary.csv."""
-    rows = [["Response", "Pacing", "Runs", "Alerted", "Blocked", "Alert s", "Block s",
-             "Chunks recv.", "Complete"]]
-    for row in read_csv("leak-summary.csv"):
-        mode = "Manual (scripted)" if row["mode"] == "manual" else "Auto (sustain 5 s)"
-        chunks = "%s of %s (%s-%s)" % (fmt(row["chunks_mean"], 1), row["chunks_total"],
-                                       row["chunks_min"], row["chunks_max"])
-        rows.append([mode, CONDITIONS[row["speed"]].split(" ")[0], row["runs"], row["alerted_runs"],
-                     row["blocked_runs"], fmt(row["alert_s_mean"], 1), fmt(row["block_s_mean"], 1),
-                     chunks, row["complete_runs"]])
-    return styled(rows, [92, 46, 32, 44, 44, 42, 42, 92, 49])
-
-
 def flowables(source):
     code = None
     for line in source.read_text().splitlines():
@@ -129,10 +63,6 @@ def flowables(source):
             continue
         elif line == "[[page]]":
             yield PageBreak()
-        elif line == "[[results]]":
-            yield results_table()
-        elif line == "[[metrics]]":
-            yield metrics_table()
         elif line.startswith("# "):
             yield Paragraph(inline(line[2:]), STYLES["title"])
         elif line.startswith("## "):

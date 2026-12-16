@@ -4,8 +4,12 @@ The lab runs a real DNS tunnel (client on `victim`, server on `evil-ns`) through
 
 - [Student manual](../docs/dns-tunnel.pdf)
 - [Instructor guide and demonstration procedure](instructor-guide.pdf)
-- [Technical report](technical-report.pdf)
-- [Live evaluation: commands, method and data](../eval/README.md), results in [`eval/live-results`](../eval/live-results/README.md)
+- [Evaluation scripts, archived results and reproduction instructions](../eval/README.md)
 - [Labtainers grading fixtures](../../../testsets/labs/dns-tunnel/README.md)
 
-Run `rebuild dns-tunnel` in a configured Labtainers environment. The PDF sources and build rules are in the lab's `docs/` and `submission/` directories. To rebuild them, install ReportLab and DejaVu Sans, then run `make -C labs/dns-tunnel/docs` from the checkout.
+Run `rebuild dns-tunnel` in a configured Labtainers environment.
+
+To rebuild the student manual and instructor guide, install
+ReportLab and DejaVu Sans, then run `make -C labs/dns-tunnel/docs`.
+
+The final report and presentation are packaged separately in the course deliverables.

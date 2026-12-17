@@ -47,7 +47,12 @@ def parse_row(line):
 
 
 def is_suffix_retry(recent_failures, ts, ip, name, qtype, code):
-    """Match each .corp.lab retry to one failed lookup within two seconds."""
+    """Match each .corp.lab search-list retry to one failed lookup within 2 s.
+
+    Handles both orders: multi-label names fail bare first then with .corp.lab
+    (e.g. shpo.lab -> shpo.lab.corp.lab), whereas single-label probes fail with
+    .corp.lab first then bare (e.g. abcdefgh.corp.lab -> abcdefgh).
+    """
     if code != NXDOMAIN:
         return False
 
@@ -57,7 +62,7 @@ def is_suffix_retry(recent_failures, ts, ip, name, qtype, code):
     recent_failures[key] = pending
 
     for index, (_, original_name) in enumerate(pending):
-        if name == original_name + ".corp.lab":
+        if name == original_name + ".corp.lab" or original_name == name + ".corp.lab":
             pending.pop(index)
             return True
 

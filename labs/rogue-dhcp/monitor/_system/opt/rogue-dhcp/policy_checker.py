@@ -9,6 +9,17 @@ from datetime import datetime
 DEFENSE_LOG = "/var/log/defense.log"
 BLOCKED_FILE = "/tmp/blocked_rogues.txt"
 
+def load_whitelist_mac(path="/etc/rogue-dhcp/config.env"):
+    if os.path.exists(path):
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("LEGIT_SERVER_MAC="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'").lower()
+    return "aa:ab:ac:ad:00:10"
+
+WHITELIST_MAC = load_whitelist_mac()
+
 def load_blocked():
     if not os.path.exists(BLOCKED_FILE):
         return set()
@@ -20,6 +31,23 @@ def save_blocked(entry):
         f.write(entry + "\n")
 
 def block_rogue(rogue_mac, rogue_ip, reason="ROGUE_DHCP_DETECTED"):
+    rogue_mac = rogue_mac.lower()
+    if rogue_mac == WHITELIST_MAC:
+        record = {
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "epoch": round(time.time(), 4),
+            "action": "BLOCK_REFUSED_WHITELIST_MAC",
+            "reason": reason,
+            "rogue_mac": rogue_mac,
+            "rogue_ip": rogue_ip,
+            "note": "Refused to block authorized server MAC to prevent self-DoS.",
+        }
+        line = json.dumps(record)
+        print(f"[DEFENSE] {line}", flush=True)
+        with open(DEFENSE_LOG, "a") as f:
+            f.write(line + "\n")
+        return False
+
     key = f"{rogue_mac}|{rogue_ip}"
     blocked = load_blocked()
     if key in blocked:

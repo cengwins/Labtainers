@@ -50,12 +50,12 @@ Verify that each student submission includes:
 
 ### Reference Benchmark (Recorded Sample Session)
 
-From a randomized reference session (`10.10.48.0/24`, rogue offer `.229`, `99 s` lease):
+From the post-hardening verification session (commit `6bf04a96`, December 17, 2026; `10.10.48.0/24`, rogue offer `.229`, `99 s` lease):
 
-- **Inspected frames:** 48 (`DHCPOFFER` / `DHCPACK` across baseline, attack, and mitigation)
+- **Inspected frames:** 16 (`8 DHCPOFFER`, `8 DHCPACK`; 9 Phase 2, 7 Phase 3)
 - **Detection accuracy:** Precision `1.0000`, Recall `1.0000` (0 FP, 0 FN)
-- **Reaction time (`--defend`):** `58.6 ms` (Scapy capture to active `ebtables` rule)
-- **Dropped rogue traffic:** 9 frames (`2,718 bytes`) dropped in kernel space; service recovered on the next lease renewal
+- **Reaction time (`--defend`):** `75.5 ms` (Scapy capture to `BLOCK_APPLIED`, `rc: 0`)
+- **Dropped rogue traffic:** 2 frames (`604 bytes` total) per chain (`4` chain-level hits, `1,208 bytes` combined); client recovered to `.146/24` (GW `.1`, DNS `.10`)
 
 ---
 

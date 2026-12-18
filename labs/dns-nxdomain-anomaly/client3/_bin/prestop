@@ -1,11 +1,27 @@
 #!/bin/bash
-# Run by Labtainers at stoplab: is the infected client still contained?
+# Run by Labtainers at stoplab on every client; the checks depend on the role.
+#   benign:   is the client still served (lookup, HTTP), and does the router
+#             still block DNS to other servers? Checked over TCP: without the
+#             policy the web server refuses at once; with it the router drops
+#             the query (over UDP dig times out either way).
+#   infected: is the client still contained?
 # The checks go to a file, not to stdout: a timestamped prestop.stdout result
 # would make checkwork ignore every log-file result in the boolean goals.
 trap "echo Timed out; exit" SIGTERM
 out=/home/ubuntu/logs/stop_checks.txt
 mkdir -p /home/ubuntu/logs
+role=$(awk -F= '$1 == "ROLE" {print $2}' /etc/nxlab/role 2>/dev/null)
 {
-    st=$(dig +time=2 +tries=1 shop.lab 2>&1 | grep -oE 'status: [A-Z]+|timed out|refused' | head -1)
-    echo "CHECK lookup ${st:-none}"
+    case "$role" in
+    benign)
+        echo "CHECK benign lookup $(dig +short +time=2 +tries=1 shop.lab | head -1)"
+        echo "CHECK benign http $(curl -s -m 3 -o /dev/null -w '%{http_code}' http://shop.lab)"
+        st=$(dig +tcp @172.30.20.20 +time=2 +tries=1 shop.lab 2>&1 | grep -oE 'status: [A-Z]+|timed out|refused' | head -1)
+        echo "CHECK benign bypass ${st:-none}"
+        ;;
+    infected)
+        st=$(dig +time=2 +tries=1 shop.lab 2>&1 | grep -oE 'status: [A-Z]+|timed out|refused' | head -1)
+        echo "CHECK infected lookup ${st:-none}"
+        ;;
+    esac
 } > "$out"

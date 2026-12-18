@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Simulated DGA malware (client3).
+"""Simulated DGA malware (runs on the infected client).
 
 Walks the DGA sequence and looks up one generated name after another until
 one of them resolves (the registered C2 name). It sends no other traffic:

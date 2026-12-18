@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic domain generator used by the lab's simulated malware.
 
-The same file is installed on client3 (to generate names) and on the
+The same file is installed on the clients (to generate names) and on the
 resolver (to register exactly one of them as the C2 name).
 
   nxdga.py --seed 12345 --index 80            -> prints name #80

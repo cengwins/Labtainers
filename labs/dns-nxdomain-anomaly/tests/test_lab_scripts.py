@@ -135,6 +135,21 @@ class TestNxDetector(unittest.TestCase):
 
 
 class TestNxEval(unittest.TestCase):
+    def test_summary_counts_benign_run_and_repeats(self):
+        results = [
+            ["r30x1", "behavior", "30.0", "yes", "25.0", "14", "none"],
+            ["r30x2", "behavior", "30.0", "yes", "27.0", "14", "none"],
+            ["r2x1", "behavior", "2.0", "no", "-", "-", "none"],
+            ["benignx1", "behavior", "0.5", "no", "-", "-", "172.30.10.150"],
+        ]
+        clients = {run[0]: ["172.30.10.150", "172.30.10.160", "172.30.10.170"]
+                   for run in results}
+        lines = nx_eval.summarize(results, clients)
+        self.assertIn("TP=2 FP=1 TN=8 FN=1", lines[0])
+        self.assertEqual(nx_eval.base_name("r30x2"), "r30")
+        self.assertTrue(any(line.split()[:3] == ["r30", "behavior", "2/2"] for line in lines))
+        self.assertTrue(any("n/a (benign)" in line for line in lines))
+
     def test_find_runs_captures_marker_client(self):
         rows = [
             (100.0, "172.30.10.147", "nxlab-exp-r30-start.lab", "A", 3),

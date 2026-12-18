@@ -6,7 +6,8 @@
 #   2. Right away (within 2 minutes) run:  bash labs/dns-nxdomain-anomaly/tests/nxlab_e2e.sh [options]
 #
 # Options:
-#   --quick     skip the 21-minute detector experiment (tasks 9-11)
+#   --quick     skip the detector experiment (tasks 9-11, about 38 minutes)
+#   --repeat N  run the experiment N times with different seeds (N x 38 min)
 #   --no-edge   skip the edge cases (each restarts the lab once, ~3 min each)
 #   --out DIR   where to write the report and evidence (default: ~/nxlab-e2e-<date>)
 #
@@ -19,12 +20,13 @@
 set -u
 
 LAB=dns-nxdomain-anomaly
-QUICK=0; EDGE=1
+QUICK=0; EDGE=1; REPEAT=1
 OUT="$HOME/nxlab-e2e-$(date +%Y%m%d-%H%M)"
 while [ $# -gt 0 ]; do
     case "$1" in
         --quick) QUICK=1 ;;
         --no-edge) EDGE=0 ;;
+        --repeat) REPEAT="$2"; shift ;;
         --out) OUT="$2"; shift ;;
         *) echo "unknown option $1"; exit 1 ;;
     esac
@@ -182,21 +184,26 @@ check "task 8: client1 unaffected (HTTP 200)" bash -c "[ \"\$(cx client1 \"curl 
 
 # ---------------------------------------------------------------- tasks 9-11: experiment
 if [ $QUICK -eq 0 ]; then
-    log "tasks 9-11: stop the malware, lift both quarantines, run dga_experiment.sh (~21 min)"
+    log "tasks 9-11: stop the malware, lift both quarantines, run dga_experiment.sh ($REPEAT x ~38 min)"
     cxr resolver 'pkill -f "[n]x_detector.py --mode behavior --follow" || true'
     cxr client3 'systemctl stop dga'
     cxr resolver "/usr/local/bin/mitigate.sh release $C3" >/dev/null
     cxr router "/usr/local/bin/mitigate.sh release $C3" >/dev/null
     check "task 9: both quarantines lifted" bash -c "! cxr resolver '/usr/local/bin/mitigate.sh list' 2>/dev/null | grep -qx '$C3' && ! cxr router '/usr/local/bin/mitigate.sh list' 2>/dev/null | grep -qx '$C3'"
     cxd router 'sleep 300; timeout 60 tcpdump -ni any -w /home/ubuntu/logs/sample.pcap udp port 53'
-    cx client3 'dga_experiment.sh' > "$OUT/evidence/experiment_run.txt" 2>&1
-    check "task 9: experiment finished (6 runs)" bash -c "[ \$(grep -c ' end$' '$OUT/evidence/experiment_run.txt') -eq 6 ]"
+    if [ "$REPEAT" -gt 1 ]; then XARG="--repeat $REPEAT"; NRUNS=$((8 * REPEAT)); else XARG=""; NRUNS=8; fi
+    cx client3 "dga_experiment.sh $XARG" > "$OUT/evidence/experiment_run.txt" 2>&1
+    check "task 9: experiment finished ($NRUNS runs)" bash -c "[ \$(grep -c ' end$' '$OUT/evidence/experiment_run.txt') -eq $NRUNS ]"
     cx resolver 'nx_eval.py --csv ~/logs/eval_default.csv' > "$OUT/evidence/eval_default.txt" 2>&1
     cx resolver 'nx_eval.py --detector-args "--nx-threshold 5" --csv ~/logs/eval_thr5.csv' > "$OUT/evidence/eval_thr5.txt" 2>&1
     cx resolver 'nx_eval.py --detector-args "--window 300" --csv ~/logs/eval_win300.csv' > "$OUT/evidence/eval_win300.txt" 2>&1
-    check "task 10: nx_eval found 12 rows" bash -c "[ \$(grep -cE '^(r2|r10|r30|r60|dict30|ramp) ' '$OUT/evidence/eval_default.txt') -eq 12 ]"
-    check "task 10: r30, r60, dict30 detected by both detectors" bash -c "[ \$(grep -E '^(r30|r60|dict30) ' '$OUT/evidence/eval_default.txt' | grep -c ' yes ') -eq 6 ]"
-    check "task 10: no false alarms at default settings" bash -c "! grep -E '^(r2|r10|r30|r60|dict30|ramp) ' '$OUT/evidence/eval_default.txt' | grep -qv ' none *$'"
+    cx router 'nx_eval.py --csv ~/logs/eval_router.csv' > "$OUT/evidence/eval_router.txt" 2>&1
+    RUNRE='^(r2|r10|r30|r60|dict30|ramp|drip|benign)(x[0-9]+)? '
+    check "task 10: nx_eval found $((2 * NRUNS)) rows" bash -c "[ \$(grep -cE '$RUNRE' '$OUT/evidence/eval_default.txt') -eq $((2 * NRUNS)) ]"
+    check "task 10: r30, r60, dict30 detected by both detectors" bash -c "[ \$(grep -E '^(r30|r60|dict30)(x[0-9]+)? ' '$OUT/evidence/eval_default.txt' | grep -c ' yes ') -eq $((6 * REPEAT)) ]"
+    check "task 10: no false alarms at default settings (incl. benign-only run)" bash -c "! grep -E '$RUNRE' '$OUT/evidence/eval_default.txt' | grep -qv ' none *$'"
+    check "task 10: router sensor gives the same detections" bash -c "[ \$(grep -E '^(r30|r60|dict30)(x[0-9]+)? ' '$OUT/evidence/eval_router.txt' | grep -c ' yes ') -eq $((6 * REPEAT)) ]"
+    check "task 10: classification summary written" bash -c "cx resolver 'test -s ~/logs/eval_default_summary.txt'"
     log "nx_eval (default):"; cat "$OUT/evidence/eval_default.txt" | tee -a "$REPORT"
     # task 12: graded final state
     cxr resolver "/usr/local/bin/mitigate.sh quarantine $C3" >/dev/null

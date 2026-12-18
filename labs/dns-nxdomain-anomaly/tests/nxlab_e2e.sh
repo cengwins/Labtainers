@@ -199,10 +199,11 @@ if [ $QUICK -eq 0 ]; then
     cx resolver 'nx_eval.py --detector-args "--window 300" --csv ~/logs/eval_win300.csv' > "$OUT/evidence/eval_win300.txt" 2>&1
     cx router 'nx_eval.py --csv ~/logs/eval_router.csv' > "$OUT/evidence/eval_router.txt" 2>&1
     RUNRE='^(r2|r10|r30|r60|dict30|ramp|drip|benign)(x[0-9]+)? '
-    check "task 10: nx_eval found $((2 * NRUNS)) rows" bash -c "[ \$(grep -cE '$RUNRE' '$OUT/evidence/eval_default.txt') -eq $((2 * NRUNS)) ]"
-    check "task 10: r30, r60, dict30 detected by both detectors" bash -c "[ \$(grep -E '^(r30|r60|dict30)(x[0-9]+)? ' '$OUT/evidence/eval_default.txt' | grep -c ' yes ') -eq $((6 * REPEAT)) ]"
+    check "task 10: nx_eval found $((3 * NRUNS)) rows (3 detectors)" bash -c "[ \$(grep -cE '$RUNRE' '$OUT/evidence/eval_default.txt') -eq $((3 * NRUNS)) ]"
+    check "task 10: r30, r60, dict30 detected by all three detectors" bash -c "[ \$(grep -E '^(r30|r60|dict30)(x[0-9]+)? ' '$OUT/evidence/eval_default.txt' | grep -c ' yes ') -eq $((9 * REPEAT)) ]"
+    check "task 10: CUSUM detects the 10/min run" bash -c "grep -E '^r10(x[0-9]+)? +cusum ' '$OUT/evidence/eval_default.txt' | grep -q ' yes '"
     check "task 10: no false alarms at default settings (incl. benign-only run)" bash -c "! grep -E '$RUNRE' '$OUT/evidence/eval_default.txt' | grep -qv ' none *$'"
-    check "task 10: router sensor gives the same detections" bash -c "[ \$(grep -E '^(r30|r60|dict30)(x[0-9]+)? ' '$OUT/evidence/eval_router.txt' | grep -c ' yes ') -eq $((6 * REPEAT)) ]"
+    check "task 10: router sensor gives the same detections" bash -c "[ \$(grep -E '^(r30|r60|dict30)(x[0-9]+)? ' '$OUT/evidence/eval_router.txt' | grep -c ' yes ') -eq $((9 * REPEAT)) ]"
     check "task 10: classification summary written" bash -c "cx resolver 'test -s ~/logs/eval_default_summary.txt'"
     log "nx_eval (default):"; cat "$OUT/evidence/eval_default.txt" | tee -a "$REPORT"
     # task 12: graded final state

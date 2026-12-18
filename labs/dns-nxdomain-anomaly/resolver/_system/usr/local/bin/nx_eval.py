@@ -160,7 +160,7 @@ def main():
     parser.add_argument("log", nargs="?", default=DEFAULT_LOG)
     parser.add_argument("--infected", default=None,
                         help="infected client IP (auto-detected from experiment markers if omitted)")
-    parser.add_argument("--modes", default="threshold,behavior")
+    parser.add_argument("--modes", default="threshold,behavior,cusum")
     parser.add_argument("--detector-args", default="",
                         help='extra nx_detector.py options, e.g. "--window 120"')
     parser.add_argument("--csv", help="also write the results to this CSV file")

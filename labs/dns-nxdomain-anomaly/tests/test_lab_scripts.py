@@ -113,6 +113,20 @@ class TestNxDetector(unittest.TestCase):
         self.assertFalse(nx_detector.is_suffix_retry(recent, 300.0, "172.30.10.111", "shpo.lab", "A", 3))
         self.assertFalse(nx_detector.is_suffix_retry(recent, 303.0, "172.30.10.111", "shpo.lab.corp.lab", "A", 3))
 
+    def test_cusum_detects_slow_dga_but_not_misconfigured(self):
+        # 10 new names per minute: the sum grows by 10 - 4 = 6 per minute.
+        cusum = nx_detector.Cusum(4.0, 8.0)
+        values = [cusum.update("10.0.0.3", i * 6.0, "dga%03d.lab" % i, 3) for i in range(20)]
+        self.assertGreaterEqual(max(values), 8.0)
+        # The same stale name every 6 s for 10 minutes adds only once.
+        cusum = nx_detector.Cusum(4.0, 8.0)
+        values = [cusum.update("10.0.0.2", i * 6.0, "oldbackup-42.corp.lab", 3) for i in range(100)]
+        self.assertLess(max(values), 8.0)
+        # 2 new names per minute stay below k: no alert.
+        cusum = nx_detector.Cusum(4.0, 8.0)
+        values = [cusum.update("10.0.0.3", i * 30.0, "slow%03d.lab" % i, 3) for i in range(40)]
+        self.assertLess(max(values), 8.0)
+
     def test_behavior_separates_dga_from_misconfigured(self):
         args = self._default_args("behavior")
 

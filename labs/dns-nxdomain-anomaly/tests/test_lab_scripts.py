@@ -155,14 +155,18 @@ class TestNxEval(unittest.TestCase):
             ["r30x2", "behavior", "30.0", "yes", "27.0", "14", "none"],
             ["r2x1", "behavior", "2.0", "no", "-", "-", "none"],
             ["benignx1", "behavior", "0.5", "no", "-", "-", "172.30.10.150"],
+            ["benignx2", "behavior", "0.0", "yes", "3.0", "1", "none"],
         ]
         clients = {run[0]: ["172.30.10.150", "172.30.10.160", "172.30.10.170"]
                    for run in results}
         lines = nx_eval.summarize(results, clients)
-        self.assertIn("TP=2 FP=1 TN=8 FN=1", lines[0])
+        self.assertIn("TP=2 FP=2 TN=10 FN=1", lines[0])
         self.assertEqual(nx_eval.base_name("r30x2"), "r30")
         self.assertTrue(any(line.split()[:3] == ["r30", "behavior", "2/2"] for line in lines))
-        self.assertTrue(any("n/a (benign)" in line for line in lines))
+        benign = [line for line in lines if "n/a (benign)" in line]
+        # one alert on another client + one on the (idle) infected IP
+        self.assertEqual(benign[0].split()[-1], "2")
+        self.assertEqual(nx_eval.SERVERS, {"172.30.20.10", "172.30.20.20"})
 
     def test_find_runs_captures_marker_client(self):
         rows = [

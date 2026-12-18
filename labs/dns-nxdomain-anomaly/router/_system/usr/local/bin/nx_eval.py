@@ -38,6 +38,9 @@ def base_name(run):
     return REPEAT.sub("", run)
 
 
+SERVERS = {"172.30.20.10", "172.30.20.20"}
+
+
 def is_benign_run(run):
     # benign-only period: the malware was off, every alert is a false alarm
     return base_name(run) == "benign"
@@ -83,6 +86,8 @@ def summarize(results, clients_by_run):
         for (name, mode), items in sorted(groups.items()):
             delays = sorted(float(d) for f, d, _ in items if f == "yes")
             fa = sum(0 if o == "none" else len(o.split()) for _, _, o in items)
+            if name == "benign":  # malware off: an alert on the usual infected IP is false too
+                fa += sum(1 for f, _, _ in items if f == "yes")
             if delays:
                 mid = delays[len(delays) // 2] if len(delays) % 2 else \
                     (delays[len(delays) // 2 - 1] + delays[len(delays) // 2]) / 2
@@ -182,7 +187,8 @@ def main():
     for run, start, end, marker_client in runs:
         infected = args.infected or marker_client or "172.30.10.103"
         part = [r for r in rows if start <= r[0] <= end and not MARKER.match(r[2])]
-        clients_by_run[run] = sorted({r[1] for r in part} | {infected})
+        # the detector ignores the servers (--ignore), so they are not clients here
+        clients_by_run[run] = sorted(({r[1] for r in part} - SERVERS) | {infected})
         infected_nx = [r[0] for r in part
                        if r[1] == infected and r[4] == NXDOMAIN and DGA_NAME.match(r[2])]
         if not infected_nx:

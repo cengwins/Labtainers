@@ -1,11 +1,18 @@
 #!/bin/bash
-# Run by Labtainers at stoplab: is the benign client still served?
+# Run by Labtainers at stoplab: is the benign client still served, and is the
+# router's DNS policy in place?
 # The checks go to a file, not to stdout: a timestamped prestop.stdout result
 # would make checkwork ignore every log-file result in the boolean goals.
+# The policy is checked from client1 (never quarantined) over TCP: without the
+# policy the web server refuses at once; with it the router drops the query.
+# Over UDP dig times out either way, and from client3 the firewall quarantine
+# would hide a missing policy.
 trap "echo Timed out; exit" SIGTERM
 out=/home/ubuntu/logs/stop_checks.txt
 mkdir -p /home/ubuntu/logs
 {
     echo "CHECK lookup $(dig +short +time=2 +tries=1 shop.lab | head -1)"
     echo "CHECK http $(curl -s -m 3 -o /dev/null -w '%{http_code}' http://shop.lab)"
+    st=$(dig +tcp @172.30.20.20 +time=2 +tries=1 shop.lab 2>&1 | grep -oE 'status: [A-Z]+|timed out|refused' | head -1)
+    echo "CHECK bypass ${st:-none}"
 } > "$out"

@@ -8,14 +8,14 @@ Malware that uses a Domain Generation Algorithm (DGA) generates large sequences 
 
 In this lab, students defend a segmented two-subnet enterprise network:
 - Observe DNS answers passively on both the internal **resolver** and the **router**.
-- Compare a count-based **threshold** detector against a **behavioral** detector (query volume, NXDOMAIN ratio, and failed-name diversity).
+- Compare a count-based **threshold** detector, a **behavioral** detector (query volume, NXDOMAIN ratio, and failed-name diversity) and a **CUSUM** detector (cumulative sum of newly failed names).
 - Classify each client (`benign`, `misconfigured`, `infected`) without false alarms.
 - Enforce a router DNS policy and compare **DNS-level (BIND9 RPZ)** vs. **network-level (iptables)** quarantine before the malware resolves its C2 name.
 - Quantitatively evaluate both detectors across DGA rates, dictionary-based names, slow-drip ramps, and sensitivity settings.
 
 ## Topology
 
-- **`CLIENT_LAN` (`172.30.10.0/24`)**: `client1`, `client2`, `client3` (unique per-student randomized IP addresses `.101–.199`)
+- **`CLIENT_LAN` (`172.30.10.0/24`)**: `client1`, `client2`, `client3` (unique per-student randomized IP addresses `.101–.199`). Which client is benign, misconfigured or infected is also randomized per student (`ROLE_PERM`, `nxlab_role.sh`).
 - **`SERVICES` (`172.30.20.0/24`)**: `resolver` (`.10`, BIND9 + RPZ + sensor/detector), `web` (`.20`, internal HTTP sites)
 - **`router` (`.10.1` / `.20.1`)**: IPv4 forwarding, DNS policy (`fwpolicy.sh`), second DNS sensor/detector, `iptables` quarantine
 

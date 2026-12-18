@@ -1,0 +1,307 @@
+% ============================================================================
+% dns-nxdomain-anomaly - Student Lab Manual
+% Compiler: pdfLaTeX (Overleaf)
+% ============================================================================
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=1.8cm,top=1.7cm,bottom=1.7cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{needspace}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{fancyvrb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit}
+\usepackage{hyperref}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+
+\definecolor{navy}{HTML}{17324D}
+\definecolor{muted}{HTML}{52657A}
+\definecolor{soft}{HTML}{EDF3F7}
+\definecolor{alert}{HTML}{FBEAEA}
+\definecolor{codebg}{HTML}{F6F8FA}
+\hypersetup{colorlinks=true,urlcolor=navy,linkcolor=navy}
+\titleformat{\section}{\normalfont\bfseries\color{navy}\fontsize{10.8}{12.5}\selectfont}
+  {\thesection.}{0.45em}{}
+\titlespacing*{\section}{0pt}{7pt}{3pt}
+\titleformat{\subsection}{\normalfont\bfseries\fontsize{10}{12}\selectfont}{}{0em}{}
+\titlespacing*{\subsection}{0pt}{4pt}{1pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{3pt}
+\setlist[itemize]{leftmargin=14pt,topsep=1pt,itemsep=1pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=18pt,topsep=1pt,itemsep=1pt,parsep=0pt}
+\renewcommand{\arraystretch}{1.1}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[L]{\small\color{muted}dns-nxdomain-anomaly \textbar{} Student Lab Manual}
+\fancyfoot[R]{\small\color{muted}\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+\fvset{fontsize=\scriptsize,frame=single,rulecolor=\color{muted!40},framesep=3pt,xleftmargin=2pt,xrightmargin=2pt}
+
+
+\newcommand{\labname}{dns-nxdomain-anomaly}
+\newcommand{\task}[1]{\par\smallskip\noindent\textbf{Task #1.}~}
+\newcommand{\q}[1]{\par\noindent\colorbox{soft}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small\textbf{Question.} #1}}\par\smallskip}
+
+\begin{document}
+\begin{center}
+  {\Large\bfseries\color{navy}DNS NXDOMAIN Anomaly Detection}\par
+  \vspace{2pt}
+  {\large Student Lab Manual}\par
+  \vspace{4pt}
+  {\small Labtainers lab \texttt{\labname} \textbar{} CENG519 Network Security}
+\end{center}
+\vspace{-2pt}
+\hrule
+\vspace{5pt}
+
+% ==========================================================================
+\section{Overview}
+One of the three clients on this network is infected with malware that uses a \emph{domain generation algorithm} (DGA) to find its
+command-and-control (C2) server. You do not know which client it is. Benign clients also look up names that do not exist. From the network side, with
+the DNS answers recorded by two sensors, you will:
+\begin{itemize}
+  \item detect the infected client and contain it \emph{before} its malware finds the C2 name;
+  \item tell the infected client apart from benign clients that also cause failed lookups, and label every client;
+  \item test the router's DNS policy and compare a DNS-level quarantine with a network-level one;
+  \item measure how fast two detectors find the malware at different speeds, and what makes them raise false alarms.
+\end{itemize}
+Expected time: about two hours, including a 38-minute measurement that runs on its own.
+
+% ==========================================================================
+\section{Background}
+\textbf{NXDOMAIN.} When a DNS name does not exist, the resolver answers with response code 3, NXDOMAIN (``non-existent domain''). A successful
+answer has code 0, NOERROR.
+
+\textbf{Domain generation algorithms.} Malware that hard-codes the name of its C2 server is easy to stop: block the name. A DGA instead derives a
+long list of names from a secret seed, for example from a hash of the seed and a counter. The attacker registers only one or a few of those names;
+the malware tries them in order until one resolves. Almost all of its lookups therefore end in NXDOMAIN, and because the next name is always new,
+blocking names one by one does not work.
+
+\textbf{Benign failed lookups.} Not every NXDOMAIN means malware. Users mistype names. Computers configured with a DNS \emph{search list}
+(here \texttt{search corp.lab}) retry a failed name with the suffix appended, or try the suffix first. Web browsers send random single-word names to
+detect DNS hijacking. And software can keep looking up a host that was deleted long ago. A detector has to separate these from a DGA, or it
+will raise false alarms.
+
+\textbf{Three detectors.} The lab's detector, \texttt{nx\_detector.py}, has three modes. The \emph{threshold} mode keeps a sliding time window per client
+and alerts when the client has too many NXDOMAIN answers in it. The \emph{behavior} mode also considers how many lookups the client made, which share
+of them failed, and how many \emph{different} names failed. The \emph{cusum} mode has no window: it adds up names that fail for the first time,
+subtracts a ``normal'' rate $k$ per minute, and alerts when the sum reaches $h$ (cumulative sum, CUSUM). Part of your task is to find out which of
+these features matter.
+
+\textbf{Two ways to quarantine a host.} A \emph{response policy zone} (RPZ) lets a BIND resolver rewrite answers by policy, for example answer
+NXDOMAIN to every lookup from one client address. A firewall on the router can instead drop all traffic from that client. Part C compares them.
+
+% ==========================================================================
+\section{Lab Environment}
+\begin{center}
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=navy, thick, rounded corners=2pt, fill=soft, align=center,
+              text width=36mm, minimum height=10mm, inner sep=2pt},
+  bad/.style={box, fill=alert, draw=red!55!black},
+  core/.style={box, fill=white, very thick, text width=56mm, minimum height=14mm},
+  rtr/.style={box, fill=white, very thick, text width=46mm, minimum height=14mm},
+  link/.style={draw=navy, thick},
+]
+\node[box] (c1) at (0,4.3)    {\textbf{client1} \;172.30.10.$x_1$\\client (role unknown)};
+\node[box] (c2) at (4.6,4.3)  {\textbf{client2} \;172.30.10.$x_2$\\client (role unknown)};
+\node[box] (c3) at (9.2,4.3)  {\textbf{client3} \;172.30.10.$x_3$\\client (role unknown)};
+\draw[navy, very thick] (-2.2,2.95) -- (11.4,2.95);
+\node[font=\scriptsize, text=muted, fill=white, inner sep=1pt, anchor=west] at (-2.2,2.95) {\texttt{CLIENT\_LAN} 172.30.10.0/24};
+\node[rtr] (r) at (4.6,1.45) {\textbf{router} \;.10.1 / .20.1\\forwarding, DNS policy\\sensor, detector, iptables quarantine};
+\draw[navy, very thick] (-2.2,-0.05) -- (11.4,-0.05);
+\node[font=\scriptsize, text=muted, fill=white, inner sep=1pt, anchor=west] at (-2.2,-0.05) {\texttt{SERVICES} 172.30.20.0/24};
+\node[box]  (web) at (0.8,-1.5) {\textbf{web} \;172.30.20.20\\shop, news, mail, wiki, intranet};
+\node[core] (res) at (7.6,-1.5) {\textbf{resolver} \;172.30.20.10\\BIND9: \texttt{.lab} zone, fake root, \texttt{rpz.local}\\sensor, detector, RPZ quarantine};
+\foreach \n in {c1,c2,c3} \draw[link] (\n.south) -- (\n.south |- 0,2.95);
+\draw[link] (r.north) -- (r.north |- 0,2.95);
+\draw[link] (r.south) -- (r.south |- 0,-0.05);
+\foreach \n in {web,res} \draw[link] (\n.north) -- (\n.north |- 0,-0.05);
+\end{tikzpicture}
+
+{\footnotesize\color{muted}Figure 1. Lab topology. The client addresses $x_1, x_2, x_3$ are different for every student. All clients use the resolver
+(172.30.20.10) and the search list \texttt{corp.lab}; their traffic passes the router.}
+\end{center}
+
+\textbf{Terminals.} Two windows open: the three clients (one tab each), and the resolver (two tabs) with the router. Run the live detector in the first
+resolver tab and use the second one for everything else on the resolver. For more terminals, run on the VM host:
+\texttt{moreterm.py \labname{} <container>}.
+
+\textbf{Finding addresses.} On a client: \texttt{ip -4 addr show eth0}. The sensor log also shows every client address. Which client is
+infected differs from student to student: find it from the DNS traffic, then use the terminal of the client with that address for the
+``infected client'' steps.
+
+\textbf{Tools.} All are in the path. Use \texttt{--help} for details.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Command} & \textbf{Where} & \textbf{What it does} \\
+\midrule
+\texttt{nx\_detector.py} & resolver, router & Reads the sensor log and alerts once per suspicious client. \texttt{--mode threshold|behavior|cusum}, \texttt{--follow} (live),
+  \texttt{--respond} (quarantine on alert), \texttt{--stats} (show each client's window features, no alerts), \texttt{--alerts-file <file>}, \texttt{--window}, \texttt{--nx-threshold} \\
+\texttt{mitigate.sh} & resolver, router & \texttt{quarantine <ip>}, \texttt{release <ip>}, \texttt{list}; run with \texttt{sudo}. RPZ on the resolver, iptables on the router \\
+\texttt{fwpolicy.sh} & router & The DNS policy: \texttt{status}, \texttt{remove}, \texttt{apply}; run with \texttt{sudo} \\
+\texttt{dga\_experiment.sh} & infected client & Replays the malware at several speeds, framed by marker lookups (Part D) \\
+\texttt{nx\_eval.py} & resolver, router & Cuts the sensor log into experiment runs and replays each through both detectors \\
+\texttt{dig}, \texttt{curl} & clients & Look up a name (\texttt{dig shop.lab}, \texttt{dig @<server> \ldots}, \texttt{dig +tcp \ldots}); fetch a page (\texttt{curl -m 3 http://\ldots}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Logs} (in \texttt{\textasciitilde/logs/} of each container).
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{File} & \textbf{Where} & \textbf{Content} \\
+\midrule
+\texttt{dns\_log.csv} & resolver, router & One line per DNS answer to a client: \texttt{ts,client,qname,qtype,rcode} (0 = NOERROR, 3 = NXDOMAIN) \\
+\texttt{alerts.log} & resolver, router & Alerts of the last detector run (overwritten each run unless \texttt{--append}) \\
+\texttt{response.log} & resolver, router & Every quarantine and release \\
+\texttt{dga.log} & infected client & The malware's own log: each lookup, and whether it found its C2 name \\
+\texttt{benign.log} & clients & The benign traffic generator's lookups \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ==========================================================================
+\section{Getting Started}
+\begin{enumerate}
+  \item Give the VM at least 2 CPUs and 4\,GB RAM (4 CPUs and 6\,GB recommended). With fewer resources containers stall and your timing results become meaningless.
+  \item On the VM host, in \texttt{labtainer-student}: \texttt{labtainer \labname}. Enter your email when asked; it determines your parameters (addresses, malware seed and speed).
+  \item \textbf{Start Part A right away.} The infection starts about three minutes after the lab boots, and the malware can find its C2 name a few minutes later.
+\end{enumerate}
+\textbf{Two rules that are easy to miss.}
+\begin{itemize}
+  \item \texttt{nx\_detector.py --respond} calls \texttt{sudo} without asking for a password. Validate sudo first, \emph{in the same command line}:
+        \texttt{sudo -v \&\& nx\_detector.py \ldots}. If you paste \texttt{sudo -v} and the detector as two lines, the second line is read as your password and the detector never starts.
+  \item \texttt{\textasciitilde/logs/alerts.log} is overwritten by every detector run and is graded. For your own experiments use \texttt{--stats} or \texttt{--alerts-file /tmp/test.log}.
+\end{itemize}
+
+% ==========================================================================
+\section{Tasks}
+\subsection{Part A: Contain the infection}
+\task{1} In the first resolver tab, read \texttt{nx\_detector.py --help}, then start the live behavioral detector with automatic quarantine and leave it running:
+\begin{Verbatim}
+sudo -v && nx_detector.py --mode behavior --follow --respond
+\end{Verbatim}
+\q{Which client address is flagged, and how long after the infection started? What do the numbers on the alert line mean?}
+
+\task{2} From a client that was not flagged and from the flagged client, run \texttt{dig shop.lab}.
+\q{What answer does each get now, and why?}
+
+\task{3} On the flagged client: \texttt{tail \textasciitilde/logs/dga.log}.
+\q{Did the malware find its C2 name? What is it doing now?}
+
+\subsection{Part B: Analyse the DNS log}
+Use the second resolver tab.
+
+\task{4} Watch the sensor: \texttt{tail -f \textasciitilde/logs/dns\_log.csv}. Filter by client address (\texttt{grep}) and look at the NXDOMAIN answers (last column 3).
+\q{Which names that do not exist does each client look up? Which of them come from users, which from software, and which from the search list?}
+
+\task{5} Run both detectors on the saved log, writing to temporary files:
+\begin{Verbatim}
+nx_detector.py --mode threshold --alerts-file /tmp/threshold.log
+nx_detector.py --mode behavior  --alerts-file /tmp/behavior.log
+nx_detector.py --stats
+\end{Verbatim}
+\q{Which features separate the infected client from the client with the most benign failures? Would the threshold detector still work if that
+client failed twice as often?}
+
+\task{6} Write your verdict to \texttt{\textasciitilde/labels.txt} on the resolver: one line per client, its address, a space, and exactly one of
+\texttt{benign}, \texttt{misconfigured} or \texttt{infected}, for example \texttt{172.30.10.XXX benign}.
+
+\subsection{Part C: The router}
+\task{7} From the flagged client, try another DNS server, over UDP and over TCP:
+\begin{Verbatim}
+dig @172.30.20.20 shop.lab
+dig +tcp @172.30.20.20 shop.lab
+\end{Verbatim}
+On the router, \texttt{sudo fwpolicy.sh status} and look at the packet counters. Then remove the policy (\texttt{sudo fwpolicy.sh remove}), repeat
+both \texttt{dig} commands, and apply it again (\texttt{sudo fwpolicy.sh apply}).
+\q{What changed, and why does the UDP query look the same in both cases? What could an infected host do if this policy were missing, and what would
+the resolver's sensor see?}
+
+\task{8} Compare the two quarantines. The RPZ quarantine is active now. On the flagged client run \texttt{dig shop.lab} and
+\texttt{curl -m 3 http://172.30.20.20}. Then let the router find and quarantine the client from its own sensor log:
+\begin{Verbatim}
+sudo -v && nx_detector.py --mode behavior --respond          # on the router
+\end{Verbatim}
+Repeat both commands on the flagged client.
+\q{What does the host lose under each quarantine? What can malware that already knows an IP address still do under RPZ? What does each
+quarantine cost the person using that computer?}
+
+\subsection{Part D: Measure the detectors}
+\task{9} Stop the malware, then lift both quarantines (use the address you identified):
+\begin{Verbatim}
+sudo systemctl stop dga                     # on the infected client
+sudo mitigate.sh release <infected-ip>      # on the resolver and on the router
+\end{Verbatim}
+Stop the live detector (Ctrl-C). Then on the infected client run \texttt{dga\_experiment.sh}. It replays the malware at 2, 10, 30 and 60 lookups per minute,
+with dictionary words, as a fast ramp (2 to 60/min) and a slow drip (1 to 20/min), and ends with five minutes of benign traffic only, about 38 minutes in total. The replay uses other seeds, so it cannot find the C2 name.
+
+\task{10} On the resolver: \texttt{nx\_eval.py --csv \textasciitilde/logs/eval.csv}. It replays each run through all three detectors. Below the table it prints precision, recall, F1 and the
+false-positive rate, counting every client in every run as one case. Run it on the router too and compare.
+\q{For each run: which detector found the infected client, how quickly, after how many lookups, and with which false alarms?
+Do dictionary names make a difference? Why? What happens in the slow drip and in the benign-only period?}
+
+\task{11} Repeat with other settings, for example:
+\begin{Verbatim}
+nx_eval.py --detector-args "--nx-threshold 5"
+nx_eval.py --detector-args "--window 300"
+nx_eval.py --modes cusum --detector-args "--cusum-k 2"
+\end{Verbatim}
+\q{How slow can the malware be and stay unnoticed by each detector? What does a longer window or a lower threshold cost the defender, and
+which benign client would cause false alarms first in a busier network?}
+
+\subsection{Finish}
+\task{12} Before stopping the lab, check each of these; they are graded:
+\begin{itemize}
+  \item \texttt{\textasciitilde/labels.txt} on the resolver has a line for each of the three clients.
+  \item The infected client is quarantined on \emph{both} the resolver and the router: \texttt{sudo mitigate.sh list} on each shows its address.
+        If not: \texttt{sudo mitigate.sh quarantine <infected-ip>}.
+  \item \texttt{\textasciitilde/logs/alerts.log} on the resolver (task 1) and on the router (task 8) still holds the alert for that client, and no other alert.
+        If one was overwritten, run the detector there again on the saved log: \texttt{sudo -v \&\& nx\_detector.py --mode behavior --respond}.
+  \item The router's DNS policy is applied: \texttt{sudo fwpolicy.sh status} shows six DROP rules. If not: \texttt{sudo fwpolicy.sh apply}.
+\end{itemize}
+If you stopped the malware in task 9, leave it stopped. Then run \texttt{stoplab} on the VM host and submit the result file as your instructor asks.
+
+% ==========================================================================
+\section{What Is Assessed}
+\texttt{checkwork} reports eleven goals. They check that the malware's traffic was observed; that the detectors on the resolver and on the router
+flagged the infected client, and no other client; that it was quarantined on both hosts before the malware found its C2 name; that your labels are
+correct; and, at the moment you stopped the lab, that a benign client still works, the infected client is still contained and the DNS policy is in place.
+
+% ==========================================================================
+\section{Questions for Your Report}
+\begin{enumerate}
+  \item Why is the number of NXDOMAIN answers alone a weak signal? Name one benign source that would defeat each of the two detectors.
+  \item What does the attacker gain from a slower or dictionary-based DGA, and what does it cost them?
+  \item The detector trusts that every client lookup reaches the monitored resolver. Which part of this lab enforces that, and how could it fail?
+  \item Which quarantine would you choose for a server, and which for a laptop? Why?
+\end{enumerate}
+
+% ==========================================================================
+\section{If Something Goes Wrong}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.38\linewidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Symptom} & \textbf{What to do} \\
+\midrule
+The detector shows an alert but \texttt{RESPONSE\_FAILED} & sudo was not validated. Stop it, run \texttt{sudo -v}, start it again. \\
+No alert after ten minutes & Check that the sensor log grows (\texttt{tail -f}) and that you started the detector with \texttt{--follow}. \\
+Commands hang or the clock jumps & The VM is short of CPU or memory; give it more and restart with \texttt{labtainer -r \labname}. \\
+You quarantined the wrong client & \texttt{sudo mitigate.sh release <ip>}, then quarantine the right one. The log keeps both entries; the first one counts, so check before you quarantine. \\
+The malware found its C2 name & The detector started too late. Restart the lab with \texttt{labtainer -r \labname} and begin with task 1. \\
+\bottomrule
+\end{tabularx}
+
+\end{document}

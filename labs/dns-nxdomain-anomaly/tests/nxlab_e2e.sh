@@ -90,7 +90,8 @@ restart_lab() {
     log "restarting the lab (press Enter if Labtainers asks for the email)"
     (cd "$STUDENT_DIR" && labtainer "$LAB")
     wait_for 180 "containers running" bash -c "[ \$(docker ps --format '{{.Names}}' | grep -c '^${LAB}[.-]') -ge 6 ]"
-    wait_for 120 "fixlocal on resolver" cx resolver 'test -f /tmp/fixlocal.output && grep -q done /tmp/fixlocal.output'
+    # fixlocal runs only at the first start; after a restart wait for the sensor instead
+    wait_for 120 "sensor on resolver" bash -c "cx resolver 'systemctl is-active dnsmonitor' | grep -qx active"
     cxr $INF 'systemctl stop dga' # keep the malware stopped between edge cases
     sleep 5
 }

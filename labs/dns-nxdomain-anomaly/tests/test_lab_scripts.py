@@ -181,5 +181,53 @@ class TestNxEval(unittest.TestCase):
         self.assertFalse(nx_eval.DGA_NAME.match("shpo.lab"))
 
 
+class TestClientRoles(unittest.TestCase):
+    """nxlab_role.sh: every ROLE_PERM gives each role to exactly one client."""
+
+    def _role(self, client, perm, tmp):
+        import subprocess
+        src = os.path.join(LAB_DIR, client, "_system", "etc", "nxlab", "lab.conf")
+        conf = os.path.join(tmp, client + ".conf")
+        with open(src) as fh, open(conf, "w") as out:
+            out.write(fh.read().replace("ROLE_PERM_TOKEN", str(perm)))
+        script = os.path.join(LAB_DIR, client, "_system", "usr", "local", "bin", "nxlab_role.sh")
+        role = subprocess.run(["bash", script, conf, os.path.join(tmp, client + ".role")],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        with open(conf) as fh:
+            profile = [l for l in fh.read().splitlines() if l.startswith("BENIGN_PROFILE=")]
+        return role, profile
+
+    def test_each_order_is_a_permutation(self):
+        import tempfile
+        expected_profile = {"benign": "browse,typo,probe", "misconfigured": "browse,typo,stale",
+                            "infected": "browse"}
+        orders = set()
+        for perm in range(60, 120):
+            with tempfile.TemporaryDirectory() as tmp:
+                roles = []
+                for client in ("client1", "client2", "client3"):
+                    role, profile = self._role(client, perm, tmp)
+                    self.assertEqual(profile, ["BENIGN_PROFILE=" + expected_profile[role]])
+                    roles.append(role)
+            self.assertEqual(sorted(roles), ["benign", "infected", "misconfigured"])
+            orders.add(tuple(roles))
+        self.assertEqual(len(orders), 6)
+
+    def test_client_files_identical_except_index(self):
+        files = ["_bin/fixlocal.sh", "_bin/prestop", "_system/usr/local/bin/nxlab_role.sh",
+                 "_system/usr/local/bin/dga_client.py", "_system/usr/local/bin/nxdga.py",
+                 "_system/usr/local/bin/dga_experiment.sh", "_system/usr/local/bin/benign_gen.py",
+                 "_system/etc/systemd/system/dga.service"]
+        for name in files:
+            texts = [open(os.path.join(LAB_DIR, c, name)).read() for c in ("client1", "client2", "client3")]
+            self.assertEqual(texts[0], texts[1], name)
+            self.assertEqual(texts[0], texts[2], name)
+        confs = [open(os.path.join(LAB_DIR, c, "_system/etc/nxlab/lab.conf")).read()
+                 .replace("CLIENT_INDEX=%d" % i, "CLIENT_INDEX=N")
+                 for i, c in ((1, "client1"), (2, "client2"), (3, "client3"))]
+        self.assertEqual(confs[0], confs[1])
+        self.assertEqual(confs[0], confs[2])
+
+
 if __name__ == "__main__":
     unittest.main()

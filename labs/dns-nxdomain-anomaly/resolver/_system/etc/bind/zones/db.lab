@@ -9,4 +9,4 @@ mail            IN A    172.30.20.20
 wiki            IN A    172.30.20.20
 intranet.corp   IN A    172.30.20.20
 files.corp      IN A    172.30.20.20
-; oldbackup.corp.lab was decommissioned on purpose (client2's stale config).
+; oldbackup.corp.lab was decommissioned on purpose (the misconfigured client's stale config).

@@ -28,7 +28,9 @@ Topology
     router:   quarantine through an iptables rule
   Two windows open: the three clients, and the resolver (two tabs) with the
   router. Check each client's IP with "ip -4 addr show" or directly from the
-  DNS sensor log.
+  DNS sensor log. Which client is infected differs from student to student:
+  find it from the DNS traffic, then use the terminal of the client with that
+  IP for the "infected client" steps.
 
 Before you start
   - VM resources: minimum 2 vCPUs and 4 GB RAM; 4 vCPUs and 6 GB RAM
@@ -40,16 +42,16 @@ Before you start
   - Run the live detector (task 1) in the first resolver tab and use the
     second tab for the other resolver tasks. More terminals: on the host,
     moreterm.py dns-nxdomain-anomaly <container>
-  - nx_detector.py --respond needs sudo without a password prompt: run
-    "sudo -v" in the same terminal first.
+  - nx_detector.py --respond needs sudo without a password prompt: start it
+    as "sudo -v && nx_detector.py ...". Do not paste "sudo -v" and the detector
+    as two lines: the second line is read as your password.
   - ~/logs/alerts.log is overwritten by every detector run and is graded. For
     exploratory runs use --stats or --alerts-file /tmp/test.log.
 
 Part A: Contain the infection
   1. On the resolver, inspect "nx_detector.py --help", then start the live
      behavioral detector with automatic quarantine:
-        sudo -v
-        nx_detector.py --mode behavior --follow --respond
+        sudo -v && nx_detector.py --mode behavior --follow --respond
      Leave it running. Which client IP is flagged, and when?
   2. From a clean client and from the flagged client run:  dig shop.lab
      What does each of them get now?
@@ -85,8 +87,7 @@ Part C: The router
         dig shop.lab
         curl -m 3 http://172.30.20.20
      Then run the detector with response on the router's own sensor log:
-        sudo -v                                       (on the router)
-        nx_detector.py --mode behavior --respond
+        sudo -v && nx_detector.py --mode behavior --respond     (on the router)
      Repeat both commands on the flagged client. What does the host lose in
      each case? What can malware that already knows an IP still do under RPZ?
 
@@ -99,10 +100,14 @@ Part D: Measure the detectors
      Stop the live detector (Ctrl-C). Then on the infected client run:
         dga_experiment.sh
      It replays the malware at 2, 10, 30 and 60 lookups/min, in dictionary
-     mode, and as a slow ramp (~21 minutes total).
+     mode, as a fast ramp (2->60/min) and a slow drip (1->20/min), and ends
+     with 5 minutes of benign traffic only (~38 minutes total).
   10. On the resolver:  nx_eval.py --csv ~/logs/eval.csv
       For each run: which detector found the infected client, how quickly,
       after how many lookups, and with which false alarms?
+      nx_eval.py compares three detectors: threshold, behavior and cusum.
+      cusum adds up newly failed names over time (k per minute is "normal")
+      and alerts when the sum reaches h: nx_detector.py --help.
   11. Repeat with other settings, for example:
         nx_eval.py --detector-args "--nx-threshold 5"
         nx_eval.py --detector-args "--window 300"
@@ -119,7 +124,7 @@ Finish
       - ~/logs/alerts.log on the resolver (Task 1) and on the router (Task 8)
         still holds the alert for <infected-ip> (and no benign client). If one
         was overwritten, re-run the detector on the saved log:
-           sudo -v; nx_detector.py --mode behavior --respond
+           sudo -v && nx_detector.py --mode behavior --respond
       - The router's DNS policy is applied: "sudo fwpolicy.sh status" shows
         six DROP rules. If not:  sudo fwpolicy.sh apply
       If you stopped the malware in Task 9, leave it stopped. Then run

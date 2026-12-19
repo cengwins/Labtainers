@@ -1,5 +1,5 @@
 #!/bin/bash
-# Experiment driver for the evaluation (run on client3 as ubuntu).
+# Experiment driver for the evaluation (run on the infected client as ubuntu).
 # Stops the DGA service and replays the malware at several speeds and in
 # both name modes. Each run is framed by two marker lookups
 #   nxlab-exp-<run>-start.lab / nxlab-exp-<run>-end.lab
@@ -16,7 +16,7 @@
 # benign-only period of 5 minutes (malware off; only false alarms count).
 #
 # Leave the detector off (or without --respond) while this runs, and make
-# sure client3 is not quarantined: sudo mitigate.sh list on both hosts.
+# sure this client is not quarantined: sudo mitigate.sh list on both hosts.
 
 conf=/etc/nxlab/lab.conf
 resolver=$(awk -F= '$1 == "RESOLVER" {print $2}' "$conf")

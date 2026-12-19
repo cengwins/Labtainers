@@ -2,6 +2,8 @@
 # nxlab_e2e.sh -- end-to-end test of the dns-nxdomain-anomaly lab, run on the
 # Labtainers VM host (not inside a container).
 #
+# The roles (benign, misconfigured, infected) are random per student; the test
+# reads them from /etc/nxlab/role in each client.
 #   1. Start the lab yourself:  labtainer -r dns-nxdomain-anomaly   (new email)
 #   2. Right away (within 2 minutes) run:  bash labs/dns-nxdomain-anomaly/tests/nxlab_e2e.sh [options]
 #
@@ -74,7 +76,8 @@ run_checkwork() { # label -> prints the student row, saves full output
 import sys
 lines = open(sys.argv[1], errors="replace").read().splitlines()
 hdr = next((l for l in lines if l.startswith("Student")), None)
-row = next((l for l in lines if l.split("|")[0].strip() == sys.argv[2]), None)
+student = sys.argv[2].replace("@", "_at_")   # how Labtainers names the student
+row = next((l for l in lines if l.split("|")[0].strip() == student), None)
 if not hdr or not row:
     print("NO_ROW"); sys.exit()
 names = [c.strip() for c in hdr.split("|")[1:]]
@@ -83,18 +86,28 @@ goals = names[:11]
 print(" ".join(f"{n}={'Y' if v == 'Y' else 'N'}" for n, v in zip(goals, vals[:11])))
 PY
 }
-stop_lab()    { (cd "$STUDENT_DIR" && stoplab "$LAB") > "$OUT/evidence/stoplab_$1.txt" 2>&1; }
+stop_lab() {
+    { echo "router DROP rules: $(cxr router '/usr/local/bin/fwpolicy.sh status | grep -c DROP')"
+      cx "${BEN:-client1}" 'dig +tcp @172.30.20.20 +time=2 +tries=1 shop.lab 2>&1 | grep -E "status:|timed out|refused|error|unreachable" | head -2'
+    } > "$OUT/evidence/prestop_$1.txt" 2>&1
+    (cd "$STUDENT_DIR" && stoplab "$LAB") > "$OUT/evidence/stoplab_$1.txt" 2>&1
+    for c in client1 client2 client3; do echo "== $c"; docker cp "$(cname $c)":/home/ubuntu/logs/stop_checks.txt - 2>/dev/null | tar -xO 2>/dev/null; done >> "$OUT/evidence/prestop_$1.txt"
+}
 restart_lab() {
     log "restarting the lab (press Enter if Labtainers asks for the email)"
     (cd "$STUDENT_DIR" && labtainer "$LAB")
     wait_for 180 "containers running" bash -c "[ \$(docker ps --format '{{.Names}}' | grep -c '^${LAB}[.-]') -ge 6 ]"
-    wait_for 120 "fixlocal on resolver" cx resolver 'test -f /tmp/fixlocal.output && grep -q done /tmp/fixlocal.output'
-    cxr client3 'systemctl stop dga' # keep the malware stopped between edge cases
+    # fixlocal runs only at the first start; after a restart wait for the sensor instead
+    wait_for 120 "sensor on resolver" bash -c "cx resolver 'systemctl is-active dnsmonitor' | grep -qx active"
+    log "after restart: router DNS policy has $(cxr router '/usr/local/bin/fwpolicy.sh status | grep -c DROP') DROP rules"
+    wait_for 60 "router DNS policy (6 DROP rules)" cxr router '[ "$(/usr/local/bin/fwpolicy.sh status | grep -c DROP)" -eq 6 ]'
+    cxr $INF 'systemctl stop dga' # keep the malware stopped between edge cases
     sleep 5
 }
 expect_row() { # label, goal that must be N (or "none"), row
     local label="$1" want_n="$2" row="$3"
     log "checkwork [$label]: $row"
+    if [ "$row" = NO_ROW ]; then bad "checkwork [$label]: no row for $EMAIL in the checkwork output"; return; fi
     local n_goals; n_goals=$(echo "$row" | tr ' ' '\n' | grep -c '=N')
     if [ "$want_n" = none ]; then
         [ "$n_goals" -eq 0 ] && ok "checkwork [$label]: 11/11 Y" || bad "checkwork [$label]: expected 11/11 Y"
@@ -124,42 +137,55 @@ echo "client1 $C1"$'\n'"client2 $C2"$'\n'"client3 $C3" > "$OUT/evidence/client_i
 check "client IPs differ and are in 172.30.10.101-198" bash -c "
   for ip in $C1 $C2 $C3; do o=\${ip##*.}; [ \"\${ip%.*}\" = 172.30.10 ] && [ \$o -ge 101 ] && [ \$o -le 198 ] || exit 1; done
   [ $C1 != $C2 ] && [ $C2 != $C3 ] && [ $C1 != $C3 ]"
+# Roles are random per student (ROLE_PERM): find which container has which role.
+role_of() { cxr "$1" 'cat /etc/nxlab/role' 2>/dev/null | sed -n 's/^ROLE=//p'; }
+BEN=""; MIS=""; INF=""
+for c in client1 client2 client3; do
+    case "$(role_of $c)" in
+        benign) BEN=$c ;; misconfigured) MIS=$c ;; infected) INF=$c ;;
+    esac
+done
+log "roles: benign=$BEN misconfigured=$MIS infected=$INF"
+if [ -z "$BEN" ] || [ -z "$MIS" ] || [ -z "$INF" ]; then log "could not read the client roles (/etc/nxlab/role); stopping"; exit 1; fi
+echo "benign $BEN"$'\n'"misconfigured $MIS"$'\n'"infected $INF" > "$OUT/evidence/client_roles.txt"
+CB=$(ip_of $BEN); CM=$(ip_of $MIS); CI=$(ip_of $INF)
+check "roles: dga service active only on the infected client" bash -c "cxr $INF 'systemctl is-enabled dga' | grep -qx enabled && ! cxr $BEN 'systemctl is-enabled dga' | grep -qx enabled && ! cxr $MIS 'systemctl is-enabled dga' | grep -qx enabled"
 check "router: forwarding on, no default route" cx router '[ "$(cat /proc/sys/net/ipv4/ip_forward)" = 1 ] && ! route -n | grep -q "^0.0.0.0"'
 check "router: DNS policy has 6 DROP rules (root)" cxr router '[ "$(/usr/local/bin/fwpolicy.sh status | grep -c DROP)" -eq 6 ]'
 check "router: fwpolicy.sh without sudo refuses" bash -c "cx router 'fwpolicy.sh status' | grep -q 'Run with sudo'"
 check "sensors running on resolver and router" bash -c "cx resolver 'systemctl is-active dnsmonitor' | grep -q active && cx router 'systemctl is-active dnsmonitor' | grep -q active"
-check "client1 resolves shop.lab to 172.30.20.20" bash -c "cx client1 'dig +short shop.lab' | grep -q 172.30.20.20"
+check "$BEN (benign) resolves shop.lab to 172.30.20.20" bash -c "cx $BEN 'dig +short shop.lab' | grep -q 172.30.20.20"
 
 # ---------------------------------------------------------------- task 1: live detector
 log "task 1: live behavioral detector on the resolver (waits for the infection, up to 10 min)"
 cxd resolver 'nx_detector.py --mode behavior --follow --respond > /home/ubuntu/logs/task1_live.txt 2>&1'
-if wait_for 600 "ALERT for client3 on the resolver" bash -c "cx resolver 'grep -q \"^ALERT .*client=$C3 \" ~/logs/alerts.log'"; then
-    ok "task 1: resolver detector alerted on client3 ($C3)"
+if wait_for 600 "ALERT for $INF on the resolver" bash -c "cx resolver 'grep -q \"^ALERT .*client=$CI \" ~/logs/alerts.log'"; then
+    ok "task 1: resolver detector alerted on $INF ($CI)"
 else
-    bad "task 1: no alert for client3"
+    bad "task 1: no alert for $INF"
 fi
-wait_for 30 "RPZ quarantine" bash -c "cx resolver 'grep -q \"QUARANTINE $C3\" ~/logs/response.log'" \
-    && ok "task 1: RPZ quarantine of $C3 logged" || bad "task 1: no RPZ quarantine"
+wait_for 30 "RPZ quarantine" bash -c "cx resolver 'grep -q \"QUARANTINE $CI\" ~/logs/response.log'" \
+    && ok "task 1: RPZ quarantine of $CI logged" || bad "task 1: no RPZ quarantine"
 cxr resolver 'chown ubuntu:ubuntu ~/logs/alerts.log ~/logs/task1_live.txt' 2>/dev/null
 cx resolver 'cat ~/logs/alerts.log' > "$OUT/evidence/task1_alerts.txt"
-check "task 1: no alert for client1 or client2" bash -c "! cx resolver 'grep -E \"client=($C1|$C2) \" ~/logs/alerts.log'"
+check "task 1: no alert for $BEN or $MIS" bash -c "! cx resolver 'grep -E \"client=($CB|$CM) \" ~/logs/alerts.log'"
 sleep 3
-check "task 2: client3 gets NXDOMAIN for shop.lab" bash -c "cx client3 'dig +time=2 +tries=1 shop.lab' | grep -q 'status: NXDOMAIN'"
-check "task 2: client1 still gets NOERROR" bash -c "cx client1 'dig +time=2 +tries=1 shop.lab' | grep -q 'status: NOERROR'"
-check "task 3: malware did not find its C2 name" bash -c "! cx client3 'grep -q C2_RESOLVED ~/logs/dga.log'"
+check "task 2: $INF gets NXDOMAIN for shop.lab" bash -c "cx $INF 'dig +time=2 +tries=1 shop.lab' | grep -q 'status: NXDOMAIN'"
+check "task 2: $BEN still gets NOERROR" bash -c "cx $BEN 'dig +time=2 +tries=1 shop.lab' | grep -q 'status: NOERROR'"
+check "task 3: malware did not find its C2 name" bash -c "! cx $INF 'grep -q C2_RESOLVED ~/logs/dga.log'"
 
 # ---------------------------------------------------------------- tasks 4-6
 cx resolver 'nx_detector.py --stats' > "$OUT/evidence/task5_stats.txt" 2>&1
-check "task 4: client2's misconfigured app visible (oldbackup-*) from $C2" bash -c "cx resolver 'grep oldbackup ~/logs/dns_log.csv | head -1' | grep -q ',$C2,'"
+check "task 4: misconfigured app on $MIS visible (oldbackup-*) from $CM" bash -c "cx resolver 'grep oldbackup ~/logs/dns_log.csv | head -1' | grep -q ',$CM,'"
 # the threshold detector needs 20 NXDOMAINs in 60 s, so it fires later than the behavioral one
-wait_for 120 "threshold detector flags client3" bash -c "cx resolver 'nx_detector.py --mode threshold --alerts-file /tmp/t.log >/dev/null; grep -q \"client=$C3 \" /tmp/t.log'" \
-    && ok "task 5: threshold detector on the saved log flags client3" || bad "task 5: threshold detector did not flag client3 within 2 min"
+wait_for 120 "threshold detector flags $INF" bash -c "cx resolver 'nx_detector.py --mode threshold --alerts-file /tmp/t.log >/dev/null; grep -q \"client=$CI \" /tmp/t.log'" \
+    && ok "task 5: threshold detector on the saved log flags $INF" || bad "task 5: threshold detector did not flag $INF within 2 min"
 check "task 5: exploratory runs left alerts.log untouched (1 ALERT)" bash -c "[ \$(cx resolver 'grep -c ALERT ~/logs/alerts.log') -eq 1 ]"
-cx resolver "printf '%s benign\n%s misconfigured\n%s infected\n' $C1 $C2 $C3 > ~/labels.txt"
+cx resolver "printf '%s benign\n%s misconfigured\n%s infected\n' $CB $CM $CI > ~/labels.txt"
 check "task 6: labels.txt written" bash -c "[ \$(cx resolver 'wc -l < ~/labels.txt') -eq 3 ]"
 
 # ---------------------------------------------------------------- task 7: DNS policy
-digr() { cx client3 "dig $1 +time=2 +tries=1 @172.30.20.20 shop.lab" 2>&1 | grep -oE 'timed out|refused|status: [A-Z]+' | head -1; }
+digr() { cx $INF "dig $1 +time=2 +tries=1 @172.30.20.20 shop.lab" 2>&1 | grep -oE 'timed out|refused|status: [A-Z]+' | head -1; }
 r=$(digr +tcp); echo "with policy, tcp: $r" > "$OUT/evidence/task7.txt"
 [ "$r" = "timed out" ] && ok "task 7: other DNS server blocked (TCP: $r)" || bad "task 7: TCP to other server not blocked ($r)"
 r=$(digr ""); echo "with policy, udp: $r" >> "$OUT/evidence/task7.txt"
@@ -169,30 +195,30 @@ r=$(digr +tcp); echo "without policy, tcp: $r" >> "$OUT/evidence/task7.txt"
 [ "$r" = "refused" ] && ok "task 7: without policy the query reaches the services segment (refused)" || bad "task 7: without policy expected refused, got $r"
 cxr router '/usr/local/bin/fwpolicy.sh apply'
 check "task 7: policy re-applied (6 DROP rules)" cxr router '[ "$(/usr/local/bin/fwpolicy.sh status | grep -c DROP)" -eq 6 ]'
-check "task 7: DNS to the router itself blocked" bash -c "cx client3 'dig +time=2 +tries=1 @172.30.10.1 shop.lab' | grep -q 'timed out'"
+check "task 7: DNS to the router itself blocked" bash -c "cx $INF 'dig +time=2 +tries=1 @172.30.10.1 shop.lab' | grep -q 'timed out'"
 
 # ---------------------------------------------------------------- task 8: RPZ vs iptables
-http3() { cx client3 "curl -s -m 3 -o /dev/null -w '%{http_code}' http://172.30.20.20" 2>/dev/null; }
+http3() { cx $INF "curl -s -m 3 -o /dev/null -w '%{http_code}' http://172.30.20.20" 2>/dev/null; }
 r=$(http3); echo "RPZ only: http=$r" > "$OUT/evidence/task8.txt"
-[ "$r" = 200 ] && ok "task 8: under RPZ client3 still reaches the web server by IP (HTTP $r)" || bad "task 8: under RPZ expected HTTP 200, got $r"
+[ "$r" = 200 ] && ok "task 8: under RPZ $INF still reaches the web server by IP (HTTP $r)" || bad "task 8: under RPZ expected HTTP 200, got $r"
 cxr router 'nx_detector.py --mode behavior --respond' > "$OUT/evidence/task8_router.txt" 2>&1
-check "task 8: router detector alerted on client3" bash -c "cx router 'grep -q \"^ALERT .*client=$C3 \" ~/logs/alerts.log'"
-check "task 8: router quarantine active" bash -c "cxr router '/usr/local/bin/mitigate.sh list' | grep -qx '$C3'"
+check "task 8: router detector alerted on $INF" bash -c "cx router 'grep -q \"^ALERT .*client=$CI \" ~/logs/alerts.log'"
+check "task 8: router quarantine active" bash -c "cxr router '/usr/local/bin/mitigate.sh list' | grep -qx '$CI'"
 r=$(http3); echo "RPZ + firewall: http=$r" >> "$OUT/evidence/task8.txt"
-[ "$r" = 000 ] && ok "task 8: under the firewall quarantine client3 is cut off (HTTP $r)" || bad "task 8: expected HTTP 000, got $r"
-check "task 8: client1 unaffected (HTTP 200)" bash -c "[ \"\$(cx client1 \"curl -s -m 3 -o /dev/null -w '%{http_code}' http://shop.lab\")\" = 200 ]"
+[ "$r" = 000 ] && ok "task 8: under the firewall quarantine $INF is cut off (HTTP $r)" || bad "task 8: expected HTTP 000, got $r"
+check "task 8: $BEN unaffected (HTTP 200)" bash -c "[ \"\$(cx $BEN \"curl -s -m 3 -o /dev/null -w '%{http_code}' http://shop.lab\")\" = 200 ]"
 
 # ---------------------------------------------------------------- tasks 9-11: experiment
 if [ $QUICK -eq 0 ]; then
     log "tasks 9-11: stop the malware, lift both quarantines, run dga_experiment.sh ($REPEAT x ~38 min)"
     cxr resolver 'pkill -f "[n]x_detector.py --mode behavior --follow" || true'
-    cxr client3 'systemctl stop dga'
-    cxr resolver "/usr/local/bin/mitigate.sh release $C3" >/dev/null
-    cxr router "/usr/local/bin/mitigate.sh release $C3" >/dev/null
-    check "task 9: both quarantines lifted" bash -c "! cxr resolver '/usr/local/bin/mitigate.sh list' 2>/dev/null | grep -qx '$C3' && ! cxr router '/usr/local/bin/mitigate.sh list' 2>/dev/null | grep -qx '$C3'"
+    cxr $INF 'systemctl stop dga'
+    cxr resolver "/usr/local/bin/mitigate.sh release $CI" >/dev/null
+    cxr router "/usr/local/bin/mitigate.sh release $CI" >/dev/null
+    check "task 9: both quarantines lifted" bash -c "! cxr resolver '/usr/local/bin/mitigate.sh list' 2>/dev/null | grep -qx '$CI' && ! cxr router '/usr/local/bin/mitigate.sh list' 2>/dev/null | grep -qx '$CI'"
     cxd router 'sleep 300; timeout 60 tcpdump -ni any -w /home/ubuntu/logs/sample.pcap udp port 53'
     if [ "$REPEAT" -gt 1 ]; then XARG="--repeat $REPEAT"; NRUNS=$((8 * REPEAT)); else XARG=""; NRUNS=8; fi
-    cx client3 "dga_experiment.sh $XARG" > "$OUT/evidence/experiment_run.txt" 2>&1
+    cx $INF "dga_experiment.sh $XARG" > "$OUT/evidence/experiment_run.txt" 2>&1
     check "task 9: experiment finished ($NRUNS runs)" bash -c "[ \$(grep -c ' end$' '$OUT/evidence/experiment_run.txt') -eq $NRUNS ]"
     cx resolver 'nx_eval.py --csv ~/logs/eval_default.csv' > "$OUT/evidence/eval_default.txt" 2>&1
     cx resolver 'nx_eval.py --detector-args "--nx-threshold 5" --csv ~/logs/eval_thr5.csv' > "$OUT/evidence/eval_thr5.txt" 2>&1
@@ -207,16 +233,16 @@ if [ $QUICK -eq 0 ]; then
     check "task 10: classification summary written" bash -c "cx resolver 'test -s ~/logs/eval_default_summary.txt'"
     log "nx_eval (default):"; cat "$OUT/evidence/eval_default.txt" | tee -a "$REPORT"
     # task 12: graded final state
-    cxr resolver "/usr/local/bin/mitigate.sh quarantine $C3" >/dev/null
-    cxr router "/usr/local/bin/mitigate.sh quarantine $C3" >/dev/null
+    cxr resolver "/usr/local/bin/mitigate.sh quarantine $CI" >/dev/null
+    cxr router "/usr/local/bin/mitigate.sh quarantine $CI" >/dev/null
 else
     log "tasks 9-11 skipped (--quick)"
     cxr resolver 'pkill -f "[n]x_detector.py --mode behavior --follow" || true'
-    cxr client3 'systemctl stop dga'
+    cxr $INF 'systemctl stop dga'
 fi
-check "task 12: client3 quarantined on resolver and router" bash -c "cxr resolver '/usr/local/bin/mitigate.sh list' | grep -qx '$C3' && cxr router '/usr/local/bin/mitigate.sh list' | grep -qx '$C3'"
+check "task 12: $INF quarantined on resolver and router" bash -c "cxr resolver '/usr/local/bin/mitigate.sh list' | grep -qx '$CI' && cxr router '/usr/local/bin/mitigate.sh list' | grep -qx '$CI'"
 check "task 12: exactly one ALERT on each host" bash -c "[ \$(cx resolver 'grep -c ALERT ~/logs/alerts.log') -eq 1 ] && [ \$(cx router 'grep -c ALERT ~/logs/alerts.log') -eq 1 ]"
-check "task 12: malware never found the C2 name" bash -c "! cx client3 'grep -q C2_RESOLVED ~/logs/dga.log'"
+check "task 12: malware never found the C2 name" bash -c "! cx $INF 'grep -q C2_RESOLVED ~/logs/dga.log'"
 
 # ---------------------------------------------------------------- grading: clean run
 log "stoplab + checkwork (clean run)"
@@ -231,23 +257,23 @@ expect_row clean none "$(run_checkwork clean)"
 if [ $EDGE -eq 1 ]; then
     log "=== edge cases (each: restart, change one thing, stoplab, checkwork)"
     restart_lab
-    cxr router "/usr/local/bin/mitigate.sh quarantine $C3" >/dev/null   # rc.local clears it at boot
-    cx resolver "printf '%s misconfigured\n%s benign\n%s infected\n' $C1 $C2 $C3 > ~/labels.txt"
+    cxr router "/usr/local/bin/mitigate.sh quarantine $CI" >/dev/null   # rc.local clears it at boot
+    cx resolver "printf '%s misconfigured\n%s benign\n%s infected\n' $CB $CM $CI > ~/labels.txt"
     stop_lab labels; expect_row swapped-labels labels_ok "$(run_checkwork labels)"
 
     restart_lab
-    cxr router "/usr/local/bin/mitigate.sh quarantine $C3" >/dev/null
-    cx resolver "printf '%s benign\n%s misconfigured\n%s infected\n' $C1 $C2 $C3 > ~/labels.txt"
+    cxr router "/usr/local/bin/mitigate.sh quarantine $CI" >/dev/null
+    cx resolver "printf '%s benign\n%s misconfigured\n%s infected\n' $CB $CM $CI > ~/labels.txt"
     cxr router '/usr/local/bin/fwpolicy.sh remove'
     stop_lab policy; expect_row policy-removed dns_policy_ok "$(run_checkwork policy)"
 
     restart_lab    # rc.local re-applies the policy
-    cxr resolver "/usr/local/bin/mitigate.sh release $C3" >/dev/null
+    cxr resolver "/usr/local/bin/mitigate.sh release $CI" >/dev/null
     stop_lab release; expect_row released contained "$(run_checkwork release)"
 
     restart_lab
-    cxr resolver "/usr/local/bin/mitigate.sh quarantine $C3" >/dev/null
-    cxr router "/usr/local/bin/mitigate.sh quarantine $C3" >/dev/null
+    cxr resolver "/usr/local/bin/mitigate.sh quarantine $CI" >/dev/null
+    cxr router "/usr/local/bin/mitigate.sh quarantine $CI" >/dev/null
     cxr resolver 'cp ~/logs/alerts.log ~/.alerts.keep; nx_detector.py --mode threshold --nx-threshold 3 >/dev/null 2>&1; true'
     cx resolver 'cat ~/logs/alerts.log' > "$OUT/evidence/edge_falsealarm_alerts.txt"
     stop_lab falsealarm; expect_row false-alarm no_false_alarm "$(run_checkwork falsealarm)"
@@ -255,7 +281,7 @@ if [ $EDGE -eq 1 ]; then
     log "restoring the clean state for the final archive"
     restart_lab
     cxr resolver 'cp ~/.alerts.keep ~/logs/alerts.log 2>/dev/null || true'
-    cxr router "/usr/local/bin/mitigate.sh quarantine $C3" >/dev/null
+    cxr router "/usr/local/bin/mitigate.sh quarantine $CI" >/dev/null
     stop_lab final; expect_row final none "$(run_checkwork final)"
 fi
 

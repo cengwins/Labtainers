@@ -6,7 +6,7 @@ each run, whether the infected client was found, how long it took, how many
 DGA lookups it made before the alert, and which benign clients were flagged.
 
 Runs are cut out of the log by the marker lookups that dga_experiment.sh
-sends from client3 (nxlab-exp-<run>-start.lab / -end.lab). Without markers
+sends from the infected client (nxlab-exp-<run>-start.lab / -end.lab). Without markers
 the whole log is one run ("all"), e.g. a normal lab run.
 
 Usage:

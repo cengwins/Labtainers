@@ -113,6 +113,20 @@ class TestNxDetector(unittest.TestCase):
         self.assertFalse(nx_detector.is_suffix_retry(recent, 300.0, "172.30.10.111", "shpo.lab", "A", 3))
         self.assertFalse(nx_detector.is_suffix_retry(recent, 303.0, "172.30.10.111", "shpo.lab.corp.lab", "A", 3))
 
+    def test_cusum_detects_slow_dga_but_not_misconfigured(self):
+        # 10 new names per minute: the sum grows by 10 - 4 = 6 per minute.
+        cusum = nx_detector.Cusum(4.0, 8.0)
+        values = [cusum.update("10.0.0.3", i * 6.0, "dga%03d.lab" % i, 3) for i in range(20)]
+        self.assertGreaterEqual(max(values), 8.0)
+        # The same stale name every 6 s for 10 minutes adds only once.
+        cusum = nx_detector.Cusum(4.0, 8.0)
+        values = [cusum.update("10.0.0.2", i * 6.0, "oldbackup-42.corp.lab", 3) for i in range(100)]
+        self.assertLess(max(values), 8.0)
+        # 2 new names per minute stay below k: no alert.
+        cusum = nx_detector.Cusum(4.0, 8.0)
+        values = [cusum.update("10.0.0.3", i * 30.0, "slow%03d.lab" % i, 3) for i in range(40)]
+        self.assertLess(max(values), 8.0)
+
     def test_behavior_separates_dga_from_misconfigured(self):
         args = self._default_args("behavior")
 
@@ -135,6 +149,25 @@ class TestNxDetector(unittest.TestCase):
 
 
 class TestNxEval(unittest.TestCase):
+    def test_summary_counts_benign_run_and_repeats(self):
+        results = [
+            ["r30x1", "behavior", "30.0", "yes", "25.0", "14", "none"],
+            ["r30x2", "behavior", "30.0", "yes", "27.0", "14", "none"],
+            ["r2x1", "behavior", "2.0", "no", "-", "-", "none"],
+            ["benignx1", "behavior", "0.5", "no", "-", "-", "172.30.10.150"],
+            ["benignx2", "behavior", "0.0", "yes", "3.0", "1", "none"],
+        ]
+        clients = {run[0]: ["172.30.10.150", "172.30.10.160", "172.30.10.170"]
+                   for run in results}
+        lines = nx_eval.summarize(results, clients)
+        self.assertIn("TP=2 FP=2 TN=10 FN=1", lines[0])
+        self.assertEqual(nx_eval.base_name("r30x2"), "r30")
+        self.assertTrue(any(line.split()[:3] == ["r30", "behavior", "2/2"] for line in lines))
+        benign = [line for line in lines if "n/a (benign)" in line]
+        # one alert on another client + one on the (idle) infected IP
+        self.assertEqual(benign[0].split()[-1], "2")
+        self.assertEqual(nx_eval.SERVERS, {"172.30.20.10", "172.30.20.20"})
+
     def test_find_runs_captures_marker_client(self):
         rows = [
             (100.0, "172.30.10.147", "nxlab-exp-r30-start.lab", "A", 3),

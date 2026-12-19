@@ -3,12 +3,13 @@
 
 DNS responses -> dns_monitor.py -> dns_log.csv -> nx_detector.py
     -> count NXDOMAINs and different failed names per client
-    -> threshold or behavior check -> terminal + alerts.log
+    -> threshold, behavior or CUSUM check -> terminal + alerts.log
     -> with --respond -> mitigate.sh -> quarantine (RPZ on the resolver, iptables on the router)
 
 Usage:
   nx_detector.py --mode threshold
   nx_detector.py --mode behavior
+  nx_detector.py --mode cusum --cusum-k 4 --cusum-h 8
   nx_detector.py --window 60 --nx-threshold 20
   nx_detector.py --follow
   nx_detector.py --stats
@@ -96,6 +97,31 @@ def update_window(rows, ts, name, code, seconds):
     return total, nx_count, distinct, ratio, diversity
 
 
+class Cusum:
+    """CUSUM of newly failed names per client, for slow, steady increases.
+
+    Each failed name a client has not failed before adds 1; the sum leaks
+    k per minute (the rate of new failures still considered normal) and never
+    goes below 0. An alert is raised when it reaches h. A misconfigured
+    application repeats one name, so it adds nothing after its first failure;
+    a DGA adds 1 per lookup, so the sum grows whenever its rate exceeds k.
+    """
+
+    def __init__(self, k_per_minute, h):
+        self.k = k_per_minute / 60.0
+        self.h = h
+        self.state = {}
+
+    def update(self, ip, ts, name, code):
+        s, last_ts, seen = self.state.get(ip, (0.0, ts, set()))
+        s = max(0.0, s - self.k * max(0.0, ts - last_ts))
+        if code == NXDOMAIN and name not in seen:
+            seen.add(name)
+            s += 1.0
+        self.state[ip] = (s, ts, seen)
+        return s
+
+
 def is_alert(total, nx_count, ratio, diversity, args):
     if args.mode == "threshold":
         return nx_count >= args.nx_threshold
@@ -118,12 +144,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("log", nargs="?", default=DEFAULT_LOG)
-    parser.add_argument("--mode", choices=["threshold", "behavior"], default="threshold")
+    parser.add_argument("--mode", choices=["threshold", "behavior", "cusum"], default="threshold")
     parser.add_argument("--window", type=float, default=60.0, help="window length in seconds")
     parser.add_argument("--nx-threshold", type=int, default=20)
     parser.add_argument("--min-queries", type=int, default=15)
     parser.add_argument("--ratio", type=float, default=0.5)
     parser.add_argument("--diversity", type=float, default=0.8)
+    parser.add_argument("--cusum-k", type=float, default=4.0,
+                        help="cusum: new failed names per minute still considered normal")
+    parser.add_argument("--cusum-h", type=float, default=8.0,
+                        help="cusum: alert when the sum reaches this value")
     parser.add_argument("--follow", action="store_true", help="keep reading new log entries")
     parser.add_argument("--respond", action="store_true", help="quarantine each client on its first alert (run sudo -v first)")
     parser.add_argument("--alerts-file", default=DEFAULT_ALERTS)
@@ -138,6 +168,9 @@ def main():
 
     if args.min_queries < 1 or not (0 <= args.ratio <= 1) or not (0 <= args.diversity <= 1):
         parser.error("min-queries must be positive; ratio and diversity must be between 0 and 1")
+
+    if args.cusum_k < 0 or args.cusum_h <= 0:
+        parser.error("cusum-k must be >= 0 and cusum-h positive")
 
     if args.stats and args.follow:
         parser.error("use --stats on a saved log without --follow")
@@ -159,6 +192,8 @@ def main():
         skip_ips.append(ip.strip())
 
     client_rows = {}
+    cusum = Cusum(args.cusum_k, args.cusum_h)
+    max_cusum = {}
     recent_failures = {}
     max_counts = {}
     alert_ips = []
@@ -205,16 +240,23 @@ def main():
 
                 if ip not in max_counts or nx_count > max_counts[ip][1]:
                     max_counts[ip] = (total, nx_count, distinct, ratio, diversity)
+                cusum_value = cusum.update(ip, ts, name, code)
+                max_cusum[ip] = max(max_cusum.get(ip, 0.0), cusum_value)
 
                 # Write one alert per client.
                 if args.stats or ip in alert_ips:
                     continue
-                if not is_alert(total, nx_count, ratio, diversity, args):
+                if args.mode == "cusum":
+                    if cusum_value < args.cusum_h:
+                        continue
+                elif not is_alert(total, nx_count, ratio, diversity, args):
                     continue
                 text = ("ALERT ts={:.3f} client={} mode={} total={} nx={}").format(
                     ts, ip, args.mode, total, nx_count)
                 text += " distinct={} ratio={:.2f} diversity={:.2f}".format(
                     distinct, ratio, diversity)
+                if args.mode == "cusum":
+                    text += " cusum={:.1f}".format(cusum_value)
                 print(text, flush=True)
                 alert_file.write(text + "\n")
                 alert_ips.append(ip)
@@ -244,7 +286,8 @@ def main():
 
         print(ip, "total:", total, "NXDOMAIN:", nx_count,
               "distinct:", distinct, "ratio:", round(ratio, 2),
-              "diversity:", round(diversity, 2), "result:", result)
+              "diversity:", round(diversity, 2), "cusum peak:", round(max_cusum.get(ip, 0.0), 1),
+              "result:", result)
 
     print("Counts come from each client's window with the most NXDOMAINs.")
 

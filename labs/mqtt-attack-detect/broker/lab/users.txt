@@ -1,0 +1,7 @@
+# username:password pairs provisioned for legitimate devices.
+# harden.sh turns these into a mosquitto password file. The benign clients
+# already send these credentials, so telemetry keeps flowing after hardening;
+# the anonymous attacker is locked out.
+sensor:sensorpass
+actuator:actuatorpass
+operator:operatorpass

@@ -1,0 +1,11 @@
+[Unit]
+Description=MQTT benign actuator (door-lock/HVAC)
+After=network.target
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/usr/bin/python3 /home/ubuntu/actuator.py
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target

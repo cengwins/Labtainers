@@ -1,0 +1,10 @@
+[Unit]
+Description=Protocol-aware MQTT IDS (follows the tap pcap under /taps)
+After=network.target
+[Service]
+Type=simple
+ExecStart=/bin/bash /home/ubuntu/lab/run_ids.sh
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target

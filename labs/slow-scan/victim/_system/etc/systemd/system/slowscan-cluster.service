@@ -1,0 +1,13 @@
+[Unit]
+Description=slow-scan application cluster (TCP ports 7001 to 7016)
+After=waitparam.service network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/bin/testsvc.py --cluster 7001 7016
+User=nobody
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -10,13 +10,22 @@ can be replayed by hand:
     python3 victim/_system/usr/bin/detector.py --mode proposed --replay tests/fixtures/slow_scan_10s.log
 """
 import datetime
+import importlib.util
+from itertools import takewhile
 import os
 import random
+import sys
 
 ATTACKER, CLIENT, VICTIM = '172.20.0.10', '172.20.0.20', '172.20.0.30'
 OPEN_PORTS = {22, 80, 8081, 9090}
 T0 = datetime.datetime(2026, 11, 20, 10, 0, 0)
 SLOW_PORTS = list(range(15, 41)) + list(range(8079, 8084)) + list(range(9088, 9093))  # 36 ports, plan 8
+
+BENIGN_PATH = os.path.join(os.path.dirname(__file__), '..', 'client', '_system', 'usr', 'bin', 'benign_traffic.py')
+BENIGN_SPEC = importlib.util.spec_from_file_location('benign_traffic', BENIGN_PATH)
+benign_traffic = importlib.util.module_from_spec(BENIGN_SPEC)
+sys.dont_write_bytecode = True
+BENIGN_SPEC.loader.exec_module(benign_traffic)
 
 
 def line(t, src, sport, dport, result):
@@ -56,6 +65,14 @@ def mixed():
     return web() + health_check() + scan(SLOW_PORTS, 10, start=300)
 
 
+def benign_cluster(seed=519, duration=630):
+    """Model a healthy application cluster and the intentionally retired service."""
+    actions = takewhile(lambda action: action.at < duration, benign_traffic.schedule(seed))
+    return [(action.at, line(action.at, CLIENT, sport, action.port,
+                             'FAIL' if action.activity == 'outage' else 'OK'))
+            for sport, action in enumerate(actions, start=50000)]
+
+
 def random_slow_scan(seed=7, delay=10, jitter=0.3):
     """Shuffled ports, delay +-30 %: the 'random delay' variant from the proposal."""
     rnd = random.Random(seed)
@@ -78,6 +95,7 @@ SCENARIOS = {
     'health_check':    (health_check, [], []),
     'web_browsing':    (web, [], []),
     'outage_retries':  (outage, [], []),
+    'benign_cluster_with_outage': (benign_cluster, [], []),
     'mixed_benign_and_slow_scan': (mixed, [], [(ATTACKER, 110)]),
 }
 

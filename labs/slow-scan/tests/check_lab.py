@@ -2,7 +2,7 @@
 """
 Static checks for the slow-scan lab: Milestone 2, Step 1 (skeleton and
 topology), Step 2 (Dockerfiles), Step 3 (victim services) and Steps 4-5
-(monitor and detectors).
+(monitor and detectors), plus the Milestone 3 attack, traffic and defense.
 
 Needs only Python 3 (no Docker, no Linux), so it runs on a Windows checkout,
 in the VM, or in CI.
@@ -25,6 +25,8 @@ What is checked:
               every victim script parses as Python 3.8 (Ubuntu 20.04)
   detection   monitor/detector units (options, ordering, root for capture),
               monitor.py output parsed by detector.py, unit settings accepted
+  attack      scan.py runs on the image's Python and is limited to the lab's
+              network; nmap output is recorded for comparison
   hygiene     LF line endings, no BOM, shebangs, .gitattributes
 """
 import argparse
@@ -75,11 +77,12 @@ INIT_CMD = 'CMD ["/bin/bash", "-c", "exec /sbin/init --log-target=journal 3>&1"]
 VICTIM_SYS = 'victim/_system'
 UNIT_DIR = 'etc/systemd/system'
 SERVICES = {
-    # unit: (script it runs, TCP port it must listen on)
-    'httpserver': ('/usr/bin/MyHTTPServer.py', 80),
-    'testsvc1':   ('/usr/bin/testsvc.py', 8081),
-    'testsvc2':   ('/usr/bin/testsvc.py', 9090),
+    # unit: (script it runs, port or parameter token)
+    'httpserver': ('/usr/bin/MyHTTPServer.py', '80'),
+    'testsvc1':   ('/usr/bin/testsvc.py', 'SS_TEST_PORT1'),
+    'testsvc2':   ('/usr/bin/testsvc.py', 'SS_TEST_PORT2'),
 }
+PARAM_EXAMPLES = {'SS_TEST_PORT1': '8101', 'SS_TEST_PORT2': '9202', 'SS_PORT_THRESHOLD': '12'}
 SSH_PORT = 22                       # sshd via xinetd, from the network.ssh2 base
 HTTP_LOG = '/var/log/myhttplogfile.txt'
 VICTIM_FILES = ['usr/bin/MyHTTPServer.py', 'usr/bin/testsvc.py', 'var/www/html/index.html',
@@ -96,10 +99,10 @@ DETECTION_UNITS = {
     'slowscan-monitor': ('/usr/bin/monitor.py',
                          {'--iface': 'eth0', '--victim': VICTIM_IP, '--out': CONN_LOG}),
     'slowscan-baseline': ('/usr/bin/detector.py',
-                          {'--mode': 'baseline', '--threshold': '12', '--window': '60',
+                          {'--mode': 'baseline', '--threshold': 'SS_PORT_THRESHOLD', '--window': '60',
                            '--follow': CONN_LOG, '--out': '/var/log/slowscan/baseline.log'}),
     'slowscan-proposed': ('/usr/bin/detector.py',
-                          {'--mode': 'proposed', '--threshold': '12', '--window': '600', '--fail-ratio': '0.70',
+                          {'--mode': 'proposed', '--threshold': 'SS_PORT_THRESHOLD', '--window': '600', '--fail-ratio': '0.70',
                            '--follow': CONN_LOG, '--out': '/var/log/slowscan/proposed.log'}),
 }
 BINARY_EXT = {'.pdf', '.docx', '.png', '.jpg', '.jpeg', '.gif', '.pcap', '.tar', '.gz', '.zip'}
@@ -477,18 +480,22 @@ def git_mode(repo_root, path):
     return out.stdout.split()[0] if out.stdout.strip() else None
 
 
-def check_unit_common(rep, g, sysdir, unit, script):
+def check_unit_common(rep, g, sysdir, unit, script, on_boot=True):
     """Checks every slow-scan unit shares. Returns (unit, [Service], ExecStart argv) or None."""
     p = os.path.join(sysdir, *UNIT_DIR.split('/'), unit + '.service')
     if not os.path.isfile(p):
         return None
     u = parse_unit(read(p))
     label = '%s.service' % unit
-    rep.check({'Unit', 'Service', 'Install'} <= set(u), g, label + ': has [Unit], [Service], [Install]')
+    required = {'Unit', 'Service', 'Install'} if on_boot else {'Unit', 'Service'}
+    rep.check(required <= set(u), g, '%s: has %s' % (label, ', '.join('[%s]' % s for s in sorted(required))))
     after = ' '.join(u.get('Unit', {}).get('After', [])).split()
     rep.check('waitparam.service' in after, g, label + ': After=waitparam.service')
-    rep.check('multi-user.target' in u.get('Install', {}).get('WantedBy', []), g,
-              label + ': WantedBy=multi-user.target')
+    if on_boot:
+        rep.check('multi-user.target' in u.get('Install', {}).get('WantedBy', []), g,
+                  label + ': WantedBy=multi-user.target')
+    else:
+        rep.check('Install' not in u, g, label + ': started on request')
     svc = u.get('Service', {})
     rep.check(bool(svc.get('Restart')), g, label + ': Restart= is set')
     execs = svc.get('ExecStart', [])
@@ -498,7 +505,7 @@ def check_unit_common(rep, g, sysdir, unit, script):
     rep.check(argv[:2] == ['/usr/bin/python3', script], g,
               label + ': ExecStart runs "/usr/bin/python3 %s" (independent of the exec bit)' % script)
     rep.check(os.path.isfile(os.path.join(sysdir, *script.strip('/').split('/'))), g,
-              label + ': %s is shipped in %s' % (script, VICTIM_SYS))
+              label + ': ships %s' % script)
     return u, svc, argv
 
 
@@ -578,12 +585,26 @@ def check_detection(lab, rep):
         execs = parse_unit(read(p)).get('Service', {}).get('ExecStart', [''])
         opts = option_map(execs[0].split()[2:])
         try:
-            num = lambda k, f: None if opts.get(k) is None else f(opts[k])  # noqa: E731
+            num = lambda k, f: None if opts.get(k) is None else f(PARAM_EXAMPLES.get(opts[k], opts[k]))  # noqa: E731
             cfg = det.Config(opts.get('--mode'), num('--threshold', int), num('--window', float),
                              num('--fail-ratio', float), num('--cooldown', float))
             rep.ok(g, '%s.service: detector accepts its settings (%s)' % (unit, cfg.describe()))
         except (ValueError, TypeError) as e:
             rep.fail(g, '%s.service: detector accepts its settings (%s)' % (unit, e))
+
+
+def check_python(rep, g, path, rel):
+    """Valid Python 3 for the images' interpreter, no Python 2 leftovers."""
+    src = read(path)
+    try:
+        compile(src, path, 'exec')
+        ast.parse(src, path, feature_version=MIN_PYTHON)
+        rep.ok(g, '%s compiles as Python %d.%d (Ubuntu 20.04 in the image)' % ((rel,) + MIN_PYTHON))
+    except SyntaxError as e:
+        rep.fail(g, '%s compiles as Python %d.%d (%s line %s)' % ((rel,) + MIN_PYTHON + (e.msg, e.lineno)))
+    py2 = [pat for pat in PY2_IDIOMS if re.search(pat, src, re.M)]
+    rep.check(not py2, g, '%s has no Python 2 idioms%s' % (rel, '' if not py2 else ' (%s)' % py2))
+    rep.check(src.startswith('#!/usr/bin/env python3\n'), g, '%s shebang is python3' % rel)
 
 
 def check_services(lab, rep, repo_root=None):
@@ -593,21 +614,10 @@ def check_services(lab, rep, repo_root=None):
     for f in VICTIM_FILES + ['%s/%s.service' % (UNIT_DIR, u) for u in SERVICES]:
         rep.check(os.path.isfile(os.path.join(sysdir, *f.split('/'))), g, '%s/%s exists' % (VICTIM_SYS, f))
 
-    # Python scripts: valid Python 3 for the image's interpreter, no Python 2 leftovers
     bindir = os.path.join(sysdir, 'usr', 'bin')
     scripts = sorted(f for f in os.listdir(bindir) if f.endswith('.py')) if os.path.isdir(bindir) else []
     for rel in ['usr/bin/' + f for f in scripts]:
-        p = os.path.join(sysdir, *rel.split('/'))
-        src = read(p)
-        try:
-            compile(src, p, 'exec')
-            ast.parse(src, p, feature_version=MIN_PYTHON)
-            rep.ok(g, '%s compiles as Python %d.%d (Ubuntu 20.04 in the image)' % ((rel,) + MIN_PYTHON))
-        except SyntaxError as e:
-            rep.fail(g, '%s compiles as Python %d.%d (%s line %s)' % ((rel,) + MIN_PYTHON + (e.msg, e.lineno)))
-        py2 = [pat for pat in PY2_IDIOMS if re.search(pat, src, re.M)]
-        rep.check(not py2, g, '%s has no Python 2 idioms%s' % (rel, '' if not py2 else ' (%s)' % py2))
-        rep.check(src.startswith('#!/usr/bin/env python3\n'), g, '%s shebang is python3' % rel)
+        check_python(rep, g, os.path.join(sysdir, *rel.split('/')), rel)
     p = os.path.join(sysdir, 'usr', 'bin', 'MyHTTPServer.py')
     if os.path.isfile(p):
         src = read(p)
@@ -627,15 +637,16 @@ def check_services(lab, rep, repo_root=None):
         _, svc, argv = res
         label = '%s.service' % unit
         got = unit_port(unit, argv[2:])
-        rep.check(got == str(port), g, label + ': listens on port %d (got %s)' % (port, got))
+        rep.check(got == port, g, label + ': listens on port %s (got %s)' % (port, got))
         if unit.startswith('testsvc'):
             rep.check(len(argv) == 4 and argv[3].isprintable() and argv[3].isascii(), g,
                       label + ': ExecStart passes <port> <name>')
         user = (svc.get('User') or ['root'])[-1]
-        if port < 1024:
-            rep.check(user == 'root', g, label + ': runs as root (port %d is privileged)' % port)
-        if got and got.isdigit():
-            ports.setdefault(int(got), []).append(unit)
+        if port.isdigit() and int(port) < 1024:
+            rep.check(user == 'root', g, label + ': runs as root (port %s is privileged)' % port)
+        candidate = PARAM_EXAMPLES.get(got, got)
+        if candidate and candidate.isdigit():
+            ports.setdefault(int(candidate), []).append(unit)
     taken = {SSH_PORT: ['xinetd ssh']}
     clash = {pt: units for pt, units in ports.items() if len(units) > 1 or pt in taken}
     rep.check(not clash, g, 'service ports are unique and do not clash with ssh/22'
@@ -649,7 +660,7 @@ def check_services(lab, rep, repo_root=None):
         listed = m.group(1).split() if m else []
         shipped = sorted(f[:-len('.service')] for f in os.listdir(unit_dir)
                          if f.endswith('.service')) if os.path.isdir(unit_dir) else []
-        missing = [s for s in shipped if s not in listed]
+        missing = [s for s in shipped if s not in listed and s != 'slowscan-responder']
         rep.check(m is not None and not missing, g, 'fixlocal.sh UNITS lists every shipped unit'
                   + ('' if not missing else ' (missing %s)' % missing))
         rep.check(re.search(r'systemctl\s+enable\s+\$present', text) is not None, g,
@@ -663,6 +674,7 @@ def check_services(lab, rep, repo_root=None):
                   'fixlocal.sh creates /var/log/slowscan')
         rep.check(re.search(r'systemctl\s+restart\s+xinetd', text) is not None, g,
                   'fixlocal.sh restarts xinetd (sshd on port 22)')
+        rep.check('slowscan-responder' not in listed, g, 'fixlocal.sh leaves the responder off by default')
 
     # sshd needs /run/sshd, and /run is a tmpfs: recreate it on every boot
     p = os.path.join(sysdir, 'etc', 'rc.local')
@@ -678,7 +690,7 @@ def check_services(lab, rep, repo_root=None):
     # Executable bits travel through git only. ExecStart names python3 and
     # tmpfiles.d covers /run/sshd, so a missing bit is a warning, not a failure.
     if repo_root:
-        for rel in ['etc/rc.local'] + ['usr/bin/' + f for f in scripts]:
+        for rel in ['etc/rc.local'] + ['usr/bin/' + f for f in scripts if f != 'responder.py']:
             p = os.path.join(sysdir, *rel.split('/'))
             if not os.path.isfile(p):
                 continue
@@ -690,6 +702,58 @@ def check_services(lab, rep, repo_root=None):
                          % (rel, os.path.relpath(p, repo_root).replace(os.sep, '/')))
             else:
                 rep.check(mode == '100755', g, '%s is executable in git (mode %s)' % (rel, mode))
+
+
+def check_attack(lab, rep):
+    g = 'attack'
+    path = os.path.join(lab, 'attacker', 'scan.py')  # lands in the student's home directory
+    if rep.check(os.path.isfile(path), g, 'attacker/scan.py exists'):
+        check_python(rep, g, path, 'scan.py')
+        try:
+            scanner = load_script(path, '_slowscan_scan')
+            rep.check(str(scanner.LAB_SUBNET) == SUBNET and str(scanner.DOCKER_GATEWAY) == GATEWAY, g,
+                      'scan.py limits targets to %s without the gateway %s' % (SUBNET, GATEWAY))
+        except Exception as e:
+            rep.fail(g, 'scan.py imports cleanly (%s: %s)' % (type(e).__name__, e))
+    path = os.path.join(lab, 'attacker', '_bin', 'treataslocal')
+    # The shell hook reads this file line by line and skips a last line without a newline.
+    commands = read(path).split('\n')[:-1] if os.path.isfile(path) else []
+    rep.check('/usr/bin/nmap' in commands, g, 'treataslocal records the output of nmap')
+
+
+def check_traffic_and_defense(lab, rep):
+    g = 'traffic'
+    client_sys = os.path.join(lab, 'client', '_system')
+    victim_sys = os.path.join(lab, *VICTIM_SYS.split('/'))
+    for sysdir, unit, script in (
+        (client_sys, 'slowscan-benign', '/usr/bin/benign_traffic.py'),
+        (victim_sys, 'slowscan-cluster', '/usr/bin/testsvc.py'),
+        (victim_sys, 'slowscan-responder', '/usr/bin/responder.py'),
+    ):
+        unit_file = os.path.join(sysdir, *UNIT_DIR.split('/'), unit + '.service')
+        rep.check(os.path.isfile(unit_file), g, unit + '.service exists')
+        res = check_unit_common(rep, g, sysdir, unit, script, on_boot=unit != 'slowscan-responder')
+        if res is None:
+            continue
+        _, service, argv = res
+        if unit == 'slowscan-benign':
+            rep.check(service.get('User') == ['ubuntu'], g, unit + ': runs as ubuntu')
+            rep.check(argv[2:5] == ['--test-ports', 'SS_TEST_PORT1', 'SS_TEST_PORT2'], g,
+                      unit + ': uses both personal service ports')
+            rep.check(option_map(argv[2:]).get('--log') == '/var/log/slowscan/benign.log', g,
+                      unit + ': writes the client activity log')
+        elif unit == 'slowscan-cluster':
+            rep.check(argv[2:] == ['--cluster', '7001', '7016'], g, unit + ': serves all 16 ports')
+        else:
+            rep.check(service.get('User', ['root']) == ['root'], g, unit + ': can manage the firewall')
+            rep.check(service.get('ExecStopPost') == ['/usr/bin/python3 /usr/bin/responder.py --cleanup'], g,
+                      unit + ': cleans up on stop or failure')
+    fixlocal = os.path.join(lab, 'victim', '_bin', 'fixlocal.sh')
+    startup = read(fixlocal) if os.path.isfile(fixlocal) else ''
+    for helper in ('slowscan-defense', 'slowscan-reset'):
+        path = os.path.join(victim_sys, 'usr', 'share', 'slowscan', helper)
+        rep.check(os.path.isfile(path) and read(path).startswith('#!/bin/bash\n')
+                  and '/usr/share/slowscan/' + helper in startup, g, helper + ': installed by fixlocal.sh')
 
 
 def lab_files(lab):
@@ -750,6 +814,8 @@ def run_all(lab_dir, labtainer_dir, quiet=False, repo_root=None):
     check_bases(labtainer_dir, rep)
     check_services(lab_dir, rep, repo_root=repo_root)
     check_detection(lab_dir, rep)
+    check_attack(lab_dir, rep)
+    check_traffic_and_defense(lab_dir, rep)
     check_hygiene(lab_dir, rep, repo_root=repo_root)
     return rep
 

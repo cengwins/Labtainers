@@ -3,17 +3,21 @@
 slow-scan test service: a minimal TCP banner service.
 
     testsvc.py <port> <name>
+    testsvc.py --cluster <first-port> <last-port>
 
 Each connection completes the TCP handshake (so a scan probe sees the port as
 open and the monitor sees a SYN-ACK), receives one banner line and is closed:
 
     220 slow-scan <name> service ready
 
-The victim runs two instances, testsvc1.service (8081 inventory) and
-testsvc2.service (9090 backup). They give the scanner open ports to find
+The victim runs two instances, testsvc1.service (inventory) and
+testsvc2.service (backup), on personal ports. They provide services to discover
 besides 22 and 80, and give the client's health check targets. Each
-connection is logged to stdout, i.e. `journalctl -u testsvc1`.
+connection is logged to stdout, i.e. `journalctl -u testsvc1`. Cluster mode
+serves several named endpoints from one process.
 """
+from contextlib import ExitStack
+import selectors
 import socketserver
 import sys
 import time
@@ -56,7 +60,29 @@ def parse_args(argv):
 
 
 def main(argv=None):
-    port, name = parse_args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == '--cluster':
+        if len(argv) != 3 or not all(port.isdecimal() for port in argv[1:]):
+            sys.exit('usage: testsvc.py --cluster <first-port> <last-port>')
+        first, last = map(int, argv[1:])
+        if not 1 <= first <= last <= 65535:
+            sys.exit('testsvc.py: invalid cluster port range')
+        with ExitStack() as stack:
+            selector = stack.enter_context(selectors.DefaultSelector())
+            for port in range(first, last + 1):
+                name = 'cluster-%d' % port
+                server = stack.enter_context(Server(('', port), make_handler(name)))
+                selector.register(server, selectors.EVENT_READ)
+                print('%s listening on port %d' % (name, port), flush=True)
+            try:
+                while True:
+                    for key, _ in selector.select():
+                        key.fileobj.handle_request()
+            except KeyboardInterrupt:
+                pass
+        return
+
+    port, name = parse_args(argv)
     with Server(('', port), make_handler(name)) as srv:
         print('%s listening on port %d' % (name, srv.server_address[1]), flush=True)
         try:

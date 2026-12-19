@@ -1,0 +1,18 @@
+#!/bin/bash
+set -eu
+
+if [ "$#" -ne 1 ]; then
+    echo "Usage: sudo slowscan-defense on|off" >&2
+    exit 2
+fi
+
+exec 9>/run/lock/slowscan-control.lock
+flock -x 9
+case "$1" in
+    on) systemctl start slowscan-responder.service ;;
+    off)
+        systemctl stop slowscan-responder.service
+        /usr/bin/python3 /usr/bin/responder.py --cleanup
+        ;;
+    *) echo "Usage: sudo slowscan-defense on|off" >&2; exit 2 ;;
+esac

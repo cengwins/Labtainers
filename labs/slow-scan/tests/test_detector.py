@@ -124,6 +124,22 @@ class Scenarios(unittest.TestCase):
     def test_outage_retries(self):
         self.check('outage_retries')
 
+    def test_benign_cluster_with_outage(self):
+        self.check('benign_cluster_with_outage')
+        for seed in range(5):
+            lines = [line for _, line in scenarios.benign_cluster(seed)]
+            events = [detector.parse_line(line) for line in lines]
+            for threshold in range(10, 15):
+                with self.subTest(seed=seed, threshold=threshold):
+                    self.assertEqual(run('baseline', events, threshold=threshold), [])
+                    self.assertEqual(run('proposed', events, threshold=threshold), [])
+                    window_only = run('proposed', events, threshold=threshold, fail_ratio=0)
+                    self.assertEqual([alert.src for alert in window_only], [CLIENT])
+            for event in events:
+                if event.failed:
+                    window = [e for e in events if event.t - 600 < e.t <= event.t]
+                    self.assertLess(sum(e.failed for e in window) / len(window), 0.30)
+
     def test_mixed(self):
         self.check('mixed_benign_and_slow_scan')
 

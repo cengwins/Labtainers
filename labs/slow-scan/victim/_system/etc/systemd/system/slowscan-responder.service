@@ -1,0 +1,10 @@
+[Unit]
+Description=slow-scan temporary firewall response
+After=waitparam.service slowscan-proposed.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/bin/responder.py
+ExecStopPost=/usr/bin/python3 /usr/bin/responder.py --cleanup
+Restart=on-failure
+RestartSec=2

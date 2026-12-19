@@ -183,11 +183,11 @@ class MutationTests(unittest.TestCase):
         self.assertFails('services', 'WantedBy=multi-user.target')
 
     def test_wrong_test_port(self):
-        self.edit('victim/_system/etc/systemd/system/testsvc1.service', 'testsvc.py 8081', 'testsvc.py 8082')
-        self.assertFails('services', 'listens on port 8081')
+        self.edit('victim/_system/etc/systemd/system/testsvc1.service', 'testsvc.py SS_TEST_PORT1', 'testsvc.py 8082')
+        self.assertFails('services', 'listens on port SS_TEST_PORT1')
 
     def test_port_clash_between_services(self):
-        self.edit('victim/_system/etc/systemd/system/testsvc2.service', 'testsvc.py 9090', 'testsvc.py 8081')
+        self.edit('victim/_system/etc/systemd/system/testsvc2.service', 'testsvc.py SS_TEST_PORT2', 'testsvc.py SS_TEST_PORT1')
         self.assertFails('services', 'unique')
 
     def test_http_server_dropped_root(self):
@@ -292,6 +292,24 @@ class MutationTests(unittest.TestCase):
         self.edit('victim/_system/usr/bin/monitor.py', "TS_FORMAT = '%Y-%m-%dT%H:%M:%S'",
                   "TS_FORMAT = '[%Y-%m-%dT%H:%M:%S]'")
         self.assertFails('detection', 'no brackets')
+
+    # attack
+    def test_missing_scanner(self):
+        os.remove(self.path('attacker/scan.py'))
+        self.assertFails('attack', 'attacker/scan.py exists')
+
+    def test_scanner_newer_than_image(self):
+        self.edit('attacker/scan.py', 'def parse_port(text):', 'def _f(x):\n    match x:\n        case _:\n'
+                  '            pass\n\n\ndef parse_port(text):')
+        self.assertFails('attack', 'compiles as Python 3.8')
+
+    def test_scanner_allows_another_network(self):
+        self.edit('attacker/scan.py', "ip_network('172.20.0.0/24')", "ip_network('172.20.0.0/16')")
+        self.assertFails('attack', 'limits targets')
+
+    def test_nmap_line_without_newline_is_ignored_by_labtainers(self):
+        self.edit('attacker/_bin/treataslocal', '/usr/bin/nmap\n', '/usr/bin/nmap')
+        self.assertFails('attack', 'treataslocal')
 
     # hygiene
     def test_crlf_detected(self):

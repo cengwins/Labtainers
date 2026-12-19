@@ -112,7 +112,28 @@ done
 
 echo "== victim services (Step 3)"
 V=${IP[victim]}
-for s in httpserver testsvc1 testsvc2; do
+test_port1=$(dx victim awk '/^ExecStart=/ {print $3}' /etc/systemd/system/testsvc1.service)
+test_port2=$(dx victim awk '/^ExecStart=/ {print $3}' /etc/systemd/system/testsvc2.service)
+if [[ "$test_port1" =~ ^8[0-4][0-9]{2}$ && "$test_port2" =~ ^9[0-4][0-9]{2}$ ]]; then
+    ok "victim: personal service ports are $test_port1 and $test_port2"
+else
+    bad "victim: invalid personal service ports (${test_port1:-missing}, ${test_port2:-missing})"
+    exit 1
+fi
+baseline_threshold=$(dx victim awk '/^ExecStart=/ {for(i=1;i<NF;i++) if($i=="--threshold") print $(i+1)}' \
+    /etc/systemd/system/slowscan-baseline.service)
+proposed_threshold=$(dx victim awk '/^ExecStart=/ {for(i=1;i<NF;i++) if($i=="--threshold") print $(i+1)}' \
+    /etc/systemd/system/slowscan-proposed.service)
+if [[ "$baseline_threshold" =~ ^1[0-4]$ && "$baseline_threshold" = "$proposed_threshold" ]]; then
+    ok "victim: both detectors use threshold $baseline_threshold"
+else
+    bad "victim: invalid or inconsistent detector thresholds ($baseline_threshold, $proposed_threshold)"
+fi
+client_ports=$(dx client awk '/^ExecStart=/ {for(i=1;i+1<NF;i++) if($i=="--test-ports") print $(i+1), $(i+2)}' \
+    /etc/systemd/system/slowscan-benign.service)
+if [ "$client_ports" = "$test_port1 $test_port2" ]; then ok "client: health checks use both personal ports"
+else bad "client: health check ports differ from the victim (got ${client_ports:-missing})"; fi
+for s in httpserver testsvc1 testsvc2 slowscan-cluster; do
     check "victim: $s.service is active"  dx victim systemctl is-active --quiet "$s"
     check "victim: $s.service is enabled (survives a lab restart)" dx victim systemctl is-enabled --quiet "$s"
 done
@@ -121,10 +142,16 @@ check "victim: /run/sshd exists"              dx victim test -d /run/sshd
 check "victim: /var/log/slowscan exists"      dx victim test -d /var/log/slowscan
 check "victim: did_param flag exists (waitparam released)" dx victim test -d /var/labtainer/did_param
 listening=$(dx victim sh -c "ss -tln 2>/dev/null | awk 'NR>1{print \$4}' | sed 's/.*://' | sort -un | tr '\n' ' '")
-for p in 22 80 8081 9090; do
+for p in 22 80 "$test_port1" "$test_port2"; do
     case " $listening " in *" $p "*) ok "victim listens on TCP $p" ;;
                            *) bad "victim listens on TCP $p (listening: ${listening:-none})" ;; esac
 done
+missing_cluster_ports=()
+for ((p = 7001; p <= 7016; p++)); do
+    [[ " $listening " == *" $p "* ]] || missing_cluster_ports+=("$p")
+done
+if [ "${#missing_cluster_ports[@]}" -eq 0 ]; then ok "victim listens on all 16 application cluster ports"
+else bad "victim application cluster missing ports: ${missing_cluster_ports[*]}"; fi
 info "victim listening TCP ports: ${listening:-none}"
 if dx victim test -s /tmp/fixlocal.output 2>/dev/null; then
     info "victim /tmp/fixlocal.output: $(dx victim sh -c 'tr "\n" "|" < /tmp/fixlocal.output' 2>/dev/null)"
@@ -143,10 +170,10 @@ sleep 1
 dx victim grep -q "^${IP[client]} - - \[.*\] \"GET / HTTP/1.1\" 200" /var/log/myhttplogfile.txt 2>/dev/null \
     && ok "victim: /var/log/myhttplogfile.txt logged the client request" \
     || bad "victim: /var/log/myhttplogfile.txt logged the client request"
-b=$(banner attacker 8081); [[ "$b" == "220 slow-scan inventory service ready" ]] \
-    && ok "attacker: 8081 banner is 'inventory'" || bad "attacker: 8081 banner is 'inventory' (got: ${b:-none})"
-b=$(banner attacker 9090); [[ "$b" == "220 slow-scan backup service ready" ]] \
-    && ok "attacker: 9090 banner is 'backup'" || bad "attacker: 9090 banner is 'backup' (got: ${b:-none})"
+b=$(banner attacker "$test_port1"); [[ "$b" == "220 slow-scan inventory service ready" ]] \
+    && ok "attacker: $test_port1 banner is 'inventory'" || bad "attacker: $test_port1 banner is 'inventory' (got: ${b:-none})"
+b=$(banner attacker "$test_port2"); [[ "$b" == "220 slow-scan backup service ready" ]] \
+    && ok "attacker: $test_port2 banner is 'backup'" || bad "attacker: $test_port2 banner is 'backup' (got: ${b:-none})"
 b=$(banner client 22); [[ "$b" == SSH-2.0-* ]] \
     && ok "client: port 22 answers with an SSH banner" || bad "client: port 22 answers with an SSH banner (got: ${b:-none})"
 # A closed port must answer RST (ECONNREFUSED = 111), not stay silent: the monitor
@@ -154,6 +181,17 @@ b=$(banner client 22); [[ "$b" == SSH-2.0-* ]] \
 rc=$(dx attacker python3 -c "import socket
 s=socket.socket(); s.settimeout(3); print(s.connect_ex(('$V',23)))" 2>/dev/null)
 [ "$rc" = "111" ] && ok "attacker: closed port 23 is refused (RST)" || bad "attacker: closed port 23 is refused (RST) (connect_ex: ${rc:-?})"
+
+echo "== attacker's scanner"
+# Three ports only: far below the detectors' thresholds.
+out=$(dx attacker python3 /home/ubuntu/scan.py "$V" --ports "22,23,$test_port1" --delay 0.1 2>&1)
+if grep -q ' port 22 open$' <<< "$out" && grep -q ' port 23 closed$' <<< "$out" \
+    && grep -q "^open ports: 22, $test_port1\$" <<< "$out"; then
+    ok "attacker: scan.py tells open ports from closed ones"
+else bad "attacker: scan.py tells open ports from closed ones (got: ${out:-nothing})"; fi
+dx attacker python3 /home/ubuntu/scan.py "$GATEWAY" --ports 22 >/dev/null 2>&1
+[ $? = 2 ] && ok "attacker: scan.py refuses the Docker host" || bad "attacker: scan.py refuses the Docker host"
+check "attacker: nmap output is recorded" dx attacker grep -qx /usr/bin/nmap /home/ubuntu/.local/bin/treataslocal
 
 echo "== monitor and detectors (Steps 4-5)"
 LOGDIR=/var/log/slowscan
@@ -172,36 +210,43 @@ for m in baseline proposed; do
         && ok "victim: $m.log has HEARTBEAT lines" || bad "victim: $m.log has HEARTBEAT lines"
 done
 
-# wait_for <seconds> <file> <ERE>: poll the victim until a line matches
+# wait_for <seconds> <file> <ERE> [container]: poll until a line matches
 wait_for() {
-    local i
+    local i container=${4:-victim}
     for ((i = 0; i < $1 * 2; i++)); do
-        dx victim grep -Eq "$3" "$2" 2>/dev/null && return 0
+        dx "$container" grep -Eq "$3" "$2" 2>/dev/null && return 0
         sleep 0.5
     done
     return 1
 }
 # count <file> <ERE>
 count() { local c; c=$(dx victim grep -Ec "$2" "$1" 2>/dev/null); echo "${c:-0}"; }
+wait_for_new_match() {
+    local seconds=$1 file=$2 pattern=$3 previous_count=$4 i
+    for ((i = 0; i < seconds * 2; i++)); do
+        [ "$(count "$file" "$pattern")" -gt "$previous_count" ] && return 0
+        sleep 0.5
+    done
+    return 1
+}
 probe() {  # probe <container> <port>: one TCP connect, like a connect scan
     dx "$1" python3 -c "import socket
 s=socket.socket(); s.settimeout(3); s.connect_ex(('$V',$2)); s.close()" >/dev/null 2>&1
 }
 
 C=${IP[client]}; A=${IP[attacker]}
-n=$(count "$CONN" "src=$C .* dport=80 result=OK")
+web_match="src=$C .* dport=80 result=OK"
+n=$(count "$CONN" "$web_match")
 dx client curl -s -o /dev/null --max-time 5 "http://$V/" >/dev/null 2>&1
-if wait_for 5 "$CONN" "src=$C .* dport=80 result=OK"; then
-    m=$(count "$CONN" "src=$C .* dport=80 result=OK")
-    [ "$m" -gt "$n" ] && ok "conn.log: client web request logged as result=OK" \
-                      || bad "conn.log: client web request logged as result=OK (no new line)"
-else bad "conn.log: client web request logged as result=OK"; fi
-n=$(count "$CONN" "src=$A .* dport=24 result=FAIL")
+wait_for_new_match 5 "$CONN" "$web_match" "$n" \
+    && ok "conn.log: client web request logged as result=OK" \
+    || bad "conn.log: client web request logged as result=OK (no new line)"
+closed_port_match="src=$A .* dport=24 result=FAIL"
+n=$(count "$CONN" "$closed_port_match")
 probe attacker 24
-sleep 1
-m=$(count "$CONN" "src=$A .* dport=24 result=FAIL")
-[ "$m" -gt "$n" ] && ok "conn.log: attacker probe of closed port 24 logged as result=FAIL" \
-                  || bad "conn.log: attacker probe of closed port 24 logged as result=FAIL"
+wait_for_new_match 5 "$CONN" "$closed_port_match" "$n" \
+    && ok "conn.log: attacker probe of closed port 24 logged as result=FAIL" \
+    || bad "conn.log: attacker probe of closed port 24 logged as result=FAIL (no new line)"
 line=$(dx victim tail -n 1 "$CONN" 2>/dev/null)
 [[ "$line" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\ src=[0-9.]+\ sport=[0-9]+\ dst=$V\ dport=[0-9]+\ result=(OK|FAIL|TIMEOUT)$ ]] \
     && ok "conn.log: lines follow the frozen format" || bad "conn.log: lines follow the frozen format (last: ${line:-none})"
@@ -209,6 +254,17 @@ for m in baseline proposed; do
     dx victim grep -q "ALERT mode=$m src=$C " "$LOGDIR/$m.log" 2>/dev/null \
         && bad "$m: no alert for the client's normal traffic" || ok "$m: no alert for the client's normal traffic"
 done
+
+echo "== benign traffic and defense controls"
+check "client: benign traffic service is active" dx client systemctl is-active --quiet slowscan-benign
+check "client: benign traffic service is enabled" dx client systemctl is-enabled --quiet slowscan-benign
+wait_for 45 /var/log/slowscan/benign.log 'activity=web .*result=OK' client \
+    && ok "client: benign service logged a successful HTTP request" \
+    || bad "client: benign service logged no successful HTTP request"
+check "victim: defense helper installed" dx victim test -x /usr/local/bin/slowscan-defense
+check "victim: reset helper installed" dx victim test -x /usr/local/bin/slowscan-reset
+check "victim: firewall responder is available and starts only on request" \
+    dx victim sh -c 'test "$(systemctl is-enabled slowscan-responder.service 2>/dev/null)" = static'
 
 if [ $do_scan = 1 ]; then
     echo "== fast scan: attacker nmap -sT -Pn -T4 -p 1-200 (Steps 4-5)"

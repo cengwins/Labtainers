@@ -68,7 +68,7 @@ Work from the **attacker** container unless told otherwise. All attack code is i
    access code** published retained on a hidden topic.
    ```bash
    python3 mqtt_attack.py recon
-   cat recon_loot.txt
+   cat /var/labresult/recon_loot.txt
    ```
    *Q1: Which subscription revealed the secret? Would a careful operator ever
    issue it?*
@@ -122,14 +122,17 @@ Then, back on the **attacker**, verify the attacks now fail while telemetry
 continues:
 ```bash
 python3 mqtt_attack.py verify
-cat verify_hardened.txt
+cat /var/labresult/verify_hardened.txt
 ```
 *Q6: Which specific control stops each attack A–D? Why does legitimate telemetry
 keep flowing after hardening?*
 
 ### Task G — Evaluate (experiment)
-On the **ids** container, after copying the attacker’s `attack_truth.log` across,
-compute the detection metrics:
+The attacker logged every action it took to `~/attack_truth.log`; this is the
+ground truth. Copy it to the **ids** container: on the **attacker** run
+`cat ~/attack_truth.log` and copy the lines, then on the **ids** run
+`cat > ~/attack_truth.log`, paste the lines and press Ctrl-D. Then compute the
+detection metrics on the **ids**:
 ```bash
 python3 ~/analyze.py
 cat ~/ids_report.txt

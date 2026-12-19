@@ -10,8 +10,9 @@ on benign traffic, and detection delay.
 Usage:
     analyze.py [ids_alerts.log] [attack_truth.log]
 
-Defaults read /home/ubuntu/ids_alerts.log and /home/ubuntu/attack_truth.log
-(copy the attacker's attack_truth.log onto the IDS host first). Writes
+Defaults read /var/labresult/ids_alerts.log (written by mqtt_ids.py) and
+/home/ubuntu/attack_truth.log. The ground-truth log is written on the attacker,
+so copy it onto the IDS host first (see the student manual, Task G). Writes
 /home/ubuntu/ids_report.txt and prints a summary.
 
 Student-written for CENG519 term project.
@@ -20,7 +21,7 @@ import os
 import sys
 import re
 
-ALERTS = sys.argv[1] if len(sys.argv) > 1 else "/home/ubuntu/ids_alerts.log"
+ALERTS = sys.argv[1] if len(sys.argv) > 1 else "/var/labresult/ids_alerts.log"
 TRUTH = sys.argv[2] if len(sys.argv) > 2 else "/home/ubuntu/attack_truth.log"
 EVENTS = "/home/ubuntu/ids_events.log"
 REPORT = "/home/ubuntu/ids_report.txt"
@@ -75,6 +76,12 @@ def operator_ip():
 
 
 def main():
+    for path, what in ((ALERTS, "IDS alert log"), (TRUTH, "ground-truth log")):
+        if not os.path.exists(path):
+            sys.stderr.write("analyze.py: %s not found: %s\n" % (what, path))
+    if not os.path.exists(TRUTH):
+        sys.stderr.write("  copy the attacker's ~/attack_truth.log to this host "
+                         "first (student manual, Task G)\n")
     alerts = parse_alerts(ALERTS)
     attacker_ip, events = parse_truth(TRUTH)
     benign = set(BENIGN_IPS)
@@ -104,7 +111,9 @@ def main():
                and (attacker_ip is None or a["src"] == attacker_ip)
                and a["ts"] >= t0 - 1]
         if hit:
-            delay = min(a["ts"] for a in hit) - t0
+            # the attacker logs an action right after sending it, so the alert
+            # can precede the truth entry by a few ms; clamp to zero
+            delay = max(0.0, min(a["ts"] for a in hit) - t0)
             tp += 1
             lines.append("  %-12s (%s): DETECTED  delay=%.2fs  alerts=%d" %
                          (tag, rule, delay, len(hit)))

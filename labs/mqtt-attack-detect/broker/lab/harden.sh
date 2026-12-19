@@ -12,7 +12,7 @@ rm -f /etc/mosquitto/passwd
 touch /etc/mosquitto/passwd
 while IFS=: read -r u p; do
     [[ -z "$u" || "$u" == \#* ]] && continue
-    mosquitto_passwd -b /etc/mosquitto/passwd "$u" "$p"
+    mosquitto_passwd -b /etc/mosquitto/passwd "$u" "$p" > /dev/null
 done < "${LAB}/users.txt"
 chmod 600 /etc/mosquitto/passwd
 

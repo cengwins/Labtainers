@@ -57,7 +57,8 @@ python3 ~/mqtt_attack.py flood 10   # A4 raw-socket flooding DoS (10 s)
 sudo bash ~/lab/harden.sh           # apply the defense
 # attacker terminal
 python3 ~/mqtt_attack.py verify     # attacks now fail, telemetry still flows
-# ids terminal
+# ids terminal (after copying the attacker's ~/attack_truth.log here,
+# see docs/student_manual.md, Task G)
 python3 ~/analyze.py                # precision / recall / F1 / detection delay
 ```
 
@@ -98,6 +99,12 @@ with x86 emulation on an Apple M1 host):
   and the benign services and IDS start automatically.
 - The full scenario (A1–A4 → `harden.sh` → `verify`) runs end to end.
 - `gradelab mqtt-attack-detect` reports **6/6 objectives = Y**.
+- `analyze.py` on the same run: all four attacks detected (delays: R1 ≈ 0 s,
+  R2 ≈ 0 s, R3 3.06 s, R4 0.23 s); TP = 4, FN = 0, FP = 1, so precision 0.80,
+  recall 1.00, F1 0.889. The single false positive is an R2 on the operator
+  (`cid=none`); one further R5 came from the broker (a PUBLISH split across TCP
+  segments). Neither names a sensor or the actuator, so `no_false_alarms`
+  passes. Both are explained in the instructor guide, §7.
 - `tests/selftest.py` (developer regression test, no Docker needed) passes
   **14/14**: the attacker's own crafted packets trigger R1–R5 with precision,
   recall and F1 of 1.0, while the operator's scoped wildcard and authorized
@@ -113,6 +120,7 @@ Issues found and fixed during the real build:
 | F4 | Labtainers' boolean evaluator does not accept intermediate goals | goals reference result tags directly (`CONTAINS`) |
 | F5 | grader ignored evidence files under `/home/ubuntu` | evidence moved to `/var/labresult/` |
 | F6 | `operator.py` shadowed Python's stdlib `operator` module and the service crashed | renamed to `op_dashboard.py` |
+| F7 | after F5, `analyze.py`, `solve.sh` and the student manual still pointed at the old evidence paths, so `analyze.py` reported nothing | defaults and docs point at `/var/labresult/`; manual explains copying `attack_truth.log` to the IDS |
 
 Known caveat: under x86 emulation (QEMU) a Python command occasionally ends
 with a transient `Segmentation fault`. This is an emulator artefact, not a lab

@@ -74,7 +74,9 @@ inflight / keepalive limits and `iptables` connlimit+hashlimit on 1883, and
 restarts Mosquitto. The benign clients already send their credentials, so
 telemetry survives; the anonymous attacker is refused.
 
-Evaluation (on `ids`, after copying the attacker’s `attack_truth.log`):
+Evaluation (on `ids`, after copying the attacker’s `~/attack_truth.log` to
+`~/attack_truth.log` on the ids, e.g. with `cat` + copy/paste as in the student
+manual, Task G; `analyze.py` reads the alerts from `/var/labresult/ids_alerts.log`):
 
 ```bash
 python3 ~/analyze.py && cat ~/ids_report.txt
@@ -115,18 +117,31 @@ and detection delay come out the same whether the input is live or replayed.
 | `no_false_alarms` | 0 alerts naming 172.30.0.21 / .22 (benign devices) |
 | `hardening_effective` | `verify_hardened.txt` has `HARDENING_OK` **and** operator still received telemetry |
 
-Sample `ids_report.txt` (one run; values vary per instance):
+Sample `ids_report.txt` from a real run (19 Dec 2026, Labtainers VM under x86
+emulation; values vary per instance):
 
 ```
-attacker IP (ground truth): 172.30.0.66
+attacker IP (ground truth): 172.30.0.81
+benign IPs: 172.30.0.21, 172.30.0.22, 172.30.0.33
 Per-attack detection and delay:
-  A1_RECON     (R1): DETECTED  delay=0.05s  alerts=2
-  A2_INJECT    (R2): DETECTED  delay=0.08s  alerts=1
-  A3_TAKEOVER  (R3): DETECTED  delay=0.12s  alerts=1
-  A4_FLOOD     (R4): DETECTED  delay=0.21s  alerts=3
-  TP=4  FN=0  FP=0
-  Precision = 1.000   Recall = 1.000   F1 = 1.000
+  A1_RECON     (R1): DETECTED  delay=0.00s  alerts=1
+  A2_INJECT    (R2): DETECTED  delay=0.00s  alerts=1
+  A3_TAKEOVER  (R3): DETECTED  delay=3.06s  alerts=1
+  A4_FLOOD     (R4): DETECTED  delay=0.23s  alerts=3
+  TP=4  FN=0  FP=1
+  false positives by benign source: {'172.30.0.33': 1}
+  Precision = 0.800   Recall = 1.000   F1 = 0.889
+Total alerts: 8
+Alerts by rule: {'R2': 2, 'R1': 1, 'R5': 1, 'R3': 1, 'R4': 3}
 ```
+
+The one false positive is an R2 on the operator (`cid=none`): the IDS saw an
+authorized command on a connection whose CONNECT it had not observed, so it
+could not attribute it to the `op-dashboard` ClientId. The R5 came from the
+broker (a large PUBLISH split across TCP segments). Neither names a sensor or
+the actuator, so `no_false_alarms` still passes; both are discussed in §7.
+The R3 delay of about 3 s reflects that the takeover is flagged on the second
+takeover round, about 3 s after the first.
 
 ## 6. Parameterization
 
@@ -150,6 +165,17 @@ the IDS cannot hard-code constants.
 - **Low-and-slow flooding** under the R4 threshold is intentionally detectable
   only by lowering the threshold at the cost of false positives — the core
   precision/recall trade-off (Q5/Q7).
+- **Operator R2 false positive (observed in the real run).** If the IDS has no
+  CONNECT for the connection that carries an authorized operator command (most
+  likely because that CONNECT is not in the capture the IDS read), it cannot
+  attribute the command to the `op-dashboard` ClientId and raises R2 with
+  `cid=none`, `confidence=medium`. `analyze.py` counts this as a false positive
+  (precision 0.80 in the sample run); the grader does not, because
+  `no_false_alarms` only covers the fixed sensor/actuator addresses.
+- **R5 on the broker (observed in the real run).** A large PUBLISH that spans
+  two TCP segments looks truncated to the per-packet parser, so R5 can fire
+  with the broker (172.30.0.10) as source. Reassembling TCP streams would remove
+  it.
 - If the IDS logs nothing, confirm the tap is delivering traffic: on `ids`,
   `ls -l /taps` must show the IOT_LAN capture (e.g. `IOT_LAN.pcap`) growing in
   size. (`tcpdump` on `ids` shows no port-1883 traffic; the mirror arrives as

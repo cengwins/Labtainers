@@ -132,7 +132,7 @@ Finish
 
 Questions for your report
   - Why is the number of NXDOMAINs alone a weak signal? Name one benign
-    source that would defeat each of the two detectors.
+    source or attacker choice that would defeat each of the three detectors.
   - What does the attacker gain from a slower or dictionary-based DGA, and
     what does it cost them?
   - The detector trusts that every client lookup reaches the monitored

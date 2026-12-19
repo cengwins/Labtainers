@@ -76,7 +76,8 @@ run_checkwork() { # label -> prints the student row, saves full output
 import sys
 lines = open(sys.argv[1], errors="replace").read().splitlines()
 hdr = next((l for l in lines if l.startswith("Student")), None)
-row = next((l for l in lines if l.split("|")[0].strip() == sys.argv[2]), None)
+student = sys.argv[2].replace("@", "_at_")   # how Labtainers names the student
+row = next((l for l in lines if l.split("|")[0].strip() == student), None)
 if not hdr or not row:
     print("NO_ROW"); sys.exit()
 names = [c.strip() for c in hdr.split("|")[1:]]
@@ -85,19 +86,28 @@ goals = names[:11]
 print(" ".join(f"{n}={'Y' if v == 'Y' else 'N'}" for n, v in zip(goals, vals[:11])))
 PY
 }
-stop_lab()    { (cd "$STUDENT_DIR" && stoplab "$LAB") > "$OUT/evidence/stoplab_$1.txt" 2>&1; }
+stop_lab() {
+    { echo "router DROP rules: $(cxr router '/usr/local/bin/fwpolicy.sh status | grep -c DROP')"
+      cx "${BEN:-client1}" 'dig +tcp @172.30.20.20 +time=2 +tries=1 shop.lab 2>&1 | grep -E "status:|timed out|refused|error|unreachable" | head -2'
+    } > "$OUT/evidence/prestop_$1.txt" 2>&1
+    (cd "$STUDENT_DIR" && stoplab "$LAB") > "$OUT/evidence/stoplab_$1.txt" 2>&1
+    for c in client1 client2 client3; do echo "== $c"; docker cp "$(cname $c)":/home/ubuntu/logs/stop_checks.txt - 2>/dev/null | tar -xO 2>/dev/null; done >> "$OUT/evidence/prestop_$1.txt"
+}
 restart_lab() {
     log "restarting the lab (press Enter if Labtainers asks for the email)"
     (cd "$STUDENT_DIR" && labtainer "$LAB")
     wait_for 180 "containers running" bash -c "[ \$(docker ps --format '{{.Names}}' | grep -c '^${LAB}[.-]') -ge 6 ]"
     # fixlocal runs only at the first start; after a restart wait for the sensor instead
     wait_for 120 "sensor on resolver" bash -c "cx resolver 'systemctl is-active dnsmonitor' | grep -qx active"
+    log "after restart: router DNS policy has $(cxr router '/usr/local/bin/fwpolicy.sh status | grep -c DROP') DROP rules"
+    wait_for 60 "router DNS policy (6 DROP rules)" cxr router '[ "$(/usr/local/bin/fwpolicy.sh status | grep -c DROP)" -eq 6 ]'
     cxr $INF 'systemctl stop dga' # keep the malware stopped between edge cases
     sleep 5
 }
 expect_row() { # label, goal that must be N (or "none"), row
     local label="$1" want_n="$2" row="$3"
     log "checkwork [$label]: $row"
+    if [ "$row" = NO_ROW ]; then bad "checkwork [$label]: no row for $EMAIL in the checkwork output"; return; fi
     local n_goals; n_goals=$(echo "$row" | tr ' ' '\n' | grep -c '=N')
     if [ "$want_n" = none ]; then
         [ "$n_goals" -eq 0 ] && ok "checkwork [$label]: 11/11 Y" || bad "checkwork [$label]: expected 11/11 Y"

@@ -5,7 +5,9 @@ import os
 import re
 import socket
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
 
 LAB_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -97,6 +99,33 @@ class TestNxDetector(unittest.TestCase):
             ratio=0.5,
             diversity=0.8,
         )
+
+    def test_summary_uses_first_alert_window(self):
+        # Nine failures, then six successes trigger behavior at 15 queries.
+        ip = "192.0.2.2"
+        rows = [f"{i},{ip},missing{i}.lab,A,3" for i in range(1, 10)]
+        rows.extend(f"{i},{ip},shop.lab,A,0" for i in range(10, 16))
+        cases = [
+            ([], [], "15 NXDOMAIN: 9 distinct: 9 ratio: 0.6", "ALERT"),
+            ([f"16,{ip},later.lab,A,3"], [], "15 NXDOMAIN: 9 distinct: 9 ratio: 0.6", "ALERT"),
+            ([], ["--min-queries", "20"], "9 NXDOMAIN: 9 distinct: 9 ratio: 1.0", "no alert"),
+            ([], ["--stats"], "9 NXDOMAIN: 9 distinct: 9 ratio: 1.0", "-"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, "dns.csv")
+            for role in ("resolver", "router"):
+                script = os.path.join(LAB_DIR, role, "_system", "usr", "local", "bin", "nx_detector.py")
+                for extra, options, counts, result in cases:
+                    with self.subTest(role=role, options=options, extra=extra):
+                        with open(log, "w") as stream:
+                            print("ts,client,qname,qtype,rcode", *rows, *extra, sep="\n", file=stream)
+                        output = subprocess.check_output([
+                            sys.executable, script, log, "--mode", "behavior",
+                            "--alerts-file", os.path.join(tmp, "alerts.log"), *options
+                        ], text=True)
+                        summary = next(line for line in output.splitlines() if line.startswith(ip))
+                        self.assertIn("total: " + counts, summary)
+                        self.assertTrue(summary.endswith("result: " + result), summary)
 
     def test_suffix_retry_multi_label_order(self):
         recent = {}

@@ -196,7 +196,7 @@ def main():
     max_cusum = {}
     recent_failures = {}
     max_counts = {}
-    alert_ips = []
+    alert_counts = {}
     alert_file = None
     try:
         if not args.stats:
@@ -244,7 +244,7 @@ def main():
                 max_cusum[ip] = max(max_cusum.get(ip, 0.0), cusum_value)
 
                 # Write one alert per client.
-                if args.stats or ip in alert_ips:
+                if args.stats or ip in alert_counts:
                     continue
                 if args.mode == "cusum":
                     if cusum_value < args.cusum_h:
@@ -259,7 +259,7 @@ def main():
                     text += " cusum={:.1f}".format(cusum_value)
                 print(text, flush=True)
                 alert_file.write(text + "\n")
-                alert_ips.append(ip)
+                alert_counts[ip] = (total, nx_count, distinct, ratio, diversity)
                 if args.respond:
                     if respond(ip):
                         text = "RESPONSE ts={:.3f} client={} action=rpz-quarantine".format(time.time(), ip)
@@ -276,12 +276,12 @@ def main():
     print("\nClient counts:")
     for ip in sorted(max_counts):
 
-        total, nx_count, distinct, ratio, diversity = max_counts[ip]
+        total, nx_count, distinct, ratio, diversity = alert_counts.get(ip, max_counts[ip])
         result = "no alert"
 
         if args.stats:
             result = "-"
-        elif ip in alert_ips:
+        elif ip in alert_counts:
             result = "ALERT"
 
         print(ip, "total:", total, "NXDOMAIN:", nx_count,
@@ -289,7 +289,7 @@ def main():
               "diversity:", round(diversity, 2), "cusum peak:", round(max_cusum.get(ip, 0.0), 1),
               "result:", result)
 
-    print("Counts come from each client's window with the most NXDOMAINs.")
+    print("Counts use the first alert window if available, otherwise the window with the most NXDOMAINs.")
 
 
 if __name__ == "__main__":

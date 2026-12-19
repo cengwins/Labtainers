@@ -73,7 +73,7 @@ the DNS answers recorded by two sensors, you will:
   \item detect the infected client and contain it \emph{before} its malware finds the C2 name;
   \item tell the infected client apart from benign clients that also cause failed lookups, and label every client;
   \item test the router's DNS policy and compare a DNS-level quarantine with a network-level one;
-  \item measure how fast two detectors find the malware at different speeds, and what makes them raise false alarms.
+  \item measure how fast three detectors find the malware at different speeds, and what makes them raise false alarms.
 \end{itemize}
 Expected time: about two hours, including a 38-minute measurement that runs on its own.
 
@@ -284,7 +284,7 @@ correct; and, at the moment you stopped the lab, that a benign client still work
 % ==========================================================================
 \section{Questions for Your Report}
 \begin{enumerate}
-  \item Why is the number of NXDOMAIN answers alone a weak signal? Name one benign source that would defeat each of the two detectors.
+  \item Why is the number of NXDOMAIN answers alone a weak signal? Name one benign source or attacker choice that would defeat each of the three detectors.
   \item What does the attacker gain from a slower or dictionary-based DGA, and what does it cost them?
   \item The detector trusts that every client lookup reaches the monitored resolver. Which part of this lab enforces that, and how could it fail?
   \item Which quarantine would you choose for a server, and which for a laptop? Why?

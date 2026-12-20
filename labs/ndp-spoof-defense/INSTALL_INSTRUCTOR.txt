@@ -1,0 +1,29 @@
+NDP instructor diagnostics — optional host-side convenience tool.
+
+This patch ADDS three files only:
+  analysis/ndp-instructor
+  analysis/instructor_report.py
+  analysis/test_instructor_report.py
+
+It does not alter ndp_guard.py, ndp_guard_admin.py, native grading,
+existing evidence, or the deferred student/instructor manual updates.
+
+Install from the lab directory:
+  unzip -o ~/Downloads/ndp-instructor-diagnostics-v1.zip -d .
+  chmod +x analysis/ndp-instructor
+  python3 analysis/test_instructor_report.py -v
+
+Use on the Labtainers VM host after a student runs stoplab:
+  ./analysis/ndp-instructor
+or for a specific submission:
+  ./analysis/ndp-instructor --archive ~/labtainer_xfer/ndp-spoof-defense/YOURFILE.lab
+or save a JSON summary:
+  ./analysis/ndp-instructor --json ~/ndp-instructor-report.json
+
+The tool reads .lab archives and the source grader. It does not run Docker,
+change policies, or modify grades. The native `gradelab` result remains
+THE authoritative assessment.
+
+Important: Without --archive, the tool chooses the most recently modified
+.lab file in ~/labtainer_xfer/ndp-spoof-defense. It may describe an EARLIER
+session, depending on the instructor's archive directory contents.

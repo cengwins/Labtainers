@@ -1,5 +1,6 @@
-The lab manual is at 
+IPv6 Neighbor Advertisement Spoofing Lab
+
+Student laboratory manual:
    file://LAB_DOCS/ndp-spoof-defense.pdf
 
-You may open these by right clicking
-and select "Open Link".
+Open the link in the Labtainers startup terminal to read the exercise.

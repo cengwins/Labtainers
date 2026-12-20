@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+"""Run instructor diagnostics from the Labtainers VM host."""
+from instructor_report import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

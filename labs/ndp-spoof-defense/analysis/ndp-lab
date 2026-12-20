@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Run from the Labtainers VM, not from an individual container.
+set -euo pipefail
+exec python3 "$(cd -- "$(dirname -- "$0")" && pwd)/ndp_lab.py" "$@"

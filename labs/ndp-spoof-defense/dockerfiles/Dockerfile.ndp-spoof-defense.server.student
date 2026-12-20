@@ -38,12 +38,20 @@ RUN /usr/bin/apt-source.sh
 #  put package installation here, e.g.,
 #     RUN apt-get update && apt-get install -y --no-install-recommends somepackage
 #
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    iproute2 \
+    iputils-ping \
+    && rm -rf /var/lib/apt/lists/*
 #
 #
 # Install the system files found in the _system directory
 #
 ADD $labdir/$imagedir/sys_tar/sys.tar /
 ADD $labdir/sys_$lab.tar.gz /
+
+RUN systemctl enable ndp-ipv6.service
+RUN systemctl enable ndp-http.service
 #
 RUN useradd -ms /bin/bash $user_name
 RUN echo "$user_name:$password" | chpasswd

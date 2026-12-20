@@ -773,12 +773,14 @@ def CreateSubnets(start_config):
                 net_type = 'macvlan'
             if subnets[subnet_name].ip_range is not None:
                 ip_range = '--ip-range %s' % subnets[subnet_name].ip_range 
+
+            ipv6_flag = '--ipv6' if subnets[subnet_name].ipv6 == 'yes' else ''
             if subnets[subnet_name].gateway != None:
                 logger.debug(subnets[subnet_name].gateway)
                 subnet_gateway = subnets[subnet_name].gateway
-                command = "docker network create -d %s --gateway=%s --subnet %s %s %s %s" % (net_type, subnet_gateway, subnet_network_mask, macvlan, ip_range, subnet_name)
+                command = "docker network create -d %s %s --gateway=%s --subnet %s %s %s %s" % (net_type, ipv6_flag, subnet_gateway, subnet_network_mask, macvlan, ip_range, subnet_name)
             else:
-                command = "docker network create -d %s --subnet %s %s %s %s" % (net_type, subnet_network_mask, macvlan, ip_range, subnet_name)
+                command = "docker network create -d %s %s --subnet %s %s %s %s" % (net_type, ipv6_flag, subnet_network_mask, macvlan, ip_range, subnet_name)
             #logger.debug("Command to execute is (%s)" % command)
             #create_result = subprocess.call(command, shell=True)
             ps = subprocess.Popen(shlex.split(command), stdout=subprocess.PIPE,stderr=subprocess.PIPE)

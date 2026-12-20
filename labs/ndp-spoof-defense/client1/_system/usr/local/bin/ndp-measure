@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Record this client's HTTP and IPv6 neighbor observations inside its own Labtainer home.
+set -euo pipefail
+scenario="${1:-}"
+case "$scenario" in targeted|detect|defended|mac-change) ;; *) echo 'Usage: sudo ndp-measure {targeted|detect|defended|mac-change}' >&2; exit 2 ;; esac
+TARGET="${NDP_TARGET:-fd42:NDP_SLOT:1::20}"
+CLIENT=client1
+OUT="/home/ubuntu/ndp-evidence/$scenario"
+mkdir -p "$OUT"
+# Establish an existing neighbor mapping before an unsolicited NA is received.
+ip -6 neigh del "$TARGET" dev eth0 2>/dev/null || true
+curl -f -sS -6 --noproxy '*' --max-time 5 -o /dev/null "http://[$TARGET]:8080/"
+chown ubuntu:ubuntu "$OUT"
+# Redirect raw data to the student's home: stoplab will archive it automatically.
+python3 /usr/local/bin/http_monitor.py --label "$CLIENT" --server "$TARGET" --count 35 --interval 1 > "$OUT/$CLIENT.csv"
+chown ubuntu:ubuntu "$OUT/$CLIENT.csv"
+echo "Saved $OUT/$CLIENT.csv"

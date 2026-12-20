@@ -1,0 +1,9 @@
+{
+  "unknown_target": "allow",
+  "bindings": [
+    {
+      "target_ipv6": "fd42:NDP_SLOT:1::20",
+      "switch_port_ipv4": "10.240.13.2"
+    }
+  ]
+}

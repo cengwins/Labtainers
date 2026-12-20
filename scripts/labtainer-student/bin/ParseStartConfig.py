@@ -172,6 +172,9 @@ class ParseStartConfig():
             self.name   = name
             self.mask = 0
             self.gateway = None
+
+            self.ipv6 = "no"
+
             self.macvlan = None
             self.macvlan_ext = None
             self.macvlan_use = None

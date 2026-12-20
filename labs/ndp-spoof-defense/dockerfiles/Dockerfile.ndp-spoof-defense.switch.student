@@ -85,3 +85,5 @@ ADD $labdir/$lab.tar.gz $HOME
 USER root
 CMD ["/bin/bash", "-c", "exec /sbin/init --log-target=journal 3>&1"]
 
+
+RUN systemctl enable ndp-guard.service

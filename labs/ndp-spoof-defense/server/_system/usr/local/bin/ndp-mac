@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Demonstrate that the protected Server may change MAC while retaining its trusted switch port.
+set -euo pipefail
+operation="${1:-}"
+case "$operation" in change|restore) ;; *) echo 'Usage: sudo ndp-mac {change|restore}' >&2; exit 2 ;; esac
+STATE=/run/ndp-mac-original
+OUT=/home/ubuntu/ndp-evidence/mac-change
+mkdir -p "$OUT"
+if [ "$operation" = change ]; then
+    if [ -f "$STATE" ]; then echo 'MAC already changed; run sudo ndp-mac restore first.' >&2; exit 1; fi
+    old=$(cat /sys/class/net/eth0/address)
+    # Locally administered, unicast; preserve the prefix and vary the last octet.
+    new=$(python3 - "$old" <<'PY'
+import sys
+p=sys.argv[1].split(':')
+p[-1]=f'{int(p[-1],16)^0x40:02x}'
+print(':'.join(p))
+PY
+)
+    printf '%s\n' "$old" > "$STATE"
+    printf '%s\n' "$old" > "$OUT/old_mac.txt"
+    ip link set dev eth0 address "$new"
+    cat /sys/class/net/eth0/address > "$OUT/new_mac.txt"
+    echo "Server MAC changed: $old -> $new"
+else
+    if [ ! -f "$STATE" ]; then echo 'No active MAC change to restore.' >&2; exit 1; fi
+    ip link set dev eth0 address "$(cat "$STATE")"
+    rm -f "$STATE"
+    echo 'Original server MAC restored'
+fi
+chown -R ubuntu:ubuntu "$OUT"

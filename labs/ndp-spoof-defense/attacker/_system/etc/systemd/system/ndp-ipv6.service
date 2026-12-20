@@ -1,0 +1,13 @@
+[Unit]
+Description=Configure IPv6 for NDP lab
+After=network.target waitparam.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/sbin/setup-ipv6.sh fd42:NDP_SLOT:1::30/64
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

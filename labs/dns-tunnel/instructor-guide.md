@@ -69,4 +69,10 @@ The individual goals are `baseline`, `case_alert`, `no_benign_alert`, `policy_ve
 - If a policy update succeeds and the expected reply is absent, inspect `/var/log/named/rpz.log`. Clear policies for a fresh run with `sudo ~/apply_block.sh --clear`.
 - Query logs in this setup lack response codes. The policy probe measures observable resolver behavior. Delivery to the authority is measured on `evil-ns`: `~/exfil.log` has one `CHUNK` line per received chunk.
 
+## Comparing fresh and archived results
+
+For a fresh run, compare the received file's SHA-256 digest with the digest of the source file used in that run. The archived trials used an earlier version of the 315-byte sample. Replacing a sample token changed the digest while preserving the file size.
+
+The two benign studies reused the same five seeds in separate recordings. The five-minute study compares the first two minutes with all five. The ten-minute study compares the first five minutes with all ten. Each shorter window is part of its longer window, so compare the two rates within each recording and avoid adding their counts.
+
 References: [NPS Labtainers](https://nps.edu/web/c3o/labtainers), [ISC BIND 9 Administrator Reference Manual](https://bind9.readthedocs.io/en/stable/reference.html).

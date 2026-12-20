@@ -3,8 +3,9 @@
 
 Runs two independent legitimate activities in parallel:
 
-  * browsing   -- HTTP GETs to the web service at irregular, human-like
-                  intervals (uniform random gap);
+  * browsing   -- HTTP GETs to the web service with human-like think
+                  times (log-normal gap, heavy tailed: many short gaps,
+                  occasional long pauses);
   * update     -- an automated software-update check to a separate service
                   at a nearly constant interval with only small jitter.
 
@@ -15,6 +16,7 @@ from C2 beaconing. Per-student defaults are filled in by the lab's
 parameterization when the container first starts.
 """
 import argparse
+import math
 import random
 import threading
 import time
@@ -49,7 +51,8 @@ def browse_loop(args, rng, log, stop):
     while not stop.is_set() and (args.count == 0 or sent < args.count):
         request(url, "browse", log)
         sent += 1
-        stop.wait(rng.uniform(args.min_interval, args.max_interval))
+        think = rng.lognormvariate(math.log(args.think_median), args.think_sigma)
+        stop.wait(min(args.max_interval, max(args.min_interval, think)))
 
 
 def update_loop(args, rng, log, stop):
@@ -67,8 +70,10 @@ def main():
     parser.add_argument("--target", default=DEFAULT_TARGET, help="external server address")
     parser.add_argument("--port", type=int, default=80, help="web (browsing) port")
     parser.add_argument("--path", default="/index.html")
-    parser.add_argument("--min-interval", type=float, default=2.0, help="browsing: shortest gap (s)")
-    parser.add_argument("--max-interval", type=float, default=20.0, help="browsing: longest gap (s)")
+    parser.add_argument("--think-median", type=float, default=6.0, help="browsing: median gap (s)")
+    parser.add_argument("--think-sigma", type=float, default=0.8, help="browsing: log-normal sigma")
+    parser.add_argument("--min-interval", type=float, default=1.0, help="browsing: shortest gap (s)")
+    parser.add_argument("--max-interval", type=float, default=60.0, help="browsing: longest gap (s)")
     parser.add_argument("--update-port", type=int, default=CHECK_PORT_DEFAULT)
     parser.add_argument("--update-interval", type=float, default=CHECK_INTERVAL_DEFAULT,
                         help="update check: nominal seconds between checks")

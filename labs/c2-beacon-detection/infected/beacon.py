@@ -8,7 +8,7 @@ monitor's detector.
 """
 import argparse
 import random
-import time
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -35,8 +35,14 @@ def main():
         random.seed(args.seed)
 
     url = f"http://{args.target}:{args.port}{args.path}"
+    mode = "jittered" if args.jitter > 0 else "fixed"
     sent = 0
+    pause = threading.Event()
     with open(args.log, "a") as log:
+        header = (f"BEACON mode={mode} target={args.target} port={args.port} "
+                  f"interval={args.interval} jitter={args.jitter}")
+        print(header, flush=True)
+        log.write(header + "\n")
         while args.count == 0 or sent < args.count:
             ts = datetime.now(timezone.utc).isoformat()
             try:
@@ -51,7 +57,9 @@ def main():
             sent += 1
             jitter_frac = random.uniform(-args.jitter, args.jitter) if args.jitter else 0.0
             sleep_for = max(0.5, args.interval * (1 + jitter_frac))
-            time.sleep(sleep_for)
+            # Event.wait rather than time.sleep: it proved more robust against
+            # host timer stalls seen on some virtualised lab machines.
+            pause.wait(sleep_for)
 
 
 if __name__ == "__main__":

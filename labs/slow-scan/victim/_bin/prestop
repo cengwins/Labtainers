@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Assess a slow-scan session from the victim's existing logs."""
+
+import argparse
+from collections import defaultdict
+from pathlib import Path
+import re
+from statistics import median
+import sys
+from typing import NamedTuple
+
+sys.path.append('/usr/bin')  # detector.py is installed here in the victim
+from detector import parse_line, parse_ts  # noqa: E402
+
+
+ATTACKER = '172.20.0.10'
+CLIENT = '172.20.0.20'
+VICTIM = '172.20.0.30'
+IDLE_GAP = 120
+SLOW_GAP = 8
+ALERT_MARGIN = 15
+INITIAL_SEGMENT = (float('-inf'), 0)
+
+
+class Marker(NamedTuple):
+    segment: tuple
+    time: float
+    kind: str
+    fields: dict
+
+
+class Block(NamedTuple):
+    segment: tuple
+    source: str
+    start: float
+    end: float
+
+
+def read_lines(path):
+    try:
+        with path.open(encoding='utf-8', errors='replace') as log:
+            yield from log
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        print('WARN could not read %s: %s' % (path, error), file=sys.stderr)
+
+
+def by_reset(path):
+    """Use the marker's file position when an event and reset share a second."""
+    segment = INITIAL_SEGMENT
+    for line in read_lines(path):
+        time_text, _, body = line.partition(' ')
+        if body.strip() == 'RESET':
+            try:
+                stamp = parse_ts(time_text)
+            except ValueError:
+                continue
+            segment = (stamp, segment[1] + 1 if stamp == segment[0] else 0)
+        else:
+            yield segment, line
+
+
+def markers(path, accepted):
+    for segment, line in by_reset(path):
+        parts = line.split()
+        if len(parts) < 2 or parts[1] not in accepted:
+            continue
+        try:
+            stamp = parse_ts(parts[0])
+        except ValueError:
+            continue
+        fields = {}
+        for part in parts[2:]:
+            key, sep, value = part.partition('=')
+            if sep:
+                fields.setdefault(key, value)
+        yield Marker(segment, stamp, parts[1], fields)
+
+
+def episodes(attempts_by_segment):
+    for segment, attempts in attempts_by_segment.items():
+        attempts.sort(key=lambda event: event.t)
+        first = 0
+        for index in range(1, len(attempts)):
+            if attempts[index].t - attempts[index - 1].t > IDLE_GAP:
+                yield segment, attempts[first:index]
+                first = index
+        yield segment, attempts[first:]
+
+
+def median_gap(attempts):
+    return median(second.t - first.t for first, second in zip(attempts, attempts[1:]))
+
+
+def episode_type(attempts, threshold):
+    ports = set()
+    for index, event in enumerate(attempts):
+        ports.add(event.dport)
+        if len(ports) == threshold:
+            break
+    else:
+        return None
+    # A fast prefix and a slow tail with no reset are not a clean slow episode.
+    if median_gap(attempts) >= SLOW_GAP:
+        return 'slow' if median_gap(attempts[:index + 1]) >= SLOW_GAP else None
+    return 'fast'
+
+
+def matching_alerts(entries, segment, start, end):
+    for entry in entries:
+        if (entry.kind != 'ALERT' or entry.segment != segment or not start <= entry.time <= end
+                or entry.fields.get('src') != ATTACKER or entry.fields.get('dst') != VICTIM):
+            continue
+        try:
+            first_seen = parse_ts(entry.fields['first_seen'])
+        except (KeyError, ValueError):
+            continue
+        if start <= first_seen <= entry.time:
+            yield entry
+
+
+def block_intervals(entries):
+    active = {}
+    for entry in entries:
+        source = entry.fields.get('src')
+        if source not in (ATTACKER, CLIENT):
+            continue
+        key = (entry.segment, source)
+        if entry.kind == 'BLOCK':
+            active.setdefault(key, entry.time)
+        elif key in active:
+            yield Block(entry.segment, source, active.pop(key), entry.time)
+    for (segment, source), start in active.items():
+        yield Block(segment, source, start, float('inf'))
+
+
+def assess(log_dir, web_log, test_ports, threshold):
+    attacks = defaultdict(list)
+    client_successes = defaultdict(list)
+    for segment, line in by_reset(log_dir / 'conn.log'):
+        event = parse_line(line)
+        if event is None or event.dst != VICTIM or event.t < segment[0]:
+            continue
+        if event.src == ATTACKER:
+            attacks[segment].append(event)
+        elif event.src == CLIENT and event.result == 'OK':
+            client_successes[segment].append(event.t)
+
+    baseline = list(markers(log_dir / 'baseline.log', {'ALERT', 'HEARTBEAT'}))
+    proposed = list(markers(log_dir / 'proposed.log', {'ALERT', 'HEARTBEAT'}))
+    blocks = list(block_intervals(markers(log_dir / 'response.log', {'BLOCK', 'UNBLOCK'})))
+    web_ok = re.compile(r'^' + re.escape(CLIENT) + r' - - \[[^\]]+\] "[^\"]+" 2\d\d(?:\s|$)')
+    client_requests = sum(bool(web_ok.match(line)) for line in read_lines(web_log))
+    client_alerts = sum(e.kind == 'ALERT' and e.fields.get('src') == CLIENT for e in baseline + proposed)
+    discovered = {e.dport for events in attacks.values() for e in events if e.result == 'OK'}
+    attacker_blocks = [b for b in blocks if b.source == ATTACKER]
+    goals = dict(personal_ports=set(test_ports) <= discovered, baseline_fast=False, slow_episode=False,
+                 baseline_quiet=False, proposed_slow=False,
+                 benign_ok=bool(client_requests and baseline and proposed and not client_alerts),
+                 defense_block=False, client_alive=False)
+
+    episode_count = 0
+    for segment, attempts in episodes(attacks):
+        episode_count += 1
+        category = episode_type(attempts, threshold)
+        if category is None:
+            continue
+        start, end = attempts[0].t, attempts[-1].t
+        base_alert = next(matching_alerts(baseline, segment, start, end), None)
+        if category == 'fast':
+            goals['baseline_fast'] |= base_alert is not None
+            continue
+
+        goals['slow_episode'] = True
+        heartbeat = any(e.kind == 'HEARTBEAT' and e.segment == segment and start <= e.time <= end
+                        for e in baseline)
+        goals['baseline_quiet'] |= heartbeat and base_alert is None
+        limit = start + (threshold - 1) * median_gap(attempts) + ALERT_MARGIN
+        goals['proposed_slow'] |= next(matching_alerts(proposed, segment, start, min(end, limit)), None) is not None
+        for block in attacker_blocks:
+            if block.segment == segment and start <= block.start < min(end, block.end):
+                subsequent = [event for event in attempts if event.t > block.start]
+                goals['defense_block'] |= (any(event.t < block.end for event in subsequent)
+                                           and all(event.result == 'TIMEOUT' for event in subsequent))
+
+    goals['client_alive'] = (not any(b.source == CLIENT for b in blocks)
+                             and any(block.start < stamp < block.end for block in attacker_blocks
+                                     for stamp in client_successes[block.segment]))
+    counts = dict(episodes=episode_count, web_ok=client_requests, client_alerts=client_alerts,
+                  attacker_blocks=len(attacker_blocks))
+    return goals, counts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--log-dir', type=Path, default=Path('/var/log/slowscan'))
+    parser.add_argument('--web-log', type=Path, default=Path('/var/log/myhttplogfile.txt'))
+    parser.add_argument('--test-ports', nargs=2, type=int)
+    parser.add_argument('--threshold', type=int)
+    args = parser.parse_args()
+    try:
+        test_ports = args.test_ports or tuple(map(int, ('SS_TEST_PORT1', 'SS_TEST_PORT2')))
+        threshold = args.threshold if args.threshold is not None else int('SS_PORT_THRESHOLD')
+    except ValueError:
+        parser.error('Labtainers has not substituted the assessment parameters')
+    if not (8000 <= test_ports[0] <= 8499 and 9000 <= test_ports[1] <= 9499 and 10 <= threshold <= 14):
+        parser.error('assessment parameters are outside the lab ranges')
+    goals, counts = assess(args.log_dir, args.web_log, test_ports, threshold)
+    for goal, passed in goals.items():
+        print('%s %s' % (goal, 'yes' if passed else 'no'))
+    print('DETAILS ' + ' '.join('%s=%d' % item for item in counts.items()))
+
+
+if __name__ == '__main__':
+    main()

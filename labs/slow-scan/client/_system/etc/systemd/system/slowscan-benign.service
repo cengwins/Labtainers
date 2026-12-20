@@ -1,0 +1,14 @@
+[Unit]
+Description=slow-scan benign client traffic
+After=waitparam.service network.target
+
+[Service]
+Type=simple
+User=ubuntu
+LogsDirectory=slowscan
+ExecStart=/usr/bin/python3 /usr/bin/benign_traffic.py --test-ports SS_TEST_PORT1 SS_TEST_PORT2 --log /var/log/slowscan/benign.log
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

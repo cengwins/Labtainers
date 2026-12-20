@@ -1,0 +1,13 @@
+[Unit]
+Description=slow-scan test service 1 (inventory, port SS_TEST_PORT1)
+After=waitparam.service network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/bin/testsvc.py SS_TEST_PORT1 inventory
+User=nobody
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -133,6 +133,7 @@ def main():
     ap.add_argument("--min-ips", type=int, default=6)
     ap.add_argument("--min-nets", type=int, default=4)
     ap.add_argument("--max-ttl", type=int, default=120)
+    ap.add_argument("--min-sets", type=int, default=2)
     ap.add_argument("--csv", help="append one summary row to this CSV")
     ap.add_argument("--json", help="write full metrics to this JSON file")
     ap.add_argument("--sweep", help="grid-search thresholds, write rows to this CSV")
@@ -151,29 +152,32 @@ def main():
     label = args.label or os.path.basename(os.path.normpath(args.run_dir))
 
     if args.sweep:
-        grid = itertools.product([300], [4, 6, 8], [1, 2, 4, 6], [60, 120, 300, 3600])
+        grid = itertools.product([300], [4, 6, 8], [1, 2, 4, 6], [60, 120, 300, 3600], [1, 2])
         with open(args.sweep, "w", newline="") as fh:
             w = csv.writer(fh)
-            w.writerow(["label", "window", "min_ips", "min_nets", "max_ttl",
+            w.writerow(["label", "window", "min_ips", "min_nets", "max_ttl", "min_sets",
                         "name_TP", "name_FP", "name_TN", "name_FN", "name_precision",
                         "name_recall", "name_F1", "resp_precision", "resp_recall", "resp_F1",
                         "delay_s_mean"])
-            for win, mi, mn, mt in grid:
-                det = mod.FluxDetector(window=win, min_ips=mi, min_nets=mn, max_ttl=mt)
+            for win, mi, mn, mt, ms in grid:
+                det = mod.FluxDetector(window=win, min_ips=mi, min_nets=mn, max_ttl=mt,
+                                       min_sets=ms)
                 r = evaluate(observations, det, is_bad)
                 n, s = r["name_level"], r["response_level"]
-                w.writerow([label, win, mi, mn, mt, n["TP"], n["FP"], n["TN"], n["FN"],
+                w.writerow([label, win, mi, mn, mt, ms, n["TP"], n["FP"], n["TN"], n["FN"],
                             n["precision"], n["recall"], n["F1"], s["precision"],
                             s["recall"], s["F1"], r["delay_s_mean"]])
         print("sweep written to %s" % args.sweep)
         return
 
     det = mod.FluxDetector(window=args.window, min_ips=args.min_ips,
-                           min_nets=args.min_nets, max_ttl=args.max_ttl)
+                           min_nets=args.min_nets, max_ttl=args.max_ttl,
+                           min_sets=args.min_sets)
     res = evaluate(observations, det, is_bad)
     res["label"] = label
     res["thresholds"] = {"window": args.window, "min_ips": args.min_ips,
-                         "min_nets": args.min_nets, "max_ttl": args.max_ttl}
+                         "min_nets": args.min_nets, "max_ttl": args.max_ttl,
+                         "min_sets": args.min_sets}
     res["observations"] = len(observations)
     live = live_alerts(os.path.join(args.run_dir, "detector.log"))
     res["live_alerts"] = live

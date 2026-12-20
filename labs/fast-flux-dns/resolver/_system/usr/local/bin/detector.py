@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """
+detector.py - fast-flux detector running on the company resolver.
+
 Live mode (default, needs root):
     sudo detector.py [--auto-block]
   Runs tcpdump on all interfaces, reads every DNS response the resolver sends
   to LAN clients, and keeps a sliding window per name. A name is flagged when
   inside WINDOW seconds its answers had >= MIN_IPS distinct IPs, spread over
-  >= MIN_NETS distinct /24 networks, and the largest TTL seen was <= MAX_TTL.
+  >= MIN_NETS distinct /24 networks, came as >= MIN_SETS different answer sets
+  (the IP set rotates), and the largest TTL seen was <= MAX_TTL.
   (Largest, not smallest: answers served from the resolver cache carry a
   counted-down TTL, so the largest one is the closest to the real TTL.)
 
@@ -30,6 +33,7 @@ import time
 from collections import defaultdict, deque
 
 DEFAULTS = {"WINDOW": "300", "MIN_IPS": "6", "MIN_NETS": "4", "MAX_TTL": "120",
+            "MIN_SETS": "2",
             "LAN_NET": "172.25.0.0/24", "AUTO_BLOCK": "no",
             "ALLOWLIST": "bluepill.lab", "LOG_DIR": "/var/log/fastflux"}
 
@@ -64,31 +68,38 @@ def parent_zone(name):
 class FluxDetector:
     """Pure detection logic, shared by live mode, replay mode and evaluate.py."""
 
-    def __init__(self, window=300, min_ips=6, min_nets=4, max_ttl=120):
+    def __init__(self, window=300, min_ips=6, min_nets=4, max_ttl=120, min_sets=2):
         self.window = window
         self.min_ips = min_ips
         self.min_nets = min_nets
         self.max_ttl = max_ttl
+        self.min_sets = min_sets
         self.seen = defaultdict(deque)   # name -> deque of (t, ip, ttl)
+        self.sets = defaultdict(deque)   # name -> deque of (t, frozenset of answer IPs)
         self.alerted = {}                # name -> alert time
 
     def features(self, name):
         dq = self.seen[name]
         ips = {ip for _, ip, _ in dq}
         return {"ips": len(ips), "nets": len({net24(ip) for ip in ips}),
-                "ttl": max((ttl for _, _, ttl in dq), default=0)}
+                "ttl": max((ttl for _, _, ttl in dq), default=0),
+                "sets": len({s for _, s in self.sets[name]})}
 
     def observe(self, t, name, ttl, ips):
         """Add one answer. Returns the feature dict if this answer raises a new alert."""
         dq = self.seen[name]
         for ip in ips:
             dq.append((t, ip, ttl))
+        self.sets[name].append((t, frozenset(ips)))
         while dq and dq[0][0] < t - self.window:
             dq.popleft()
+        while self.sets[name] and self.sets[name][0][0] < t - self.window:
+            self.sets[name].popleft()
         if name in self.alerted:
             return None
         f = self.features(name)
-        if f["ips"] >= self.min_ips and f["nets"] >= self.min_nets and f["ttl"] <= self.max_ttl:
+        if (f["ips"] >= self.min_ips and f["nets"] >= self.min_nets
+                and f["sets"] >= self.min_sets and f["ttl"] <= self.max_ttl):
             self.alerted[name] = t
             return f
         return None
@@ -100,7 +111,8 @@ def detector_from(conf, args):
     return FluxDetector(window=pick(args.window, "WINDOW"),
                         min_ips=pick(args.min_ips, "MIN_IPS"),
                         min_nets=pick(args.min_nets, "MIN_NETS"),
-                        max_ttl=pick(args.max_ttl, "MAX_TTL"))
+                        max_ttl=pick(args.max_ttl, "MAX_TTL"),
+                        min_sets=pick(args.min_sets, "MIN_SETS"))
 
 
 def parse_tcpdump_line(line):
@@ -131,13 +143,14 @@ def read_observations(path):
 
 
 def alert_line(name, f, t):
-    return "ALERT %s ips=%d nets=%d ttl=%d t=%d" % (name, f["ips"], f["nets"], f["ttl"], t)
+    return "ALERT %s ips=%d nets=%d sets=%d ttl=%d t=%d" % (name, f["ips"], f["nets"], f["sets"],
+                                                          f["ttl"], t)
 
 
 def replay(args, conf):
     det = detector_from(conf, args)
-    print("REPLAY window=%d min_ips=%d min_nets=%d max_ttl=%d" %
-          (det.window, det.min_ips, det.min_nets, det.max_ttl))
+    print("REPLAY window=%d min_ips=%d min_nets=%d min_sets=%d max_ttl=%d" %
+          (det.window, det.min_ips, det.min_nets, det.min_sets, det.max_ttl))
     for t, _src, _dst, name, ttl, ips in read_observations(args.replay):
         f = det.observe(t, name, ttl, ips)
         if f:
@@ -167,8 +180,9 @@ def live(args, conf):
     obs_log = open(os.path.join(conf["LOG_DIR"], "observations.log"), "a")
     det_log = open(os.path.join(conf["LOG_DIR"], "detector.log"), "a")
 
-    start = ("DETECTOR START t=%d window=%d min_ips=%d min_nets=%d max_ttl=%d auto_block=%s"
-             % (time.time(), det.window, det.min_ips, det.min_nets, det.max_ttl,
+    start = ("DETECTOR START t=%d window=%d min_ips=%d min_nets=%d min_sets=%d max_ttl=%d "
+             "auto_block=%s"
+             % (time.time(), det.window, det.min_ips, det.min_nets, det.min_sets, det.max_ttl,
                 "yes" if auto_block else "no"))
     print(start, flush=True)
     det_log.write(start + "\n")
@@ -216,6 +230,7 @@ def main():
     ap.add_argument("--min-ips", type=int)
     ap.add_argument("--min-nets", type=int)
     ap.add_argument("--max-ttl", type=int)
+    ap.add_argument("--min-sets", type=int)
     args = ap.parse_args()
     conf = load_conf(args.conf)
     if args.replay:

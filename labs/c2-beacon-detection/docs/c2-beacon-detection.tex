@@ -1,0 +1,312 @@
+\input{header}
+\begin{document}
+
+\begin{center}
+{\LARGE C2 Beacon Detection}
+\vspace{0.1in}\\
+{\large Detecting and mitigating command-and-control beaconing\\
+through network traffic timing analysis}
+\vspace{0.1in}\\
+\end{center}
+
+\section{Overview}
+After an attacker compromises a host, malware usually keeps in touch with a
+\textit{command-and-control} (C2) server by connecting to it again and again to
+ask for instructions. This repeated ``phone home'' behaviour is called
+\textit{beaconing}. Beacons often use ordinary protocols such as HTTP, carry
+little or no interesting content, and go to addresses that appear on no
+blocklist. Signature-based tools therefore often miss them.
+
+What beacons cannot easily hide is their \textit{timing}: a program that wakes
+up every $N$ seconds produces a much more regular pattern than a person
+browsing the web. In this lab you are the network security analyst of a small
+organisation. You will observe legitimate and malicious traffic on a passive
+network tap, build evidence from connection timing, tune a detector, and block
+the C2 channel at the gateway without disrupting legitimate users.
+
+\subsection{Learning objectives}
+After this lab you should be able to:
+\begin{enumerate}
+\item Explain why C2 beaconing is periodic and how attackers use \textit{jitter}
+to hide that periodicity.
+\item Turn a packet capture into connection-level flow records and compute
+inter-arrival statistics (mean, standard deviation, coefficient of variation).
+\item Explain why timing regularity alone is not proof of malice, and use extra
+context to reduce false positives.
+\item Measure a detector with TP/FP/TN/FN, precision, recall, F1, false-positive
+rate and detection delay, and choose settings that balance them.
+\item Apply a narrowly scoped firewall rule and verify that it stops the threat
+while legitimate traffic keeps working.
+\end{enumerate}
+
+\subsection{Background}
+Basic Linux shell use, TCP/IP addressing, and the idea of an iptables rule are
+assumed. No programming is required, but the Python scripts are short and you
+are encouraged to read them.
+
+\textbf{Inter-arrival time.} For the connection start times
+$t_1, t_2, \ldots, t_n$ of one flow group, the gaps are
+$\Delta t_i = t_{i+1} - t_i$.
+
+\textbf{Coefficient of variation (CV).}
+\[ CV = \frac{\sigma_{\Delta t}}{\mu_{\Delta t}} \]
+CV is independent of the interval length, so a beacon every 5\,s and one every
+60\,s both have a CV near 0 when they are perfectly regular. Human activity is
+bursty and has a high CV (often above 0.5).
+
+\textbf{Jitter.} Many C2 frameworks add random noise to the sleep interval, for
+example $\pm 30\%$. Think about what this does to the CV.
+
+\textbf{Missed check-ins.} A beacon on a laptop that sleeps, or behind a short
+outage, skips some check-ins. A single very long gap can inflate the CV a lot.
+The provided detector therefore ignores a small number of extreme gaps (see
+{\tt --outlier-factor} in {\tt detect.py -h}).
+
+\textbf{Flow group.} All connections from the same source IP to the same
+destination IP and destination port.
+
+\section{Lab Environment}
+\label{environment}
+This lab runs in the Labtainer framework, available at
+\url{https://nps.edu/web/c3o/labtainers}. Labtainers can be run on any Linux host
+that supports Docker containers.
+
+From your labtainer-student directory start the lab using:
+\begin{verbatim}
+    labtainer c2-beacon-detection
+\end{verbatim}
+\noindent A link to this lab manual will be displayed. Terminals open for the
+{\tt infected}, {\tt benign}, {\tt gateway}, {\tt server} and {\tt monitor}
+computers.
+
+\subsection{Topology}
+\begin{verbatim}
+   INTERNAL 10.77.10.0/24 (tapped)            EXTERNAL 10.77.20.0/24
+ +-----------+                              +----------------------+
+ | infected  |---+                      +---| server               |
+ +-----------+   |    +-----------+     |   |  web portal  :80     |
+                 +----| gateway   |-----+   |  update svc  :?      |
+ +-----------+   |    | (iptables)|         |  "C2"        :?      |
+ | benign    |---+    +-----------+         +----------------------+
+ +-----------+   |
+                 | mirror     TAP_LAN 10.77.30.0/24
+               [tap] ------------------> +-----------+
+                                         | monitor   |  /taps/*.pcap
+                                         +-----------+
+\end{verbatim}
+
+\begin{itemize}
+\item {\tt infected}: a workstation that has already been compromised. It runs
+the simulated C2 beacon {\tt beacon.py}.
+\item {\tt benign}: a normal workstation. {\tt benign.py} simulates a user
+browsing the web portal and a software-update agent.
+\item {\tt gateway}: the router and firewall between the internal and external
+networks.
+\item {\tt server}: external services: the web portal, a software-update service
+and the attacker's C2 endpoint, each on its own port.
+\item {\tt monitor}: your analysis workstation. It receives a copy of all
+INTERNAL traffic from the tap and cannot change it.
+\end{itemize}
+
+\mybox{\textbf{Your lab is individualized.} IP addresses, ports, the beacon
+interval and your evaluation scenario are derived from your e-mail address, so
+your answers differ from your classmates'. Use {\tt hostname -I} on a computer
+to see its address. All traffic stays inside the lab. The ``C2'' server only
+answers with a fixed harmless response.}
+
+\mybox{\textbf{Assessment note.} Some results are checked when you run
+{\tt checkwork} or {\tt stoplab}, based on the \textit{state of the lab at that
+moment} (see Task 6). You may restart the lab after {\tt stoplab} and continue
+working.}
+
+\section{Tasks}
+
+\subsection{Task 1: Benign operation}
+On {\tt benign}:
+\begin{verbatim}
+    python3 ~/benign.py &
+\end{verbatim}
+\noindent Watch a few lines of output, or {\tt tail -f \~{}/benign.log}.
+
+\myquestion Which two activities does the benign workstation perform, and on
+which destination ports?
+
+\myquestion Without measuring yet, which of them would you expect to look
+``regular''?
+
+\subsection{Task 2: Attack (C2 beaconing)}
+On {\tt infected}, start the beacon in \textbf{fixed-interval} mode:
+\begin{verbatim}
+    python3 ~/beacon.py
+\end{verbatim}
+\noindent Leave it running for at least 3 minutes. The first line shows the
+beacon's configuration. Then stop it with {\tt Ctrl-C}.
+
+Next, run it in \textbf{jittered} mode, for example $\pm 40\%$:
+\begin{verbatim}
+    python3 ~/beacon.py --jitter 0.4
+\end{verbatim}
+\noindent Again let it run for at least 3 minutes. Keep exactly one beacon
+running at a time. You will need the beacon running again in Tasks 3 and 6.
+
+\myquestion From the first output line, what is the nominal interval of your
+beacon?
+
+\myquestion What does the jitter option do to the time between beacons? Look at
+the timestamps.
+
+\subsection{Task 3: Observation}
+On {\tt monitor}, turn the tap capture into flow records:
+\begin{verbatim}
+    python3 ~/extract_flows.py --last 4
+    head flows.csv
+\end{verbatim}
+\noindent {\tt --last N} keeps only connections from the last $N$ minutes, so
+that earlier experiments do not mix with the current one. Without it, the whole
+capture is used. You can also look at the raw capture with
+{\tt tcpdump -nr /taps/internal.pcap | head}.
+
+\myquestion Which source / destination / port groups do you see? How many
+connections does each have?
+
+\myquestion Compute by hand (or with a spreadsheet) the gaps between the first
+six connections of the infected host's group. How regular are they?
+
+\subsection{Task 4: Detection}
+Run the baseline detector on the capture of the \textbf{jittered} beacon (with
+the benign traffic running at the same time):
+\begin{verbatim}
+    python3 ~/detect.py
+\end{verbatim}
+\noindent Read the table: for each group it shows the number of connections,
+mean gap, CV and a decision. Every {\tt suspicious} group is also printed as an
+{\tt ALERT} line.
+
+\myquestion Which groups are flagged? Is every alert really malicious?
+
+\myquestion Read {\tt \~{}/approved\_services.txt}. What is it, and how could it
+help?
+
+\myquestion Find the detector option that uses it ({\tt python3 \~{}/detect.py -h}),
+and adjust the settings until the live capture produces exactly one alert, for
+the C2 flow only. Record the command you used.
+
+\myquestion Does your setting still detect the \textbf{fixed-interval} beacon?
+Why?
+
+\subsection{Task 5: Evaluate and tune the detector}
+One live run says little about accuracy. {\tt evaluate.py} applies exactly the
+same classification logic to a larger, labelled scenario generated for you (34
+flows: fixed and jittered beacons, human browsing, bursty API clients, approved
+update agents and a few others).
+\begin{verbatim}
+    python3 ~/evaluate.py          # default detector settings
+    python3 ~/evaluate.py -h       # available options
+\end{verbatim}
+\noindent Your goal is a configuration that reaches \textbf{recall $\geq$ 0.90}
+and \textbf{false-positive rate $\leq$ 0.10} on \textit{your} scenario, and that
+detects every fixed \textbf{and} every jittered beacon. The program prints
+{\tt VERDICT: PASS} when the targets are met. Do not use the {\tt --seed} option
+for this task; graded runs must use your own scenario.
+
+Experiment systematically: change one setting at a time and record TP, FP, TN,
+FN, precision, recall, F1, FPR and the detection delay in a table.
+
+\myquestion Why do the default settings fail? Name the traffic classes
+responsible for the false positives and for the false negatives.
+
+\myquestion Plot or tabulate recall and FPR against the CV threshold. Where is
+the usable range?
+
+\myquestion What happens to the detection delay when you raise
+{\tt --min-observations}? What is the trade-off?
+
+\myquestion Which false positive cannot be removed by changing the threshold?
+What would you need to know to handle it?
+
+\myquestion Run {\tt python3 \~{}/evaluate.py --sweep} and inspect the CSV files
+it writes in {\tt \~{}/results/}. Using {\tt jitter\_sweep.csv}: how much jitter
+would an attacker need to evade a CV threshold of 0.35? What would that cost the
+attacker?
+
+\subsection{Task 6: Incident report and defense}
+\begin{enumerate}
+\item Report the C2 channel you identified, on {\tt monitor}:
+\begin{verbatim}
+    python3 ~/submit_incident.py <infected_ip> <c2_server_ip> <c2_port>
+\end{verbatim}
+\item Block it on {\tt gateway}. The {\tt defend.sh} helper inserts one rule at
+the top of the FORWARD chain. You may also write your own iptables rule.
+\begin{verbatim}
+    sudo ./defend.sh <source_ip> <destination_ip> <port>
+    sudo iptables -L FORWARD -n -v      # watch the packet counters
+\end{verbatim}
+\item Verify the result:
+  \begin{itemize}
+  \item the beacon on {\tt infected} must now report errors;
+  \item {\tt benign.log} must still show successful browsing \textbf{and} update
+  checks;
+  \item on {\tt server}, {\tt tail /var/log/c2sim\_requests.log} shows who still
+  gets through.
+  \end{itemize}
+\item Run {\tt checkwork} with the defense \textbf{in place}. Leave the rule
+applied when you finish with {\tt stoplab}. {\tt sudo ./reset\_defense.sh}
+removes your rules if you want to start over.
+\end{enumerate}
+
+\myquestion Why is blocking the whole server address not an acceptable
+mitigation here?
+
+\myquestion Measure the mitigation: of the beacon attempts made after you
+applied the rule, what fraction failed? Of the benign requests, what fraction
+succeeded?
+
+\myquestion A real attacker could move the C2 to another port or address.
+Discuss what that means for your rule and for your detector.
+
+\section{Checking your work}
+\begin{verbatim}
+    checkwork
+\end{verbatim}
+\noindent checks the following:
+
+\begin{tabular}{|l|p{3.9in}|}
+\hline
+{\tt beacon\_fixed}, {\tt beacon\_jittered} & Both beacon modes were run. \\
+\hline
+{\tt live\_detection} & {\tt detect.py} with the approved-services list flagged
+the C2 flow as the only alert. \\
+\hline
+{\tt c2\_identified} & Your incident report names the right host, server and
+port. \\
+\hline
+{\tt jitter\_handled} & On your scenario, every fixed and every jittered beacon
+was detected. \\
+\hline
+{\tt detector\_tuned} & On your scenario, recall $\geq$ 0.90 and FPR $\leq$ 0.10. \\
+\hline
+{\tt c2\_blocked} & At check time, the infected host cannot reach the C2 endpoint. \\
+\hline
+{\tt benign\_preserved} & At check time, browsing and update checks work. \\
+\hline
+{\tt defense\_verified} & At check time, the C2 channel is blocked \textbf{and}
+benign traffic works. \\
+\hline
+\end{tabular}
+
+\section{Submission}
+After finishing the lab, go to the terminal on your Linux host that was used to
+start the lab and type:
+\begin{verbatim}
+    stoplab
+\end{verbatim}
+\noindent When you stop the lab, the system displays a path to the zipped lab
+results on your Linux host. Provide that file to your instructor, together with
+your answers to the questions and your tuning table from Task 5.
+
+\vspace{0.2in}
+\noindent\fbox{\parbox{6.3in}{This lab was developed by Kaan \c{C}elik for the
+Labtainer framework (Naval Postgraduate School, Center for Cybersecurity and
+Cyber Operations) as a CENG519 Network Security term project.}}
+
+\end{document}

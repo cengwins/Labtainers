@@ -1,0 +1,393 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Technical Report -- dhcp-starvation Labtainers laboratory
+% Numbers and facts are taken from the finished project:
+%   config/parameter.config, config/start.config, server/detector.py,
+%   attacker/attack.py, client/traffic_gen.py, instr_config/{goals,results}.config,
+%   eval/scenarioA/metrics.json, eval/scenarioB/metrics.json and the checkwork output.
+% ---------------------------------------------------------------------------
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{codebg}{gray}{0.96}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  breaklines=true,
+  frame=single,
+  framesep=4pt,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small DHCP Starvation Detection Laboratory}
+\rhead{\small Technical Report}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\title{\textbf{A Reusable Labtainers Laboratory for\\ DHCP Starvation: Attack, Benign Traffic, and\\ Behavioural Detection}}
+\author{Author: \texttt{[Name, Student No.]} \\ Graduate Network Security --- Term Project}
+\date{Lab name: \texttt{dhcp-starvation}}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+\noindent This report presents \texttt{dhcp-starvation}, a new reusable network-security
+laboratory built on the Labtainers framework. The lab reproduces a DHCP
+starvation denial-of-service attack against a real \texttt{dnsmasq} server, alongside
+realistic benign DHCP activity, and ships a student-written behavioural detector
+that distinguishes the attack from legitimate traffic without inspecting any
+identity field. The laboratory contains four communicating containers
+(server, benign client, attacker, passive monitor), is individualised per student
+through Labtainers parameterization, and exposes three automatically assessed
+objectives. An experimental evaluation over benign-only and benign-plus-attack
+scenarios yields a precision of~$1.0$, recall of~$0.75$, $F_1$ of~$0.857$, a
+false-positive rate of~$0$ across 156~benign windows, and a detection delay of
+$1$~second. We discuss the design decisions that make the detector robust across
+parameter instances and the two honest limitations---dependence on benign traffic
+without new-client churn, and evasion by a low-and-slow attacker---that make the
+lab a good teaching vehicle and point to future work.
+\end{abstract}
+
+\section{Introduction}
+The Dynamic Host Configuration Protocol (DHCP) hands out IP addresses from a
+finite pool. Because a server commits an address the moment it acknowledges a
+request, an attacker who forges many client hardware addresses can exhaust the
+pool and deny service to legitimate hosts. This \emph{DHCP starvation} attack is a
+classic layer-2/3 availability threat, yet the course Labtainers repository had no
+equivalent exercise.
+
+This project contributes a complete, reproducible laboratory that follows the
+canonical teaching workflow \emph{benign operation $\rightarrow$ attack
+$\rightarrow$ observation $\rightarrow$ detection $\rightarrow$ verification}. The
+emphasis is not on running an off-the-shelf tool: the attack, the benign traffic
+generator, the detector and the evaluation scripts are all student-written, and
+the detector is a genuine anomaly detector built from first principles rather than
+a signature or a default product configuration. The lab is individualised so that
+different students receive different pool sizes and client populations, and three
+objectives are checked automatically by the Labtainers assessment mechanism.
+
+\section{Security Problem}
+The protected asset is the availability of the DHCP service on a local network:
+legitimate hosts must be able to obtain and renew leases. DHCP offers no
+authentication of clients, and a server leases an address to any well-formed
+request until its pool is empty. The security property violated is therefore
+\textbf{availability}: once the pool is drained, new or renewing legitimate clients
+receive no address and lose connectivity.
+
+Detecting the attack is non-trivial precisely because a flood of DHCP requests
+looks, packet by packet, exactly like legitimate clients joining the network. A
+realistic detector cannot rely on a forbidden MAC prefix or a missing hostname;
+it must separate malicious from benign activity on \emph{behaviour} alone. This is
+the detection challenge the laboratory is built around.
+
+\section{Threat Model}
+\begin{description}[leftmargin=1.5em,style=nextline]
+  \item[Protected system] A single LAN served by one authoritative DHCP server
+    (\texttt{dnsmasq}) with a finite address pool.
+  \item[Attacker] A malicious host already connected to the same broadcast
+    domain (an insider or a host that has gained link-layer access). It has no
+    credentials and no prior leases.
+  \item[Attacker capabilities] It can craft and send arbitrary layer-2 frames
+    (raw sockets), in particular full DHCP \textsc{discover}/\textsc{request}
+    exchanges with forged client hardware addresses.
+  \item[Attacker objective] Exhaust the server's address pool so that legitimate
+    clients can no longer obtain a lease (denial of service).
+  \item[Assumptions] The attack is confined to the isolated lab network. The
+    server runs a standard, correctly configured \texttt{dnsmasq}. The defender
+    runs on the server and may read the DHCP transaction log and lease table, but
+    receives \emph{no} ground-truth labels about which requests are malicious.
+  \item[Defender role] Observe DHCP activity and raise an alert when the
+    behavioural signature of starvation appears, while remaining silent during
+    normal operation.
+\end{description}
+
+\section{Laboratory Architecture}
+The lab defines four containers on a single virtual LAN, \texttt{192.168.1.0/24}
+with gateway \texttt{192.168.1.101}, as declared in \texttt{config/start.config}.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}llp{7.2cm}@{}}
+\toprule
+\textbf{Container} & \textbf{IP} & \textbf{Role} \\
+\midrule
+\texttt{server}   & .2  & Authoritative DHCP server (\texttt{dnsmasq}); the behavioural detector runs here. \\
+\texttt{client}   & .10 & Generates benign DHCP traffic from $N$ virtual clients. \\
+\texttt{attacker} & .5  & Launches the DHCP starvation attack. \\
+\texttt{monitor}  & .3  & Passive node; captures all DHCP packets to a pcap for evidence. \\
+\bottomrule
+\end{tabular}
+\caption{Containers, addresses and roles.}
+\end{table}
+
+The server runs \texttt{dnsmasq} as a DHCP-only service (\texttt{port=0} disables
+DNS) in authoritative mode, with a one-hour lease time and ICMP ping-check
+disabled (\texttt{no-ping}); the DHCP range starts at \texttt{192.168.1.20}.
+Transactions are logged to \texttt{/var/log/dnsmasq.log} and leases to
+\texttt{/var/lib/misc/dnsmasq.leases}. On every clean start the server's
+\texttt{rc.local} deletes the lease file before \texttt{dnsmasq} starts, so a
+rebuild always begins with an empty pool---a prerequisite for reproducible runs.
+The monitor's \texttt{rc.local} starts \texttt{tcpdump} on UDP ports 67/68,
+truncating the capture on each boot.
+
+\paragraph{Individualization.}
+\texttt{config/parameter.config} varies two linked parameters per student, seeded
+by \texttt{LAB\_MASTER\_SEED}:
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}llp{6.3cm}@{}}
+\toprule
+\textbf{Parameter} & \textbf{Range} & \textbf{Drives} \\
+\midrule
+\texttt{POOL\_SIZE}    & $40\text{--}80$ & \texttt{dnsmasq} range \texttt{.20..(.20+POOL\_SIZE$-$1)}; detector pool-utilisation feature. \\
+\texttt{BENIGN\_COUNT} & $10\text{--}15$ & number of benign virtual clients; the derived attack cap and the detector thresholds. \\
+\bottomrule
+\end{tabular}
+\caption{Per-student parameters.}
+\end{table}
+
+The values are substituted into each container's \verb|/home/ubuntu/lab_params|
+and read by \texttt{fixlocal.sh}, which then derives everything downstream so that
+nothing is hardcoded to a single instance: the DHCP range, the attack cap
+$\texttt{ATTACK\_COUNT}=\texttt{POOL\_SIZE}-\texttt{BENIGN\_COUNT}+5$, and the
+detector thresholds (below). The ranges guarantee the constraint
+$\texttt{POOL\_SIZE}\ge\texttt{BENIGN\_COUNT}+\text{headroom}$ always holds (worst
+case $40\ge 15+25$), so benign clients alone can never exhaust the pool. The
+instance evaluated in this report drew $\texttt{POOL\_SIZE}=44$ and
+$\texttt{BENIGN\_COUNT}=10$.
+
+\section{Attack Implementation}
+The attack (\texttt{attacker/attack.py}, student-written with Scapy) floods the
+server with full four-way DHCP exchanges
+(\textsc{discover}/\textsc{offer}/\textsc{request}/\textsc{ack}) from many forged
+client hardware addresses, holding each lease. Completing the handshake is
+essential: \texttt{dnsmasq} reserves an address on \textsc{ack}, not on
+\textsc{offer}, so a \textsc{discover}-only flood would not actually consume the
+pool. Each forged client uses the Ethernet source equal to its forged
+\texttt{chaddr} and sets the broadcast flag so replies return to the attacker,
+exactly as a real host would.
+
+The attack is \emph{capped} at \texttt{ATTACK\_COUNT} forged clients---enough to
+drain the addresses left after the benign baseline, plus a small margin---so the
+experiment is bounded and reproducible rather than an open-ended flood. By default
+it runs as fast as the server allows (\texttt{gap=0}) and can stop early once a
+run of consecutive requests receives no lease, indicating the pool is empty.
+
+Crucially, the forged addresses carry \textbf{no} tell beyond being plentiful: the
+\texttt{02:aa} prefix exists only as a ground-truth label for scoring the detector
+offline and is never used as a detection feature, and the packets carry no
+hostname. The detector must therefore succeed on behaviour alone.
+
+\section{Detection / Defense}
+The defensive component is a student-written behavioural anomaly detector
+(\texttt{server/detector.py}) that runs on the server and follows the
+\texttt{dnsmasq} transaction log. Over a sliding window (default $10$~s, evaluated
+every $2$~s) it computes five features and scores each against a threshold; each
+feature over threshold contributes one point, and an alert is raised (edge
+triggered) when the score reaches $3$ of $5$.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lp{6.4cm}l@{}}
+\toprule
+\textbf{Feature} & \textbf{Meaning} & \textbf{Threshold} \\
+\midrule
+\texttt{req\_rate}   & client requests (\textsc{discover}+\textsc{request}) per window & $\texttt{BENIGN\_COUNT}+5$ \\
+\texttt{unique\_chaddr} & distinct client hardware addresses in the window & $\texttt{BENIGN\_COUNT}+3$ \\
+\texttt{new\_chaddr} & chaddrs never seen in any previous window & $\texttt{BENIGN\_COUNT}+2$ \\
+\texttt{entropy}     & Shannon entropy (bits) of the chaddr distribution & $4.0$ \\
+\texttt{pool\_util}  & fraction of the address pool currently leased & $0.8$ \\
+\bottomrule
+\end{tabular}
+\caption{Detector features and thresholds. The count-based thresholds are
+derived from \texttt{BENIGN\_COUNT} so that benign traffic---at most
+\texttt{BENIGN\_COUNT} distinct, slowly paced clients---cannot reach them, while
+the attack burst does.}
+\end{table}
+
+The detector never inspects the MAC prefix, hostname, or any other identity field;
+it decides purely from the rate, diversity and novelty of client addresses and the
+occupancy of the pool. This is what makes it a meaningful anomaly detector rather
+than a signature. An offline sliding-replay mode (\texttt{-{}-once}) reconstructs
+the same five features from a saved log---rebuilding pool utilisation over time
+from \textsc{ack}/\textsc{release} lines---and, with \texttt{-{}-csv}, emits one
+row per window: the time series consumed by the evaluation. Thresholds default to
+the per-student values written by \texttt{fixlocal.sh} but remain overridable on
+the command line.
+
+\section{Experimental Methodology}
+We pose three measurable questions aligned with the detection goal:
+(i)~can the detector distinguish malicious from benign traffic?
+(ii)~how quickly is the attack detected?
+(iii)~does benign traffic ever trigger a false alarm?
+
+Two scenarios were run on a freshly rebuilt lab instance
+($\texttt{POOL\_SIZE}=44$, $\texttt{BENIGN\_COUNT}=10$):
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Scenario A (benign only):} the $10$-client benign generator, no attacker.
+  \item \textbf{Scenario B (benign + attack):} the benign generator, then the capped attack.
+\end{itemize}
+For each scenario the raw evidence is saved---the monitor pcap, the server
+\texttt{dnsmasq} log, and the detector's per-window CSV. The scorer
+(\texttt{server/analyze.py}) replays the detector over the saved log and labels
+each $10$~s window from ground truth: a window is an \emph{attack} window if any
+forged (\texttt{02:aa}) request falls in it, otherwise \emph{benign}. Joining the
+labels with the detector's per-window verdict yields the confusion matrix,
+precision, recall, $F_1$, false-positive rate, and detection delay (time from the
+first attack packet to the first correct alert). The ground-truth labels are used
+only for scoring and are never visible to the detector.
+
+\section{Results}
+Table~\ref{tab:results} summarises both scenarios from
+\texttt{eval/scenarioA/metrics.json} and \texttt{eval/scenarioB/metrics.json}.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Metric} & \textbf{A (benign only)} & \textbf{B (benign + attack)} \\
+\midrule
+Windows (total)        & 74   & 90 \\
+\quad attack / benign  & 0 / 74 & 8 / 82 \\
+TP / FP / TN / FN      & 0 / 0 / 74 / 0 & 6 / 0 / 82 / 2 \\
+Precision              & ---  & $1.000$ \\
+Recall                 & ---  & $0.750$ \\
+$F_1$                  & ---  & $0.857$ \\
+False-positive rate    & $0.000$ & $0.000$ \\
+Detection delay        & ---  & $1.0$ s \\
+Peak pool utilisation  & $0.20$ & $1.00$ \\
+Attacker packets seen  & 0    & 166 \\
+\bottomrule
+\end{tabular}
+\caption{Experimental results (window $=10$~s). Precision/recall/$F_1$ and delay
+are undefined for Scenario~A because it contains no attack windows.}
+\label{tab:results}
+\end{table}
+
+In the benign-only scenario the detector stayed silent across all $74$~windows
+(no false positives, peak pool utilisation only $0.20$). In the attack scenario it
+achieved perfect precision and an $F_1$ of $0.857$, detecting the flood within
+$1$~second of the first forged packet and correctly leaving all $82$~benign
+windows unflagged. Combined across both scenarios, the detector produced
+\textbf{zero false positives over $156$ benign windows}.
+
+Figure~\ref{fig:scoreB} shows the detector score over time in Scenario~B, with the
+attack window shaded and the alert threshold marked: the score jumps to $5/5$
+as the burst arrives and crosses the threshold immediately.
+Figure~\ref{fig:featB} shows the underlying features (request rate, unique and new
+chaddrs, pool utilisation), making the starvation signature visible.
+Figures~\ref{fig:scoreA} and~\ref{fig:featA} show the benign-only baseline, where
+the score never approaches the threshold.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/B_score.pdf}
+\caption{Scenario~B: detector score per window; attack window shaded, threshold
+($3/5$) marked.}
+\label{fig:scoreB}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/B_features.pdf}
+\caption{Scenario~B: behavioural features over time; the diversity and rate
+features spike during the attack while pool utilisation saturates at $1.0$.}
+\label{fig:featB}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/A_score.pdf}
+\caption{Scenario~A (benign only): the score stays well below the threshold.}
+\label{fig:scoreA}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/A_features.pdf}
+\caption{Scenario~A (benign only): features remain low; pool utilisation peaks at
+$0.20$.}
+\label{fig:featA}
+\end{figure}
+
+\paragraph{Automated assessment.}
+Independently of the offline scoring, the Labtainers assessment mechanism checks
+three objectives at \texttt{stoplab}/\texttt{checkwork}; all three pass (\texttt{Y})
+on the evaluated instance:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Attack traffic generated} --- more than $20$ forged-chaddr
+    (\texttt{02:aa}) events in the server log.
+  \item \textbf{Detector raised an alert} --- an \texttt{ALERT} line in the
+    detector's alert log.
+  \item \textbf{Benign service stayed operational} --- more than $8$ benign
+    (\texttt{02:bb}) leases held.
+\end{enumerate}
+
+\section{Discussion and Limitations}
+The detector's strong precision follows directly from two design choices: deriving
+the count thresholds from \texttt{BENIGN\_COUNT} (so the benign population sits
+below them with a fixed margin) and pacing benign clients with a $1\text{--}3$~s
+random gap (so they spread across windows rather than concentrating like the
+attack burst). We report two honest limitations.
+
+\paragraph{Dependence on benign traffic without new-client churn.}
+The benign generator reuses a fixed set of client addresses, so after the first
+window the \texttt{new\_chaddr} feature is essentially zero for benign traffic.
+The observed zero false-positive rate is therefore partly a property of a benign
+workload with no device churn. A real network sees legitimate devices join over
+time; a burst of many \emph{new but legitimate} clients could in principle push
+the diversity features up. The laboratory does not currently exercise this case.
+Adding a benign-churn mode and measuring the resulting false positives is natural
+future work and a good extension exercise.
+
+\paragraph{Evasion by a low-and-slow attacker.}
+The two false negatives in Scenario~B occur at the trailing edge of the burst,
+where the forged requests have aged out of the sliding window and only pool
+utilisation remains elevated---a window-boundary artifact rather than a missed
+attack, since the active flood is detected within one second and the pool stays
+exhausted. More fundamentally, the per-window diversity features assume the
+attacker concentrates many forged addresses in a short time. A deliberately
+\emph{low-and-slow} attacker that drips a few forged clients per window would keep
+each feature below threshold and evade detection, at the cost of a much slower
+attack. This is the classic rate-based-detection trade-off and a second attack
+condition worth adding to the evaluation.
+
+\paragraph{Scope.}
+The lab is detection-only by design; the defensive component is anomaly detection,
+which the project requirements list as an acceptable defence. Active mitigation
+(for example rate-limiting or blocking unseen hardware addresses once an alert
+fires) is a clean extension that would enable an attack-success-versus-defence
+experiment.
+
+\section{Conclusion}
+\texttt{dhcp-starvation} is a complete, reproducible and individualised Labtainers
+laboratory that lets a student reproduce a DHCP starvation attack, observe its
+effect on a real DHCP service, run a behavioural detector, and verify the outcome
+both experimentally and through automated assessment. All of the attack, benign
+traffic, detector and evaluation code is student-written, and the detector decides
+on behaviour alone. The evaluation gives perfect precision, $0.857$ $F_1$, a
+one-second detection delay and zero false positives across $156$ benign windows,
+while the discussion names the conditions---benign churn and low-and-slow
+attacks---under which the detector would be challenged. The laboratory builds and
+runs reproducibly with \texttt{rebuild dhcp-starvation} and is ready to be given to
+future Network Security students.
+
+\end{document}

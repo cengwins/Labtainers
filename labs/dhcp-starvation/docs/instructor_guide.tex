@@ -1,0 +1,278 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Instructor / Solution Guide -- dhcp-starvation
+% This document DOES reveal the solution, expected results and assessment.
+% Numbers taken from the finished project and eval/*/metrics.json.
+% ---------------------------------------------------------------------------
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{codebg}{gray}{0.96}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  breaklines=true,
+  frame=single,
+  framesep=4pt,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small DHCP Starvation Laboratory}
+\rhead{\small Instructor / Solution Guide}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\title{\textbf{DHCP Starvation Detection Laboratory\\ Instructor / Solution Guide}}
+\author{Lab name: \texttt{dhcp-starvation}}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\section{Laboratory Architecture}
+Four containers share one virtual LAN (\texttt{192.168.1.0/24}, gateway
+\texttt{192.168.1.101}), declared in \texttt{config/start.config}:
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Container} & \textbf{IP} & \textbf{User} & \textbf{Role} \\
+\midrule
+\texttt{server}   & .2  & ubuntu & \texttt{dnsmasq} DHCP server + detector \\
+\texttt{client}   & .10 & ubuntu & benign traffic generator \\
+\texttt{attacker} & .5  & ubuntu & starvation attack \\
+\texttt{monitor}  & .3  & ubuntu & passive \texttt{tcpdump} capture \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Key files:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item \texttt{server/\_system/etc/dnsmasq.conf} --- DHCP-only
+    (\texttt{port=0}), authoritative, \texttt{no-ping}, 1\,h leases, range from
+    \texttt{192.168.1.20}.
+  \item \texttt{server/\_system/etc/rc.local} --- deletes the lease file before
+    \texttt{dnsmasq} starts (clean-state reproducibility).
+  \item \texttt{monitor/\_system/etc/rc.local} --- starts \texttt{tcpdump} on UDP
+    67/68 to \verb|/home/ubuntu/pcap/dhcp.pcap| (truncated each boot).
+  \item \texttt{*/\_bin/fixlocal.sh} --- apply per-student parameters (below).
+  \item Student code: \texttt{attacker/attack.py}, \texttt{client/traffic\_gen.py},
+    \texttt{server/detector.py}, \texttt{server/analyze.py},
+    \texttt{server/plot\_eval.py}.
+  \item Assessment: \texttt{instr\_config/goals.config},
+    \texttt{instr\_config/results.config}.
+\end{itemize}
+
+\paragraph{Why \texttt{no-ping}.}
+\texttt{dnsmasq}'s default ICMP ping-check delays each \textsc{offer} by $1\text{--}3$\,s
+to probe whether an address is already in use. That throttles the attack into a
+slow trickle and spreads its forged requests across many windows, degrading
+recall. Disabling it (\texttt{no-ping}) lets the attack behave as a genuine fast
+flood, which is the case the detector is meant to catch.
+
+\section{Threat Model}
+An unauthenticated insider on the LAN forges many client hardware addresses and
+completes full DHCP exchanges to hold leases, aiming to exhaust the pool and deny
+service to legitimate clients (violating \textbf{availability}). The defender runs
+on the server, may read the DHCP log and lease table, and receives no ground-truth
+labels; it must separate malicious from benign traffic behaviourally. See the
+technical report for the full statement.
+
+\section{Expected Attack Behaviour}
+\texttt{attack.py} (Scapy, run as root) sends full
+\textsc{discover}/\textsc{offer}/\textsc{request}/\textsc{ack} exchanges from forged
+\texttt{chaddr}s, each with matching Ethernet source and the broadcast flag set.
+\texttt{dnsmasq} commits an address on \textsc{ack}, so completing DORA is required
+to actually hold a lease. The attack is capped at
+$\texttt{ATTACK\_COUNT}=\texttt{POOL\_SIZE}-\texttt{BENIGN\_COUNT}+5$ forged clients,
+runs at \texttt{gap=0} by default, and can stop early once consecutive requests get
+no lease (pool drained). Forged MACs use the \texttt{02:aa} prefix purely as a
+ground-truth label for offline scoring---never a detection feature---and carry no
+hostname. Expected effect: the lease table fills to \texttt{POOL\_SIZE} and new
+legitimate clients fail to obtain an address.
+
+\section{Reference Solution}
+The intended student path:
+\begin{enumerate}[leftmargin=1.6em,itemsep=1pt]
+  \item Start benign traffic on the client (\verb|sudo python3 traffic_gen.py|);
+    confirm calm lease acquisition.
+  \item Launch the attack on the attacker (\verb|sudo python3 attack.py|); observe
+    the pool fill and a fresh client (\verb|traffic_gen.py -n 1|) fail.
+  \item Run the detector on the server (\verb|sudo python3 detector.py --verbose|);
+    observe silence on benign traffic and an \texttt{ALERT} during the attack.
+  \item Inspect the monitor pcap for the DORA exchanges and the jump in request
+    volume/diversity.
+  \item Score the detector offline:
+\begin{lstlisting}
+sudo python3 detector.py --once /var/log/dnsmasq.log --csv windows.csv
+python3 analyze.py --csv windows.csv --log /var/log/dnsmasq.log \
+        --out labeled.csv --json metrics.json
+\end{lstlisting}
+  \item \verb|stoplab| then \verb|checkwork|; confirm the three objectives pass.
+\end{enumerate}
+
+\paragraph{Detector design (the ``solution'').}
+\texttt{detector.py} follows the \texttt{dnsmasq} log over a sliding window
+(default $10$\,s, evaluated every $2$\,s) and computes five behavioural features,
+scoring one point per feature over threshold; an alert fires (edge-triggered) at
+$\ge 3/5$.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Feature} & \textbf{Threshold} & \textbf{Rationale} \\
+\midrule
+\texttt{req\_rate}      & \texttt{BENIGN\_COUNT}+5 & flood sends far more req/window \\
+\texttt{unique\_chaddr} & \texttt{BENIGN\_COUNT}+3 & many distinct forged clients \\
+\texttt{new\_chaddr}    & \texttt{BENIGN\_COUNT}+2 & forged clients are all new \\
+\texttt{entropy}        & $4.0$ bits & diverse chaddr distribution \\
+\texttt{pool\_util}     & $0.8$ & pool nearly/fully leased \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The count thresholds are derived from \texttt{BENIGN\_COUNT} so benign traffic
+(at most \texttt{BENIGN\_COUNT} slowly paced clients) stays below them with a fixed
+margin, while the attack burst exceeds them. The detector never reads the MAC
+prefix, hostname or any identity field---only behaviour---so it is a genuine
+anomaly detector, not a signature. The offline \texttt{-{}-once} mode replays a
+saved log faithfully (reconstructing pool utilisation from \textsc{ack}/\textsc{release})
+and \texttt{-{}-csv} emits the per-window series that \texttt{analyze.py} scores.
+
+\section{Individualization}
+\texttt{config/parameter.config} draws two seeded parameters per student:
+\texttt{POOL\_SIZE}~($40\text{--}80$) and \texttt{BENIGN\_COUNT}~($10\text{--}15$),
+substituted into each container's \verb|/home/ubuntu/lab_params|.
+\texttt{fixlocal.sh} then derives, with nothing hardcoded to a single instance:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item the \texttt{dnsmasq} range \texttt{.20..(.20+POOL\_SIZE$-$1)};
+  \item the attack cap \texttt{ATTACK\_COUNT = POOL\_SIZE $-$ BENIGN\_COUNT $+$ 5};
+  \item detector thresholds \texttt{MIN\_RATE=B+5}, \texttt{MIN\_UNIQUE=B+3},
+    \texttt{MIN\_NEW=B+2} (written to \verb|lab_defaults|, read by all scripts).
+\end{itemize}
+The ranges guarantee \texttt{POOL\_SIZE}~$\ge$~\texttt{BENIGN\_COUNT}~$+$~headroom
+(worst case $40\ge 15+25$): benign clients alone can never exhaust the pool. The
+instance used for the results below drew \texttt{POOL\_SIZE}=44,
+\texttt{BENIGN\_COUNT}=10 (hence range \texttt{.20--.63}, \texttt{ATTACK\_COUNT}=39,
+thresholds $15/13/12$).
+
+\section{Automated Assessment}
+Three objectives are checked at \texttt{stoplab}/\texttt{checkwork} via
+\texttt{goals.config} (how to judge) and \texttt{results.config} (what to read from
+the collected artifacts). All thresholds hold across every parameter instance.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{3.3cm}p{5.1cm}p{4.4cm}@{}}
+\toprule
+\textbf{Objective} & \textbf{Result extracted (\texttt{results.config})} & \textbf{Goal test (\texttt{goals.config})} \\
+\midrule
+attack\_traffic\_generated & count of \texttt{02:aa} lines in \texttt{server:/var/log/dnsmasq.log} & \texttt{integer\_greater}, answer=20 \\
+detector\_raised\_alert & \texttt{CONTAINS ALERT} in \texttt{server:/var/log/detector\_alerts.log} & \texttt{is\_true} \\
+benign\_service\_operational & count of \texttt{02:bb} leases in \texttt{server:/var/lib/misc/dnsmasq.leases} & \texttt{integer\_greater}, answer=8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Why these thresholds are instance-safe: the smallest instance (pool~40,
+benign~15) still drains $\sim\!25$ addresses at $\sim\!4$ log lines each
+($\gg 20$), while benign traffic produces \emph{no} \texttt{02:aa} lines; and every
+instance has \texttt{BENIGN\_COUNT}$\ge 10$ benign clients obtaining leases
+($> 8$). Expected \texttt{checkwork} output (all pass):
+
+\begin{lstlisting}
+Student              | attack_traffic_ | detector_raised | benign_service_ | detector_alert |
+==================== | =============== | =============== | =============== | ============== |
+e...@metu.edu.       |               Y |               Y |               Y |              Y |
+\end{lstlisting}
+
+\noindent The \texttt{\# DOC:} lines in \texttt{goals.config} are surfaced by
+\texttt{checkwork}/\texttt{gradelab} as a human-readable description of each
+objective.
+
+\paragraph{Collection note.}
+Artifacts referenced by absolute path in \texttt{results.config} are gathered into
+each container's \verb|.local/result/<path>| at \texttt{stoplab}. Use paths under
+\texttt{/var} (as here): an absolute path under \verb|/home| is \emph{not} reliably
+collected there. The detector therefore writes its alert log to
+\verb|/var/log/detector_alerts.log|.
+
+\section{Expected Experimental Results}
+Two scenarios on the evaluated instance (window $=10$\,s); from
+\texttt{eval/scenarioA/metrics.json} and \texttt{eval/scenarioB/metrics.json}.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Metric} & \textbf{A (benign only)} & \textbf{B (benign + attack)} \\
+\midrule
+Windows (attack/benign) & 74 (0/74) & 90 (8/82) \\
+TP / FP / TN / FN       & 0/0/74/0 & 6/0/82/2 \\
+Precision / Recall / $F_1$ & --- & $1.000$ / $0.750$ / $0.857$ \\
+False-positive rate     & $0.000$ & $0.000$ \\
+Detection delay         & --- & $1.0$\,s \\
+Peak pool utilisation   & $0.20$ & $1.00$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Zero false positives across $156$ benign windows (A+B). Plots in
+\texttt{eval/plots/} show the score crossing the threshold (Scenario~B) and staying
+low (Scenario~A).
+
+\section{Known Limitations}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Benign churn.} The benign generator reuses a fixed set of client
+    addresses, so \texttt{new\_chaddr} is $\approx 0$ for benign after the first
+    window. The zero false-positive rate partly reflects a benign workload with no
+    device churn; a burst of many legitimate new clients could stress the
+    diversity features. A benign-churn mode is a natural extension.
+  \item \textbf{Low-and-slow evasion.} The two false negatives in Scenario~B are a
+    trailing-edge window-boundary artifact (forged requests aged out while
+    pool\_util stays high); the active flood is caught within $1$\,s. More
+    fundamentally, an attacker dripping a few forged clients per window would keep
+    every feature below threshold and evade detection, at the cost of a much
+    slower attack.
+  \item \textbf{Detection-only scope.} Anomaly detection is the defensive
+    component; active mitigation (rate-limiting, blocking unseen \texttt{chaddr}s
+    on alert) is left as an extension.
+\end{itemize}
+
+\section{Troubleshooting}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Attack holds few leases / low recall.} Ensure \texttt{no-ping} is
+    in \texttt{dnsmasq.conf} and run the attack fast (\texttt{gap=0}); the
+    ping-check otherwise throttles \textsc{offer}s.
+  \item \textbf{Detector never alerts.} It must run with \texttt{sudo} (reads
+    \texttt{/var/log/dnsmasq.log}); confirm the attack actually produced
+    \texttt{02:aa} traffic and that thresholds match the instance (they are read
+    from \verb|lab_defaults|).
+  \item \textbf{\texttt{detector\_raised\_alert} blank in \texttt{checkwork}.}
+    The alert log must be under \texttt{/var/log} (see collection note); confirm an
+    \texttt{ALERT} line exists before \texttt{stoplab}.
+  \item \textbf{Pool pre-exhausted on start.} The server's \texttt{rc.local} clears
+    the lease file at boot; if a stale lease file persists, rebuild.
+  \item \textbf{Scoring undefined for benign-only.} Precision/recall/$F_1$ are
+    \texttt{null} when there are no attack windows---this is expected for
+    Scenario~A.
+\end{itemize}
+
+\end{document}

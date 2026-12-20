@@ -36,16 +36,13 @@ Before you start
   - VM resources: minimum 2 vCPUs and 4 GB RAM; 4 vCPUs and 6 GB RAM
     recommended (with fewer resources, containers may stall and timing
     results become unreliable).
-  - The user on every container is ubuntu; the sudo password is ubuntu.
+  - The user on every container is ubuntu; sudo does not ask for a password.
   - IMPORTANT: The infection starts about 3 minutes after the lab boots, and
     the malware can find its C2 name a few minutes later. Start Part A right
     away before reading the rest of the tasks.
   - Run the live detector (task 1) in the first resolver tab and use the
     second tab for the other resolver tasks. More terminals: on the host,
     moreterm.py dns-nxdomain-anomaly <container>
-  - nx_detector.py --respond needs sudo without a password prompt: start it
-    as "sudo -v && nx_detector.py ...". Do not paste "sudo -v" and the detector
-    as two lines: the second line is read as your password.
   - ~/logs/alerts.log is overwritten by every detector run and is graded. For
     exploratory runs use --stats or --alerts-file /tmp/test.log.
 

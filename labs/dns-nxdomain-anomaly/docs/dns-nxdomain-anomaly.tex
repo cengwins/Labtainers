@@ -16,6 +16,7 @@
 \usepackage{array}
 \usepackage{booktabs}
 \usepackage{fancyvrb}
+\usepackage{upquote}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,calc,fit}
 \usepackage{hyperref}
@@ -152,7 +153,7 @@ infected differs from student to student: find it from the DNS traffic, then use
 \texttt{mitigate.sh} & resolver, router & \texttt{quarantine <ip>}, \texttt{release <ip>}, \texttt{list}; run with \texttt{sudo}. RPZ on the resolver, iptables on the router \\
 \texttt{fwpolicy.sh} & router & The DNS policy: \texttt{status}, \texttt{remove}, \texttt{apply}; run with \texttt{sudo} \\
 \texttt{dga\_experiment.sh} & infected client & Replays the malware at several speeds, framed by marker lookups (Part D) \\
-\texttt{nx\_eval.py} & resolver, router & Cuts the sensor log into experiment runs and replays each through both detectors \\
+\texttt{nx\_eval.py} & resolver, router & Cuts the sensor log into experiment runs and replays each through all three detectors \\
 \texttt{dig}, \texttt{curl} & clients & Look up a name (\texttt{dig shop.lab}, \texttt{dig @<server> \ldots}, \texttt{dig +tcp \ldots}); fetch a page (\texttt{curl -m 3 http://\ldots}) \\
 \bottomrule
 \end{tabularx}
@@ -178,6 +179,8 @@ infected differs from student to student: find it from the DNS traffic, then use
 \begin{enumerate}
   \item Give the VM at least 2 CPUs and 4\,GB RAM (4 CPUs and 6\,GB recommended). With fewer resources containers stall and your timing results become meaningless.
   \item On the VM host, in \texttt{labtainer-student}: \texttt{labtainer \labname}. Enter your email when asked; it determines your parameters (addresses, malware seed and speed).
+        If the lab was not installed from the Labtainers registry (e.g.\ you build it from a repository clone), run \texttt{rebuild \labname} instead the first time.
+  \item The user on every container is \texttt{ubuntu}; its \texttt{sudo} password is \texttt{ubuntu}.
   \item \textbf{Start Part A right away.} The infection starts about three minutes after the lab boots, and the malware can find its C2 name a few minutes later.
 \end{enumerate}
 \textbf{Two rules that are easy to miss.}
@@ -194,6 +197,7 @@ infected differs from student to student: find it from the DNS traffic, then use
 \begin{Verbatim}
 sudo -v && nx_detector.py --mode behavior --follow --respond
 \end{Verbatim}
+The alert usually appears 3--4 minutes after the lab starts. Meanwhile, start task 4 in the second resolver tab.
 \q{Which client address is flagged, and how long after the infection started? What do the numbers on the alert line mean?}
 
 \task{2} From a client that was not flagged and from the flagged client, run \texttt{dig shop.lab}.
@@ -205,20 +209,32 @@ sudo -v && nx_detector.py --mode behavior --follow --respond
 \subsection{Part B: Analyse the DNS log}
 Use the second resolver tab.
 
-\task{4} Watch the sensor: \texttt{tail -f \textasciitilde/logs/dns\_log.csv}. Filter by client address (\texttt{grep}) and look at the NXDOMAIN answers (last column 3).
+\task{4} Watch the sensor: \texttt{tail -f \textasciitilde/logs/dns\_log.csv}. \texttt{tail -f} keeps running; press Ctrl-C to get the prompt back
+before the next command. Then filter by client address and look at the NXDOMAIN answers (last column 3), for example:
+\begin{Verbatim}
+grep '172.30.10.XXX,' ~/logs/dns_log.csv | grep ',3$' | tail -20
+\end{Verbatim}
 \q{Which names that do not exist does each client look up? Which of them come from users, which from software, and which from the search list?}
 
-\task{5} Run both detectors on the saved log, writing to temporary files:
+\task{5} Run all three detectors on the saved log, writing to temporary files:
 \begin{Verbatim}
 nx_detector.py --mode threshold --alerts-file /tmp/threshold.log
 nx_detector.py --mode behavior  --alerts-file /tmp/behavior.log
+nx_detector.py --mode cusum     --alerts-file /tmp/cusum.log
 nx_detector.py --stats
 \end{Verbatim}
 \q{Which features separate the infected client from the client with the most benign failures? Would the threshold detector still work if that
 client failed twice as often?}
 
-\task{6} Write your verdict to \texttt{\textasciitilde/labels.txt} on the resolver: one line per client, its address, a space, and exactly one of
-\texttt{benign}, \texttt{misconfigured} or \texttt{infected}, for example \texttt{172.30.10.XXX benign}.
+\task{6} Write your verdict to \texttt{\textasciitilde/labels.txt} on the resolver: one line per client, its address first, a space, and exactly one of
+\texttt{benign}, \texttt{misconfigured} or \texttt{infected} in lower case. Replace XXX, YYY and ZZZ with the addresses you found (in each client terminal: \texttt{ip -4 addr show eth0}):
+\begin{Verbatim}
+echo "172.30.10.XXX benign"         >  ~/labels.txt
+echo "172.30.10.YYY misconfigured"  >> ~/labels.txt
+echo "172.30.10.ZZZ infected"       >> ~/labels.txt
+cat ~/labels.txt
+\end{Verbatim}
+\texttt{>} creates the file and \texttt{>{}>} adds a line; run the first command again to start over.
 
 \subsection{Part C: The router}
 \task{7} From the flagged client, try another DNS server, over UDP and over TCP:
@@ -236,18 +252,20 @@ the resolver's sensor see?}
 \begin{Verbatim}
 sudo -v && nx_detector.py --mode behavior --respond          # on the router
 \end{Verbatim}
-Repeat both commands on the flagged client.
+Without \texttt{--follow} the detector reads the saved log, writes its alert and quarantine, and exits. Repeat both commands on the flagged client.
 \q{What does the host lose under each quarantine? What can malware that already knows an IP address still do under RPZ? What does each
 quarantine cost the person using that computer?}
 
 \subsection{Part D: Measure the detectors}
-\task{9} Stop the malware, then lift both quarantines (use the address you identified):
+\task{9} Stop the malware, then lift both quarantines (use the address you identified; you will quarantine it again in task 12):
 \begin{Verbatim}
 sudo systemctl stop dga                     # on the infected client
 sudo mitigate.sh release <infected-ip>      # on the resolver and on the router
 \end{Verbatim}
 Stop the live detector (Ctrl-C). Then on the infected client run \texttt{dga\_experiment.sh}. It replays the malware at 2, 10, 30 and 60 lookups per minute,
 with dictionary words, as a fast ramp (2 to 60/min) and a slow drip (1 to 20/min), and ends with five minutes of benign traffic only, about 38 minutes in total. The replay uses other seeds, so it cannot find the C2 name.
+Part D is not graded. If you are short of time, run a subset instead, e.g.\ \texttt{dga\_experiment.sh r10 r30 dict30} (about 8 minutes: one slow rate,
+one fast rate and dictionary names); the questions of tasks 10 and 11 can be answered from those runs.
 
 \task{10} On the resolver: \texttt{nx\_eval.py --csv \textasciitilde/logs/eval.csv}. It replays each run through all three detectors. Below the table it prints precision, recall, F1 and the
 false-positive rate, counting every client in every run as one case. Run it on the router too and compare.
@@ -260,20 +278,30 @@ nx_eval.py --detector-args "--nx-threshold 5"
 nx_eval.py --detector-args "--window 300"
 nx_eval.py --modes cusum --detector-args "--cusum-k 2"
 \end{Verbatim}
-\q{How slow can the malware be and stay unnoticed by each detector? What does a longer window or a lower threshold cost the defender, and
-which benign client would cause false alarms first in a busier network?}
+If you see no false alarm, lower the threshold further (try \texttt{--nx-threshold 3}) until a benign client is flagged.
+\q{Which benign client is flagged first, and why do the behavior and CUSUM detectors not flag it? How slow can the malware be and stay unnoticed by each detector? What does a longer window or a lower threshold cost the defender?}
 
 \subsection{Finish}
-\task{12} Before stopping the lab, check each of these; they are graded:
+\task{12} If you did Part D, quarantine the infected client again; task 9 lifted both quarantines. On the resolver \emph{and} on the router:
+\begin{Verbatim}
+sudo mitigate.sh quarantine <infected-ip>
+\end{Verbatim}
+Then, before stopping the lab, check each of these; they are graded:
 \begin{itemize}
   \item \texttt{\textasciitilde/labels.txt} on the resolver has a line for each of the three clients.
   \item The infected client is quarantined on \emph{both} the resolver and the router: \texttt{sudo mitigate.sh list} on each shows its address.
-        If not: \texttt{sudo mitigate.sh quarantine <infected-ip>}.
   \item \texttt{\textasciitilde/logs/alerts.log} on the resolver (task 1) and on the router (task 8) still holds the alert for that client, and no other alert.
         If one was overwritten, run the detector there again on the saved log: \texttt{sudo -v \&\& nx\_detector.py --mode behavior --respond}.
   \item The router's DNS policy is applied: \texttt{sudo fwpolicy.sh status} shows six DROP rules. If not: \texttt{sudo fwpolicy.sh apply}.
 \end{itemize}
-If you stopped the malware in task 9, leave it stopped. Then run \texttt{stoplab} on the VM host and submit the result file as your instructor asks.
+Quick check:
+\begin{Verbatim}
+cat ~/labels.txt; sudo mitigate.sh list; grep ALERT ~/logs/alerts.log      # on the resolver
+sudo mitigate.sh list; grep ALERT ~/logs/alerts.log                        # on the router
+sudo fwpolicy.sh status | grep -c DROP                                     # on the router: 6
+\end{Verbatim}
+If you stopped the malware in task 9, leave it stopped. Then run \texttt{stoplab} on the VM host; \texttt{checkwork \labname} shows your results right away.
+Submit the result file as your instructor asks.
 
 % ==========================================================================
 \section{What Is Assessed}
@@ -296,6 +324,7 @@ correct; and, at the moment you stopped the lab, that a benign client still work
 \toprule
 \textbf{Symptom} & \textbf{What to do} \\
 \midrule
+The terminal does not accept commands & A command is still running (\texttt{tail -f}, the live detector). Press Ctrl-C, or use the other tab. \\
 The detector shows an alert but \texttt{RESPONSE\_FAILED} & sudo was not validated. Stop it, run \texttt{sudo -v}, start it again. \\
 No alert after ten minutes & Check that the sensor log grows (\texttt{tail -f}) and that you started the detector with \texttt{--follow}. \\
 Commands hang or the clock jumps & The VM is short of CPU or memory; give it more and restart with \texttt{labtainer -r \labname}. \\

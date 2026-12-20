@@ -10,6 +10,7 @@ numbered file (internal.1.pcap, ...) if the capture is restarted, so by
 default every /taps/*.pcap file is read and the results merged.
 """
 import argparse
+import datetime
 import csv
 import glob
 import re
@@ -27,6 +28,8 @@ def main():
     parser.add_argument("--pcap", nargs="+", default=None,
                         help="pcap file(s) to read (default: all /taps/*.pcap)")
     parser.add_argument("--port", type=int, default=0, help="destination port of interest (0 = all ports)")
+    parser.add_argument("--last", type=float, default=0,
+                        help="keep only connections from the last N minutes (0 = whole capture)")
     parser.add_argument("--out", default="flows.csv")
     args = parser.parse_args()
 
@@ -54,6 +57,18 @@ def main():
             if not err.startswith("reading from file"):
                 print(f"{pcap}: {err}", file=sys.stderr)
     rows.sort()
+    # A SYN that gets no answer (e.g. dropped by a firewall) is retransmitted
+    # from the same source port about 1, 3, 7 s later. Count each connection
+    # attempt once: keep only the first SYN per (src, sport, dst, dport).
+    seen, unique = set(), []
+    for r in rows:
+        if r[1:] not in seen:
+            seen.add(r[1:])
+            unique.append(r)
+    rows = unique
+    if args.last:
+        cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=args.last)).strftime("%Y-%m-%d %H:%M:%S")
+        rows = [r for r in rows if r[0] >= cutoff]
 
     with open(args.out, "w", newline="") as f:
         writer = csv.writer(f)

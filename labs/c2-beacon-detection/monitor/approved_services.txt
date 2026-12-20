@@ -1,0 +1,5 @@
+# Approved external services (asset inventory, maintained by IT).
+# Format: <ip>:<port>   <description>
+# Automated, periodic traffic to these endpoints is expected and sanctioned.
+10.77.20.SERVER_HOST:UPDATE_PORT   software-update agent (vendor update check)
+10.77.20.SERVER_HOST:80            company web portal

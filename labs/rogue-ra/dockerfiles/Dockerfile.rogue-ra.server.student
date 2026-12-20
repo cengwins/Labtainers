@@ -1,0 +1,39 @@
+#
+# Labtainer Dockerfile -- rogue-ra server
+#
+# The server is a benign IPv6-only HTTP server on the second subnet.  It is
+# only reachable through the legitimate router.
+#
+ARG registry
+FROM $registry/labtainer.network2
+
+ARG lab
+ARG labdir
+ARG imagedir
+ARG user_name
+ARG password
+ARG apt_source
+
+ENV APT_SOURCE $apt_source
+RUN /usr/bin/apt-source.sh
+RUN apt-get update && apt-get install -y --no-install-recommends iproute2 \
+    && rm -rf /var/lib/apt/lists/*
+
+ADD $labdir/$imagedir/sys_tar/sys.tar /
+ADD $labdir/sys_$lab.tar.gz /
+
+RUN useradd -ms /bin/bash $user_name
+RUN echo "$user_name:$password" | chpasswd
+RUN adduser $user_name sudo
+
+USER $user_name
+ENV HOME /home/$user_name
+ADD $labdir/$imagedir/home_tar/home.tar $HOME
+RUN rm -f $HOME/home.tar
+ADD $labdir/$lab.tar.gz $HOME
+
+USER root
+# Guarantee rc.local executes even if the repository lost the mode bit.
+RUN chmod 0755 /etc/rc.local
+
+CMD ["/bin/bash", "-c", "exec /sbin/init --log-target=journal 3>&1"]

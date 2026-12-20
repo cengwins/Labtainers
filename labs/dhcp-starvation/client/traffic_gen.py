@@ -23,6 +23,7 @@ detection feature: the detector must decide from behaviour alone.  For the
 same reason the packets carry no hostname or other identifying label.
 """
 import argparse
+import os
 import random
 import sys
 import time
@@ -30,8 +31,25 @@ import time
 from scapy.all import BOOTP, DHCP, IP, UDP, Ether, conf, mac2str, srp1
 
 IFACE = "eth0"
-DEFAULT_CLIENTS = 10
 BENIGN_MAC_FMT = "02:bb:bb:00:00:%02x"   # index 1..254
+
+
+def default_clients():
+    """Benign client count from the per-student parameters (fixlocal.sh ->
+    lab_defaults).  Falls back to 10 outside the parameterized lab."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab_defaults")
+    try:
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("BENIGN_COUNT=") and not line.startswith("#"):
+                    return int(line.split("=", 1)[1].strip())
+    except (OSError, ValueError):
+        pass
+    return 10
+
+
+DEFAULT_CLIENTS = default_clients()
 
 DHCP_OFFER = 2
 DHCP_ACK = 5

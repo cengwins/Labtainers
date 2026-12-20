@@ -48,7 +48,7 @@ from collections import deque
 
 DEFAULT_LOG = "/var/log/dnsmasq.log"
 DEFAULT_LEASES = "/var/lib/misc/dnsmasq.leases"
-DEFAULT_ALERTLOG = "/home/ubuntu/detector_alerts.log"
+DEFAULT_ALERTLOG = "/var/log/detector_alerts.log"
 
 # A client request carries a chaddr we care about: DISCOVER and REQUEST are
 # the client->server messages.  OFFER/ACK are server->client and are ignored
@@ -66,6 +66,31 @@ _MONTHS = {m: i for i, m in enumerate(
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], start=1)}
 TS_RE = re.compile(r"^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})")
+
+
+def lab_defaults():
+    """Read per-student parameter values that fixlocal.sh wrote into a
+    `lab_defaults` file beside this script.  Returns {} when absent, so the
+    built-in defaults still apply when run outside the parameterized lab."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab_defaults")
+    d = {}
+    try:
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    d[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return d
+
+
+def _int(d, key, fallback):
+    try:
+        return int(d[key])
+    except (KeyError, ValueError):
+        return fallback
 
 
 def shannon_entropy(counts):
@@ -325,6 +350,15 @@ def ts(now):
 
 
 def main():
+    # Defaults come from the per-student parameters (fixlocal.sh -> lab_defaults)
+    # when present, so the detector adapts to ANY instance; explicit flags still
+    # override, and the hardcoded fallbacks apply outside the parameterized lab.
+    D = lab_defaults()
+    pool_size = _int(D, "POOL_SIZE", 50)
+    min_rate = _int(D, "MIN_RATE", 15)
+    min_unique = _int(D, "MIN_UNIQUE", 15)
+    min_new = _int(D, "MIN_NEW", 12)
+
     p = argparse.ArgumentParser(description="Server-side DHCP starvation detector")
     p.add_argument("--log", default=DEFAULT_LOG, help="dnsmasq log to follow")
     p.add_argument("--leases", default=DEFAULT_LEASES, help="dnsmasq lease file")
@@ -333,16 +367,23 @@ def main():
     p.add_argument("--csv", metavar="FILE", help="write one row per window (features+verdict)")
     p.add_argument("--window", type=float, default=10.0, help="sliding window seconds (default 10)")
     p.add_argument("--tick", type=float, default=2.0, help="evaluation interval seconds (default 2)")
-    p.add_argument("--pool-size", type=int, default=50, help="DHCP pool size (default 50)")
-    # Thresholds (per-window).  Tuned for 10 benign clients / pool 50.
-    p.add_argument("--min-rate", type=int, default=15, help="req/window to flag rate (default 15)")
-    p.add_argument("--min-unique", type=int, default=15, help="unique chaddrs to flag (default 15)")
-    p.add_argument("--min-new", type=int, default=12, help="new chaddrs to flag (default 12)")
+    p.add_argument("--pool-size", type=int, default=pool_size, help="DHCP pool size (default %d)" % pool_size)
+    # Per-window thresholds, derived from BENIGN_COUNT so benign never trips them.
+    p.add_argument("--min-rate", type=int, default=min_rate, help="req/window to flag rate (default %d)" % min_rate)
+    p.add_argument("--min-unique", type=int, default=min_unique, help="unique chaddrs to flag (default %d)" % min_unique)
+    p.add_argument("--min-new", type=int, default=min_new, help="new chaddrs to flag (default %d)" % min_new)
     p.add_argument("--min-entropy", type=float, default=4.0, help="entropy bits to flag (default 4.0)")
     p.add_argument("--min-util", type=float, default=0.8, help="pool utilisation to flag (default 0.8)")
     p.add_argument("--score", type=int, default=3, help="points (of 5) to raise an alert (default 3)")
     p.add_argument("--verbose", action="store_true", help="print every window's features")
     args = p.parse_args()
+
+    # Ensure the alert log exists so automated assessment can always collect it
+    # (it stays empty until an alert fires).
+    try:
+        open(args.alert_log, "a").close()
+    except OSError:
+        pass
 
     det = Detector(args)
     try:

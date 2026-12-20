@@ -28,6 +28,7 @@ Default cap: POOL_SIZE - BENIGN_COUNT + MARGIN, i.e. enough to drain the
 addresses left after the benign baseline has leased, plus a small margin.
 """
 import argparse
+import os
 import random
 import sys
 import time
@@ -37,12 +38,38 @@ from scapy.all import BOOTP, DHCP, IP, UDP, Ether, conf, mac2str, srp1
 IFACE = "eth0"
 ATTACK_MAC_FMT = "02:aa:aa:00:%02x:%02x"   # index -> last two octets
 
-# Defaults track the locked lab parameters; override with flags or, later,
-# with per-student values from parameter.config.
-POOL_SIZE = 50        # dnsmasq pool 192.168.1.50-.99
+# Fallback defaults for running outside the parameterized lab.
+POOL_SIZE = 50        # dnsmasq pool
 BENIGN_COUNT = 10     # traffic_gen.py virtual clients
 MARGIN = 5
-DEFAULT_COUNT = POOL_SIZE - BENIGN_COUNT + MARGIN
+
+
+def default_count():
+    """Attack cap from the per-student parameters (fixlocal.sh -> lab_defaults):
+    ATTACK_COUNT = POOL_SIZE - BENIGN_COUNT + margin, enough to drain the pool
+    after the benign baseline.  Falls back to the built-in values if absent."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab_defaults")
+    vals = {}
+    try:
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    vals[k.strip()] = v.strip()
+    except OSError:
+        pass
+    try:
+        return int(vals["ATTACK_COUNT"])
+    except (KeyError, ValueError):
+        pass
+    try:
+        return int(vals["POOL_SIZE"]) - int(vals["BENIGN_COUNT"]) + MARGIN
+    except (KeyError, ValueError):
+        return POOL_SIZE - BENIGN_COUNT + MARGIN
+
+
+DEFAULT_COUNT = default_count()
 
 DHCP_OFFER = 2
 DHCP_ACK = 5

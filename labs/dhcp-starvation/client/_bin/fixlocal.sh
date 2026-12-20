@@ -1,18 +1,16 @@
 #!/bin/bash
 #
-#  This script will be run after parameterization has completed, e.g., 
-#  use this to compile source code that has been parameterized.
-#  The container user password will be passed as the first argument,
-#  (the user ID is the second parameter)
-#  If this script is to use sudo and the sudoers for the lab
-#  does not permit nopassword, then use:
-#  echo $1 | sudo -S the-command
+# fixlocal.sh (client) -- runs after parameterization.  Exposes the per-student
+# benign client count to traffic_gen.py via lab_defaults.
 #
-#  If you issue commands herein to start services, and those services
-#  have unit files prescribing their being started after the
-#  waitparam.service, then first create the flag directory that
-#  waitparam sleeps on:
-#
-#   PERMLOCKDIR=/var/labtainer/did_param
-#   echo $1 | sudo -S mkdir -p "$PERMLOCKDIR"
+# $1 = container user password, $2 = container user
+CUSER=$2
 
+LP=/home/$CUSER/lab_params
+[ -f "$LP" ] && source "$LP"
+: "${BENIGN_COUNT:=10}"
+
+cat > /home/$CUSER/lab_defaults <<EOF
+BENIGN_COUNT=$BENIGN_COUNT
+EOF
+exit 0

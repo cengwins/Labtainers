@@ -1,0 +1,104 @@
+#!/usr/bin/python3
+"""Run one seeded profile using the ordinary, sequential lab client."""
+from contextlib import contextmanager
+import csv
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import time
+import urllib.request
+import uuid
+
+from benign_traffic import perform
+from exercise import Profile, SECOND
+
+URL = "http://lb:8080/a/work"
+LOG = Path("/var/log/connection-exercise")
+CSV = Path("/var/log/benign_traffic.csv")
+
+
+@contextmanager
+def single_client():
+    """Prevent double-counting the usual background workload during a run."""
+    unit = "benign-traffic.service"
+    with open("/run/connection-client.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        active = subprocess.run(["systemctl", "is-active", "--quiet", unit]).returncode == 0
+        try:
+            if active:
+                subprocess.run(["systemctl", "stop", unit], check=True)
+            yield
+        finally:
+            if active:
+                subprocess.run(["systemctl", "start", unit], check=True)
+
+
+def wait_until(target_ns):
+    remaining = target_ns - time.monotonic_ns()
+    if remaining > 0:
+        time.sleep(remaining / SECOND)
+
+
+def run(profile):
+    run_id = uuid.uuid4().hex
+    directory = LOG / run_id
+    directory.mkdir(parents=True)
+    # Invalidate the previous result as soon as the new attempt starts.
+    pending = LOG / ".latest"
+    pending.write_text(run_id + "\n")
+    pending.replace(LOG / "latest")
+    origin = time.monotonic_ns()
+    phases = {name: [origin + lo * SECOND, origin + hi * SECOND]
+              for name, lo, hi in profile.phases()}
+    plan = dict(run=run_id, phases=phases, rate=profile.rate, multiplier=profile.multiplier)
+    (directory / "plan.json").write_text(json.dumps(plan) + "\n")
+    print(f"Run {run_id}  ({profile.bounds('finish')[1]} seconds)", flush=True)
+    work = skipped = 0
+    previous = None
+    with (directory / "client.jsonl").open("x", buffering=1) as log, CSV.open("a") as csv_file:
+        writer = csv.writer(csv_file)
+        for phase, offset in profile.slots(run_id):
+            if phase != previous:
+                print(phase, flush=True)
+                previous = phase
+            due = origin + offset
+            wait_until(due)
+            # Never compensate for a slow response with a burst of late jobs.
+            if time.monotonic_ns() > due + 50_000_000:
+                skipped += 1
+                continue
+            work += 1
+            request = urllib.request.Request(URL, headers={
+                "X-Lab-Run": run_id, "X-Lab-Work": str(work), "X-Lab-Start": str(origin)})
+            wall, start = time.time(), time.monotonic_ns()
+            status, a, b = perform(request, 2)
+            end = time.monotonic_ns()
+            print(json.dumps(dict(run=run_id, work=str(work), start_ns=start, end_ns=end,
+                                  phase=phase, status=status, a=a, b=b)), file=log)
+            writer.writerow([f"{wall:.3f}", status, a, b, f"{(end-start)/SECOND:.3f}"])
+            csv_file.flush()
+    wait_until(phases["finish"][1])
+    summary = dict(run=run_id, requests=work, skipped=skipped, ended_ns=time.monotonic_ns())
+    (directory / "completed.json").write_text(json.dumps(summary) + "\n")
+    print(f"Finished {work} requests, skipped {skipped} late slots. Evidence in {directory}")
+    print("Run checkwork from the Labtainers host to assess this exercise.")
+
+
+def interrupted(signum, frame):
+    print("\nExercise interrupted. Finish a new run before using checkwork.", flush=True)
+    raise SystemExit(128 + signum)
+
+
+if __name__ == "__main__":
+    if os.geteuid() != 0 or socket.gethostname() != "client":
+        raise SystemExit("Use sudo lab-exercise in the client terminal.")
+    profile = Profile.load()
+    signal.signal(signal.SIGINT, interrupted)
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGHUP, interrupted)
+    with single_client():
+        run(profile)

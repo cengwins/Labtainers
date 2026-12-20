@@ -7,9 +7,11 @@ sliding time window, computes behavioural features and scores them against a
 threshold.  When the score crosses the threshold it writes an alert; on
 benign traffic it stays silent.
 
-    sudo python3 detector.py                 # follow the live log, print each window
-    sudo python3 detector.py --verbose       # also print per-window feature lines
-    sudo python3 detector.py --once FILE      # evaluate a saved log once (offline)
+    sudo python3 detector.py                      # follow the live log, alert on starvation
+    sudo python3 detector.py --verbose            # also print per-window feature lines
+    sudo python3 detector.py --csv windows.csv    # also write one row per window (live or replay)
+    sudo python3 detector.py --once FILE          # offline SLIDING replay of a saved log
+    sudo python3 detector.py --once FILE --csv out.csv   # replay + per-window CSV for scoring
 
 Behavioural features only -- the detector never looks at the MAC OUI/prefix
 (02:aa vs 02:bb), hostnames, or any other ground-truth label.  Those exist
@@ -26,8 +28,17 @@ Each feature that exceeds its threshold contributes one point; an alert is
 raised when the score reaches --score (default 3 of 5).  Defaults are tuned
 for the locked baseline (10 benign clients, pool of 50) and are overridable
 so they can be parameterised per student later.
+
+Offline replay (--once) is a FAITHFUL sliding replay, not a single verdict:
+it parses the real dnsmasq timestamp on each line, advances a synthetic clock
+by --tick, and scores every window across the whole log -- exactly as the live
+detector would have.  Pool utilisation is reconstructed over time from the
+DHCPACK/DHCPRELEASE lines in the log, so all five features stay meaningful
+and the score stays out of 5, identical to the live path.  With --csv this
+produces the per-window time series the experimental evaluation scores.
 """
 import argparse
+import datetime
 import math
 import os
 import re
@@ -40,9 +51,21 @@ DEFAULT_LEASES = "/var/lib/misc/dnsmasq.leases"
 DEFAULT_ALERTLOG = "/home/ubuntu/detector_alerts.log"
 
 # A client request carries a chaddr we care about: DISCOVER and REQUEST are
-# the client->server messages.  OFFER/ACK are server->client and are ignored.
+# the client->server messages.  OFFER/ACK are server->client and are ignored
+# for the request features (ACK/RELEASE are used only to track the lease pool).
 REQ_RE = re.compile(r"DHCP(DISCOVER|REQUEST)\(")
+ACK_RE = re.compile(r"DHCPACK\(")
+REL_RE = re.compile(r"DHCPRELEASE\(")
 MAC_RE = re.compile(r"([0-9a-f]{2}(?::[0-9a-f]{2}){5})")
+IP_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+
+# dnsmasq (file logging) prefixes each line with a syslog-style local timestamp
+# with no year, e.g. "Dec 20 00:21:33 dnsmasq-dhcp[123]: ...".  The day may be
+# space-padded ("Dec  5 ...").
+_MONTHS = {m: i for i, m in enumerate(
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], start=1)}
+TS_RE = re.compile(r"^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})")
 
 
 def shannon_entropy(counts):
@@ -74,6 +97,26 @@ def parse_event(line):
     return m.group(1) if m else None
 
 
+def parse_time(line, year=None):
+    """Parse the dnsmasq syslog-style timestamp at the start of a log line into
+    a POSIX timestamp (local time).  The log has no year, so assume the current
+    one unless told otherwise.  Returns None if the line has no timestamp."""
+    m = TS_RE.match(line)
+    if not m:
+        return None
+    mon = _MONTHS.get(m.group(1))
+    if mon is None:
+        return None
+    if year is None:
+        year = time.localtime().tm_year
+    try:
+        dt = datetime.datetime(year, mon, int(m.group(2)),
+                               int(m.group(3)), int(m.group(4)), int(m.group(5)))
+        return dt.timestamp()
+    except ValueError:
+        return None
+
+
 class Detector:
     def __init__(self, args):
         self.a = args
@@ -81,9 +124,19 @@ class Detector:
         self.seen = set()              # every chaddr observed so far (for new_chaddr)
         self.alerting = False          # edge-trigger so each episode logs once
         self.first_alert_t = None
+        self.csv_fh = open(args.csv, "w") if getattr(args, "csv", None) else None
+        self.csv_header = False
 
-    def evaluate(self, now):
-        # Evict events older than the window.
+    def close(self):
+        if self.csv_fh:
+            self.csv_fh.close()
+            self.csv_fh = None
+
+    def score_window(self, now, leased):
+        """Evict events older than the window, then compute the five behavioural
+        features for the window ending at `now` given `leased` active leases.
+        Updates the seen-set (after computing new_chaddr).  Returns a feature
+        dict.  Shared by the live and replay paths so scoring is identical."""
         horizon = now - self.a.window
         while self.events and self.events[0][0] < horizon:
             self.events.popleft()
@@ -96,7 +149,6 @@ class Detector:
         unique = len(counts)
         new = sum(1 for c in counts if c not in self.seen)
         entropy = shannon_entropy(list(counts.values()))
-        leased = lease_count(self.a.leases)
         pool_util = leased / self.a.pool_size if self.a.pool_size else 0.0
 
         score = 0
@@ -115,25 +167,51 @@ class Detector:
         # Mark these chaddrs seen only AFTER computing new_chaddr for the window.
         self.seen.update(counts.keys())
 
-        feat = ("rate=%d unique=%d new=%d H=%.2f util=%.2f -> score=%d/5"
-                % (req_rate, unique, new, entropy, pool_util, score))
-        if self.a.verbose:
-            print("%s %s" % (time.strftime("%H:%M:%S"), feat), flush=True)
+        return {"req_rate": req_rate, "unique": unique, "new": new,
+                "entropy": entropy, "pool_util": pool_util, "leased": leased,
+                "score": score, "reasons": reasons}
 
-        if score >= self.a.score:
+    def handle(self, now, f):
+        """Report one scored window: optional verbose line, optional CSV row,
+        and edge-triggered ALERT/CLEARED transitions."""
+        feat = ("rate=%d unique=%d new=%d H=%.2f util=%.2f -> score=%d/5"
+                % (f["req_rate"], f["unique"], f["new"], f["entropy"],
+                   f["pool_util"], f["score"]))
+        if self.a.verbose:
+            print("%s %s" % (time.strftime("%H:%M:%S", time.localtime(now)), feat),
+                  flush=True)
+        self.emit_csv(now, f)
+
+        if f["score"] >= self.a.score:
             if not self.alerting:
                 self.alerting = True
                 self.first_alert_t = now
-                self.emit_alert(now, score, feat, reasons)
+                self.log("%s ALERT possible DHCP starvation: score=%d/5 [%s] %s"
+                         % (ts(now), f["score"], ",".join(f["reasons"]), feat))
         else:
             if self.alerting:
                 self.alerting = False
                 self.log("%s CLEARED after %.0fs (%s)"
                          % (ts(now), now - self.first_alert_t, feat))
 
-    def emit_alert(self, now, score, feat, reasons):
-        self.log("%s ALERT possible DHCP starvation: score=%d/5 [%s] %s"
-                 % (ts(now), score, ",".join(reasons), feat))
+    def evaluate(self, now):
+        """Live path: score the current window using the on-disk lease file."""
+        f = self.score_window(now, lease_count(self.a.leases))
+        self.handle(now, f)
+
+    def emit_csv(self, now, f):
+        if not self.csv_fh:
+            return
+        if not self.csv_header:
+            self.csv_fh.write("time,epoch,req_rate,unique,new,entropy,"
+                              "pool_util,leased,score,alert\n")
+            self.csv_header = True
+        alert = 1 if f["score"] >= self.a.score else 0
+        self.csv_fh.write("%s,%.3f,%d,%d,%d,%.4f,%.4f,%d,%d,%d\n" % (
+            time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now)), now,
+            f["req_rate"], f["unique"], f["new"], f["entropy"],
+            f["pool_util"], f["leased"], f["score"], alert))
+        self.csv_fh.flush()
 
     def log(self, msg):
         print(msg, flush=True)
@@ -166,20 +244,84 @@ class Detector:
                 self.evaluate(now)
                 last_eval = now
 
-    def run_once(self, path):
-        # Offline: replay a saved log using arrival order (synthetic clock).
-        with open(path) as fh:
-            t = 0.0
+    def run_replay(self, path):
+        """Offline: faithful sliding replay of a saved dnsmasq log.
+
+        Parses the real per-line timestamp, then steps a synthetic clock from
+        the first to the last event in --tick increments, scoring the window at
+        each tick exactly as the live detector would.  Pool utilisation is
+        reconstructed over time from DHCPACK (lease granted) and DHCPRELEASE
+        (lease freed) lines.  Emits per-window output via --verbose and/or
+        --csv, plus a one-line summary.  Returns a process exit code."""
+        requests = []            # (t, chaddr)  -- DISCOVER/REQUEST
+        leases = []              # (t, +1/0, ip) -- ACK adds, RELEASE removes
+        try:
+            fh = open(path)
+        except OSError as e:
+            print("cannot open %s: %s" % (path, e), file=sys.stderr)
+            return 1
+        with fh:
             for line in fh:
+                t = parse_time(line)
+                if t is None:
+                    continue
                 chaddr = parse_event(line)
-                if chaddr:
-                    t += 0.05
-                    self.events.append((t, chaddr))
-            self.evaluate(t)
+                if chaddr is not None:
+                    requests.append((t, chaddr))
+                elif ACK_RE.search(line):
+                    m = IP_RE.search(line)
+                    if m:
+                        leases.append((t, 1, m.group(1)))
+                elif REL_RE.search(line):
+                    m = IP_RE.search(line)
+                    if m:
+                        leases.append((t, 0, m.group(1)))
+
+        if not requests and not leases:
+            print("replay: no timestamped DHCP events found in %s" % path)
+            return 0
+
+        requests.sort()
+        leases.sort()
+        all_t = [t for t, _ in requests] + [t for t, _, _ in leases]
+        t0, t_end = min(all_t), max(all_t)
+
+        leased = set()
+        ri = li = 0
+        n_win = n_alert = 0
+        first_alert = None
+        now = t0
+        # Run one window past the last event so a trailing episode can CLEAR.
+        while now <= t_end + self.a.window:
+            while ri < len(requests) and requests[ri][0] <= now:
+                self.events.append(requests[ri])
+                ri += 1
+            while li < len(leases) and leases[li][0] <= now:
+                _, op, ip = leases[li]
+                if op:
+                    leased.add(ip)
+                else:
+                    leased.discard(ip)
+                li += 1
+            f = self.score_window(now, len(leased))
+            self.handle(now, f)
+            n_win += 1
+            if f["score"] >= self.a.score:
+                n_alert += 1
+                if first_alert is None:
+                    first_alert = now
+            now += self.a.tick
+
+        fa = ts(first_alert) if first_alert is not None else "none"
+        print("replay: %d windows over %.0fs, %d alerting (score>=%d/5); "
+              "first alert: %s" % (n_win, t_end - t0, n_alert, self.a.score, fa),
+              flush=True)
+        return 0
 
 
-def ts(_now):
-    return time.strftime("%Y-%m-%d %H:%M:%S")
+def ts(now):
+    """Human-readable local timestamp for a POSIX time (live or replayed)."""
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
 
 
 def main():
@@ -187,7 +329,8 @@ def main():
     p.add_argument("--log", default=DEFAULT_LOG, help="dnsmasq log to follow")
     p.add_argument("--leases", default=DEFAULT_LEASES, help="dnsmasq lease file")
     p.add_argument("--alert-log", default=DEFAULT_ALERTLOG, help="where alerts are written")
-    p.add_argument("--once", metavar="FILE", help="evaluate a saved log once, then exit")
+    p.add_argument("--once", metavar="FILE", help="sliding replay of a saved log, then exit")
+    p.add_argument("--csv", metavar="FILE", help="write one row per window (features+verdict)")
     p.add_argument("--window", type=float, default=10.0, help="sliding window seconds (default 10)")
     p.add_argument("--tick", type=float, default=2.0, help="evaluation interval seconds (default 2)")
     p.add_argument("--pool-size", type=int, default=50, help="DHCP pool size (default 50)")
@@ -202,14 +345,15 @@ def main():
     args = p.parse_args()
 
     det = Detector(args)
-    if args.once:
-        args.verbose = True
-        det.run_once(args.once)
-        return 0
     try:
+        if args.once:
+            return det.run_replay(args.once)
         det.run_follow()
+        return 0
     except KeyboardInterrupt:
         return 0
+    finally:
+        det.close()
 
 
 if __name__ == "__main__":

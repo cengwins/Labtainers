@@ -1,0 +1,7 @@
+c2
+beaconing
+command-and-control
+traffic-analysis
+intrusion-detection
+iptables
+network-tap

@@ -180,15 +180,11 @@ infected differs from student to student: find it from the DNS traffic, then use
   \item Give the VM at least 2 CPUs and 4\,GB RAM (4 CPUs and 6\,GB recommended). With fewer resources containers stall and your timing results become meaningless.
   \item On the VM host, in \texttt{labtainer-student}: \texttt{labtainer \labname}. Enter your email when asked; it determines your parameters (addresses, malware seed and speed).
         If the lab was not installed from the Labtainers registry (e.g.\ you build it from a repository clone), run \texttt{rebuild \labname} instead the first time.
-  \item The user on every container is \texttt{ubuntu}; its \texttt{sudo} password is \texttt{ubuntu}.
+  \item The user on every container is \texttt{ubuntu}; \texttt{sudo} does not ask for a password.
   \item \textbf{Start Part A right away.} The infection starts about three minutes after the lab boots, and the malware can find its C2 name a few minutes later.
 \end{enumerate}
-\textbf{Two rules that are easy to miss.}
-\begin{itemize}
-  \item \texttt{nx\_detector.py --respond} calls \texttt{sudo} without asking for a password. Validate sudo first, \emph{in the same command line}:
-        \texttt{sudo -v \&\& nx\_detector.py \ldots}. If you paste \texttt{sudo -v} and the detector as two lines, the second line is read as your password and the detector never starts.
-  \item \texttt{\textasciitilde/logs/alerts.log} is overwritten by every detector run and is graded. For your own experiments use \texttt{--stats} or \texttt{--alerts-file /tmp/test.log}.
-\end{itemize}
+\textbf{Easy to miss:} \texttt{\textasciitilde/logs/alerts.log} is overwritten by every detector run and is graded. For your own experiments use
+\texttt{--stats} or \texttt{--alerts-file /tmp/test.log}.
 
 % ==========================================================================
 \section{Tasks}
@@ -325,7 +321,7 @@ correct; and, at the moment you stopped the lab, that a benign client still work
 \textbf{Symptom} & \textbf{What to do} \\
 \midrule
 The terminal does not accept commands & A command is still running (\texttt{tail -f}, the live detector). Press Ctrl-C, or use the other tab. \\
-The detector shows an alert but \texttt{RESPONSE\_FAILED} & sudo was not validated. Stop it, run \texttt{sudo -v}, start it again. \\
+The detector shows an alert but \texttt{RESPONSE\_FAILED} & The quarantine command failed. Run \texttt{sudo mitigate.sh quarantine <ip>} yourself and read its message. \\
 No alert after ten minutes & Check that the sensor log grows (\texttt{tail -f}) and that you started the detector with \texttt{--follow}. \\
 Commands hang or the clock jumps & The VM is short of CPU or memory; give it more and restart with \texttt{labtainer -r \labname}. \\
 You quarantined the wrong client & \texttt{sudo mitigate.sh release <ip>}, then quarantine the right one. The log keeps both entries; the first one counts, so check before you quarantine. \\

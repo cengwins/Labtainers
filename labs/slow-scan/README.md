@@ -168,12 +168,14 @@ rebuild slow-scan          # add -f after deleting/renaming files
 | `tests/test_scan.py` | anywhere with Python 3 | open/closed/filtered results, delay and jitter bounds, seeds, refused targets, output lines; evasion and too-slow scans against `detector.py` |
 | `tests/test_detector.py` | anywhere with Python 3 | plan 7.4 scenarios in both modes, window/ratio/cooldown edges, out-of-order lines, `--replay`, `--follow` as a real process |
 | `tests/scenarios.py` | anywhere with Python 3 | generates `tests/fixtures/*.log` (fast scan, slow scans at 10/30/50/60 s, health check, web, outage, mixed) |
-| `tests/runtime_check.sh` | Labtainers host, lab running | images, containers, IPs, packages, users, services, ports, RST on closed ports, `scan.py`, monitor/detector units, conn.log lines, fast-scan alerts (`--slow`: slow scan, baseline silent, proposed alerts) |
+| `tests/runtime_check.sh` | Labtainers host, lab running | images, containers, IPs, packages, users, services, ports, RST on closed ports, `scan.py`, monitor/detector units, conn.log lines, fast-scan alerts (`--slow`: runs `slowscan-reset`, then a slow scan from the attacker over threshold + 2 ports; baseline silent, proposed alerts) |
+| `tests/solve.sh` | Labtainers host, lab running | reference solution: a complete student session (fast scan, slow scan, slow scan with the defense on), then `stoplab` and `gradelab`; fails unless every objective passes |
 
 ```bash
 python3 labs/slow-scan/tests/check_lab.py
 python3 -m unittest discover -s labs/slow-scan/tests -v
 bash labs/slow-scan/tests/runtime_check.sh          # --rebuild to build first, --slow for the 2.5 min slow scan
+bash labs/slow-scan/tests/solve.sh                  # about 7 min; use a fresh lab: rebuild slow-scan -f
 ```
 
 `tests/` lives outside the container directories, so it never ends up in an image.

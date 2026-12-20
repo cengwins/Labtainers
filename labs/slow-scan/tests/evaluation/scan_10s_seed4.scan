@@ -1,0 +1,19 @@
+2026-12-19T23:14:53 START target=172.20.0.30 ports=16 delay=10 jitter=0.3 order=random seed=4 timeout=1 evade=off
+2026-12-19T23:14:53 port 30 closed
+2026-12-19T23:15:03 port 25 closed
+2026-12-19T23:15:12 port 32 closed
+2026-12-19T23:15:24 port 29 closed
+2026-12-19T23:15:36 port 34 closed
+2026-12-19T23:15:44 port 23 closed
+2026-12-19T23:15:57 port 20 closed
+2026-12-19T23:16:04 port 28 closed
+2026-12-19T23:16:15 port 33 closed
+2026-12-19T23:16:24 port 22 open
+2026-12-19T23:16:32 port 35 closed
+2026-12-19T23:16:40 port 26 closed
+2026-12-19T23:16:49 port 31 closed
+2026-12-19T23:17:01 port 21 closed
+2026-12-19T23:17:14 port 24 closed
+2026-12-19T23:17:26 port 27 closed
+2026-12-19T23:17:26 END status=complete probed=16 open=1 closed=15 filtered=0 cover=0
+open ports: 22

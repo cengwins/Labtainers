@@ -687,11 +687,14 @@ def check_services(lab, rep, repo_root=None):
         rep.check(re.search(r'^d\s+/run/sshd\s', read(p), re.M) is not None, g,
                   'tmpfiles.d/sshd.conf creates /run/sshd on every boot')
 
-    # Executable bits travel through git only. ExecStart names python3 and
-    # tmpfiles.d covers /run/sshd, so a missing bit is a warning, not a failure.
+    # Executable bits travel through git only, and a commit from Windows drops them.
+    # pregrade.sh matters most: the grader runs it directly, so without the bit
+    # gradelab stops with "Permission denied" and grades nobody.
     if repo_root:
-        for rel in ['etc/rc.local'] + ['usr/bin/' + f for f in scripts if f != 'responder.py']:
-            p = os.path.join(sysdir, *rel.split('/'))
+        executables = [(lab, 'instr_config/pregrade.sh'), (sysdir, 'etc/rc.local')]
+        executables += [(sysdir, 'usr/bin/' + f) for f in scripts if f != 'responder.py']
+        for base, rel in executables:
+            p = os.path.join(base, *rel.split('/'))
             if not os.path.isfile(p):
                 continue
             mode = git_mode(repo_root, p)

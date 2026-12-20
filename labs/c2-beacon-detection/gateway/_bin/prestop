@@ -1,0 +1,6 @@
+#!/bin/bash
+# Runs at stoplab/checkwork: record the gateway's forwarding policy for the instructor.
+trap "echo Timed out; exit" SIGTERM
+echo "FORWARD rules:"
+sudo -n iptables -S FORWARD 2>&1
+echo "DROP_RULES $(sudo -n iptables -S FORWARD 2>/dev/null | grep -c -- '-j \(DROP\|REJECT\)')"

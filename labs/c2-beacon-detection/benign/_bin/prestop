@@ -1,0 +1,14 @@
+#!/bin/bash
+# Runs at stoplab/checkwork: does legitimate traffic still work?
+trap "echo Timed out; exit" SIGTERM
+python3 - <<'PY'
+import urllib.request
+checks = [("WEB_ACCESS", "http://10.77.20.SERVER_HOST:80/index.html"),
+          ("UPDATE_ACCESS", "http://10.77.20.SERVER_HOST:UPDATE_PORT/update")]
+for name, url in checks:
+    try:
+        urllib.request.urlopen(url, timeout=4)
+        print("%s ok" % name)
+    except Exception as exc:
+        print("%s failed (%s)" % (name, exc.__class__.__name__))
+PY

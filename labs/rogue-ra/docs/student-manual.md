@@ -47,6 +47,7 @@ automated assessment are written to `~/.local/result/` on each container.
 Build the lab images and run with:
 
 ```bash
+cd scripts/labtainer-student
 rebuild rogue-ra
 ```
 

@@ -208,7 +208,7 @@ cat ~/.local/result/dns_queries.log
 ```
 
 ## Evaluation
-Run
+Under the Labtainers directory, run:
 
 ```bash
 python3 labs/rogue-ra/tools/evaluate.py --reps 3 \
@@ -217,7 +217,14 @@ python3 labs/rogue-ra/tools/evaluate.py --reps 3 \
 evaluation results will be created in /rogue-ra/evaluation folder.
 
 ## Automated Assessment
-In order to create automated assessment results, run `checkwork`. It will create the results in the labtainer_xfer/rogue-ra/rogue-ra.grades.txt file.
+In order to create automated assessment results, run:
+
+```bash
+cd scripts/labtainer-student
+`checkwork`. 
+```
+
+It will create the results in the labtainer_xfer/rogue-ra/rogue-ra.grades.txt file.
 
 ## Cleanup
 Leave the lab with `stoplab` on the host.

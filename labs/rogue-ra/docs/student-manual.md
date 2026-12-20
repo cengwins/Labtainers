@@ -87,16 +87,10 @@ learned legitimate router ll=fe80::a8bb:ccff:fe00:1 mac=aa:bb:cc:00:00:01 ...
 Do not continue until the legitimate router, its prefix and its DNS
 information have been learned.
 
-### 3. Launch the attacks (attacker)
+### 3. Launch the attacks
 
-In the **attacker** terminal, run each variant for about 20 advertisements
-and wait a few seconds between them so the legitimate router can recover:
-
-```bash
-./run_attack.sh --count 20                  # spoof-legit (default)
-./run_attack.sh --mode own --count 20       # rogue router with a long lifetime
-./run_attack.sh --mode redirect --count 20  # own router + fake prefix + fake DNS
-```
+In the **attacker** terminal, run each variant for about 50 advertisements
+and wait a few seconds between them so the legitimate router can recover.
 
 The default variant withdraws the real router's route (lifetime 0).  The
 `own` variant advertises a long-lived route through the attacker, which does
@@ -104,17 +98,54 @@ not forward traffic, so the victim black-holes its server traffic.
 
 The tool prints one `sent RA` line per forged advertisement.  For each
 variant, repeat the observation steps below and note which detector reasons
-appear.  End with the default attack running again (without `--count`) before
-the defense task, so the defense is tested against a live attack:
+appear. 
 
-### 4. Observe the effect (victim and monitor)
+#### 3.1 Spoof-legit attack (default)
 
-In the **victim** terminal, after each type of attack, immediately run:
+In the **attacker** terminal:
+
+```bash
+./run_attack.sh --count 50 
+```
+
+In the **victim** terminal, while the attack is running:
 
 ```bash
 ./check_victim.sh
 tail -n 8 ~/.local/result/benign.log
 ```
+
+#### 3.2 Rogue router with a long lifetime
+
+In the **attacker** terminal:
+
+```bash
+./run_attack.sh --mode own --count 50 
+```
+
+In the **victim** terminal, while the attack is running:
+
+```bash
+./check_victim.sh
+tail -n 8 ~/.local/result/benign.log
+```
+
+#### 3.3 Own router + fake prefix + fake DNS
+
+In the **attacker** terminal:
+
+```bash
+./run_attack.sh --mode redirect --count 50 
+```
+
+In the **victim** terminal, while the attack is running:
+
+```bash
+./check_victim.sh
+tail -n 8 ~/.local/result/benign.log
+```
+
+### 4. Observe the effect (victim and monitor)
 
 The default route should disappear or flap and `ping -6` should report packet
 loss.  The benign traffic log should switch to `RESULT FAIL`.
@@ -138,7 +169,7 @@ In the **victim** terminal, run:
 ./harden_host.sh
 ```
 
-Then follow the steps 3 and 4 again. Then run:
+Then follow the steps 3 and 4 again. After that run:
 
 ```bash
 cat ~/.local/result/defense_status.txt
@@ -157,16 +188,7 @@ cat ~/.local/result/defense_status.txt
 `check_victim.sh` should again show `0% packet loss`, and `benign.log` should
 return to `RESULT OK` within a few seconds while the attack continues.
 
-### 6. Evaluation
-Run
-
-```bash
-python3 labs/rogue-ra/tools/evaluate.py --reps 3 \
-    --scenarios baseline,spoof,own,redirect,defense
-```
-evaluation results will be created in /rogue-ra/evaluation folder.
-
-### 7. Stop the tools and inspect evidence
+### 6. Stop the tools and inspect evidence
 
 Stop `run_attack.sh` and `run_detector.sh` with `Ctrl-C`, then inspect:
 
@@ -184,6 +206,15 @@ cat ~/.local/result/benign.log
 # server
 cat ~/.local/result/dns_queries.log
 ```
+
+## Evaluation
+Run
+
+```bash
+python3 labs/rogue-ra/tools/evaluate.py --reps 3 \
+    --scenarios baseline,spoof,own,redirect,defense
+```
+evaluation results will be created in /rogue-ra/evaluation folder.
 
 ## Automated Assessment
 In order to create automated assessment results, run `checkwork`. It will create the results in the labtainer_xfer/rogue-ra/rogue-ra.grades.txt file.

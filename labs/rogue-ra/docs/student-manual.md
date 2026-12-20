@@ -109,7 +109,7 @@ the defense task, so the defense is tested against a live attack:
 
 ### 4. Observe the effect (victim and monitor)
 
-In the **victim** terminal:
+In the **victim** terminal, after each type of attack, immediately run:
 
 ```bash
 ./check_victim.sh
@@ -130,14 +130,17 @@ The `own` variant produces `unknown_router`; the `redirect` variant also
 produces `rogue_prefix` and `rogue_dns`.  Alerts are stored as JSON lines in
 `~/.local/result/alerts.jsonl`.
 
-### 5. Defend the victim (attack still running)
+### 5. Defend the victim
 
-In the **victim** terminal:
+In the **victim** terminal, run:
 
 ```bash
 ./harden_host.sh
-./check_victim.sh
-tail -n 8 ~/.local/result/benign.log
+```
+
+Then follow the steps 3 and 4 again. Then run:
+
+```bash
 cat ~/.local/result/defense_status.txt
 ```
 

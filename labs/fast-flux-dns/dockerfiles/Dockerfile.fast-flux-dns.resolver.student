@@ -36,7 +36,7 @@ ENV APT_SOURCE $apt_source
 RUN /usr/bin/apt-source.sh
 #
 #  put package installation here, e.g.,
-RUN apt-get update && apt-get install -y --no-install-recommends unbound dnsutils
+RUN apt-get update && apt-get install -y --no-install-recommends unbound dnsutils tcpdump python3
 #
 #
 #

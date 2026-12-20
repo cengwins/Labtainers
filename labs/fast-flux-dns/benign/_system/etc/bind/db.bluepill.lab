@@ -1,10 +1,20 @@
-$TTL 3600
-@  IN SOA ns1.bluepill.lab. admin.bluepill.lab. (
-       2026111601 3600 600 86400 300 )
-   IN NS  ns1.bluepill.lab.
-ns1      IN A  192.0.2.2            ; the REAL IP of the benign container
-
-www     86400 IN A 198.51.100.10          ; stable: choose a long TTL (in seconds) and 1 IP
-cdn      300 IN A 198.51.100.20         ; CDN-like: a moderate TTL, and repeat this
-cdn      300 IN A 198.51.100.21        ;   line for each IP (try 3 lines)
-cdn      300 IN A 198.51.100.22
+; ---- legitimate names added for false-positive testing ----
+mail    3600 IN A 198.51.100.25
+api     600  IN A 198.51.100.26
+api     600  IN A 203.0.113.26
+; lb: load balancer, many IPs and low TTL, but only 2 networks
+lb      60   IN A 198.51.100.30
+lb      60   IN A 198.51.100.31
+lb      60   IN A 198.51.100.32
+lb      60   IN A 198.51.100.33
+lb      60   IN A 203.0.113.30
+lb      60   IN A 203.0.113.31
+lb      60   IN A 203.0.113.32
+lb      60   IN A 203.0.113.33
+; geo: geo-distributed CDN, 6 networks, but a normal TTL
+geo     300  IN A 198.18.1.10
+geo     300  IN A 198.18.2.10
+geo     300  IN A 198.18.3.10
+geo     300  IN A 198.18.4.10
+geo     300  IN A 198.18.5.10
+geo     300  IN A 198.18.6.10

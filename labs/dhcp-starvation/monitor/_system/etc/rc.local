@@ -1,0 +1,17 @@
+#!/bin/bash
+#
+# Monitor node -- passive evidence capture for the dhcp-starvation lab.
+# faux_init runs this after parameterization completes.
+#
+# The monitor does not participate in DHCP; it only sniffs the LAN and records
+# every DHCP packet to a pcap.  This pcap is the raw evidence used for the
+# experimental evaluation (ground-truth attack vs benign windows) and lets a
+# student inspect the full DISCOVER/OFFER/REQUEST/ACK handshakes offline.
+#
+# -w truncates on each boot, so every clean start yields a fresh capture.
+# setsid detaches tcpdump into its own session so it keeps running after this
+# script returns (unlike dnsmasq, tcpdump does not self-daemonize).
+mkdir -p /home/ubuntu/pcap
+setsid /usr/bin/tcpdump -i eth0 -n -s 0 -w /home/ubuntu/pcap/dhcp.pcap \
+    '(udp port 67 or udp port 68)' >/dev/null 2>&1 &
+exit 0

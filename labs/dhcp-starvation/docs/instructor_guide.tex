@@ -116,30 +116,29 @@ hostname. Expected effect: the lease table fills to \texttt{POOL\_SIZE} and new
 legitimate clients fail to obtain an address.
 
 \section{Reference Solution}
-The lab is a detection-\emph{tuning} exercise: \texttt{detector.py} ships with its
-three count thresholds unset (blank in \texttt{detector.conf}), so it stays silent
-until the student configures it. The intended path:
+The detector's three count thresholds are generated per instance by the server's
+\texttt{fixlocal.sh} (see \S\ref{sec:indiv}), so \texttt{detector.py} is scaled to
+each student's pool and client count and \emph{alerts out of the box}---there is no
+tuning step. The student runs the lab, confirms the detector fires on the attack
+but not on benign traffic, and evaluates it. The intended path:
 \begin{enumerate}[leftmargin=1.6em,itemsep=3pt]
   \item Start benign traffic (on \texttt{client}) and watch the detector (on
-    \texttt{server}); record the benign \texttt{rate}/\texttt{unique}/\texttt{new}
-    levels it reports:
+    \texttt{server}); it stays \emph{silent}, as benign traffic is below the
+    thresholds:
 \begin{lstlisting}
 sudo python3 traffic_gen.py --renew 15
 sudo python3 detector.py --verbose
 \end{lstlisting}
   \item Launch the attack (on \texttt{attacker}); observe the pool fill, then --- after
     it is full --- probe with a brand-new legitimate client (on \texttt{client}) and
-    see it denied. Record the attack-level \texttt{rate}/\texttt{unique}/\texttt{new}:
+    see it denied. The detector raises an \texttt{ALERT} as the score crosses $3/5$:
 \begin{lstlisting}
 sudo python3 attack.py
 sudo python3 traffic_gen.py --probe
 \end{lstlisting}
-  \item \textbf{Tune} \texttt{detector.conf}: set \texttt{MIN\_RATE},
-    \texttt{MIN\_UNIQUE}, \texttt{MIN\_NEW} between the benign and attack levels.
-    Re-run the detector; it should alert on the attack and stay silent on benign.
   \item Inspect the monitor pcap for the DORA exchanges and the jump in request
     volume/diversity.
-  \item Evaluate the tuned detector (on \texttt{server}), writing the verdict where
+  \item Evaluate the detector (on \texttt{server}), writing the verdict where
     assessment collects it:
 \begin{lstlisting}
 sudo python3 detector.py --once /var/log/dnsmasq.log \
@@ -150,19 +149,18 @@ sudo python3 analyze.py --csv /var/log/detector_windows.csv \
   \item Run \texttt{stoplab}, then \texttt{checkwork}; confirm the six objectives pass.
 \end{enumerate}
 
-\paragraph{Reference threshold values.}
-For an instance with benign count $B$, thresholds that work are
+\paragraph{Auto-generated threshold values.}
+\texttt{fixlocal.sh} writes, for an instance with benign count $B$,
 $\texttt{MIN\_RATE}=B+5$, $\texttt{MIN\_UNIQUE}=B+3$, $\texttt{MIN\_NEW}=B+2$
 (e.g.\ $15/13/12$ for $B=10$): comfortably above the benign level (at most $B$
-slowly paced clients) and below the attack burst. Any values in that band pass
-assessment; the point is that the student derives them by observation, not that
-they match these exactly. The lower edge of the band is real, not just
-theoretical: replaying the Scenario-B log with all-ones thresholds
-($\texttt{MIN\_RATE}=\texttt{MIN\_UNIQUE}=\texttt{MIN\_NEW}=1$) yields $24$ false
-positives across the benign windows, so objective~5 genuinely bounds the tuning
-from below.
+slowly paced clients) and below the attack burst. The $+5/+3/+2$ margins are not
+arbitrary---the band has a real lower edge: replaying the Scenario-B log with
+all-ones thresholds ($\texttt{MIN\_RATE}=\texttt{MIN\_UNIQUE}=\texttt{MIN\_NEW}=1$)
+yields $24$ false positives across the benign windows, so thresholds set at or near
+the benign level would break objective~5. Deriving them from $B$ keeps that margin
+on every instance.
 
-\paragraph{Detector design (the ``solution'').}
+\paragraph{Detector design.}
 \texttt{detector.py} follows the \texttt{dnsmasq} log over a sliding window
 (default $10$\,s, evaluated every $2$\,s) and computes five behavioural features,
 scoring one point per feature over threshold; an alert fires (edge-triggered) at
@@ -174,24 +172,26 @@ $\ge 3/5$.
 \toprule
 \textbf{Feature} & \textbf{Threshold} & \textbf{Rationale} \\
 \midrule
-\texttt{req\_rate}      & student (ref.\ $B+5$) & flood sends far more req/window \\
-\texttt{unique\_chaddr} & student (ref.\ $B+3$) & many distinct forged clients \\
-\texttt{new\_chaddr}    & student (ref.\ $B+2$) & forged clients are all new \\
+\texttt{req\_rate}      & auto ($B+5$) & flood sends far more req/window \\
+\texttt{unique\_chaddr} & auto ($B+3$) & many distinct forged clients \\
+\texttt{new\_chaddr}    & auto ($B+2$) & forged clients are all new \\
 \texttt{entropy}        & $4.0$ bits (fixed) & diverse chaddr distribution \\
 \texttt{pool\_util}     & $0.8$ (fixed) & pool nearly/fully leased \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The three count thresholds are set by the student in \texttt{detector.conf}; a
-blank value is treated as infinite so that feature never fires (hence the detector
-is silent out of the box). The detector never reads the MAC prefix, hostname or any
+The three count thresholds are written per instance by \texttt{fixlocal.sh} into
+\texttt{detector.conf} (marked auto-generated, not student-edited);
+\texttt{detector.py} reads them there and falls back to the same
+\texttt{BENIGN\_COUNT}-derived values if the file is absent, so it always has
+working thresholds. The detector never reads the MAC prefix, hostname or any
 identity field---only behaviour---so it is a genuine anomaly detector, not a
 signature. The offline \texttt{-{}-once} mode replays a saved log faithfully
 (reconstructing pool utilisation from \textsc{ack}/\textsc{release}) and
 \texttt{-{}-csv} emits the per-window series that \texttt{analyze.py} scores.
 
-\section{Individualization}
+\section{Individualization}\label{sec:indiv}
 \texttt{config/parameter.config} draws two seeded parameters per student:
 \texttt{POOL\_SIZE}~($40\text{--}80$) and \texttt{BENIGN\_COUNT}~($10\text{--}15$),
 substituted into each container's \verb|/home/ubuntu/lab_params|.
@@ -199,26 +199,30 @@ substituted into each container's \verb|/home/ubuntu/lab_params|.
 \begin{itemize}[leftmargin=1.5em,itemsep=1pt]
   \item the \texttt{dnsmasq} range \texttt{.20..(.20+POOL\_SIZE$-$1)};
   \item the attack cap \texttt{ATTACK\_COUNT = POOL\_SIZE $-$ BENIGN\_COUNT $+$ 5};
+  \item the detector's three count thresholds
+    \texttt{MIN\_RATE=BENIGN\_COUNT+5}, \texttt{MIN\_UNIQUE=BENIGN\_COUNT+3},
+    \texttt{MIN\_NEW=BENIGN\_COUNT+2}, written to \verb|detector.conf| (marked
+    auto-generated; the student does not edit it);
   \item \texttt{POOL\_SIZE} and \texttt{BENIGN\_COUNT} recorded in
     \verb|lab_defaults| (the detector uses \texttt{POOL\_SIZE} for the
-    pool-utilisation feature).
+    pool-utilisation feature and \texttt{BENIGN\_COUNT} as the threshold fallback).
 \end{itemize}
-The detector's three count thresholds are deliberately \emph{not} written by
-\texttt{fixlocal.sh}: choosing them is the student task (done in
-\texttt{detector.conf}). Because the correct band depends on \texttt{BENIGN\_COUNT},
-different instances require different thresholds---so a student cannot reuse a
-classmate's values. The ranges guarantee
+Because the thresholds are derived from \texttt{BENIGN\_COUNT}, each instance gets a
+detector scaled to its own benign population---nothing is hardcoded to a single
+$50/10$ setup, and the per-instance pool size, client count, range and attack cap
+all differ between students. The ranges guarantee
 \texttt{POOL\_SIZE}~$\ge$~\texttt{BENIGN\_COUNT}~$+$~headroom (worst case
 $40\ge 15+25$): benign clients alone can never exhaust the pool. The instance used
 for the results below drew \texttt{POOL\_SIZE}=44, \texttt{BENIGN\_COUNT}=10 (hence
-range \texttt{.20--.63}, \texttt{ATTACK\_COUNT}=39, reference thresholds $15/13/12$).
+range \texttt{.20--.63}, \texttt{ATTACK\_COUNT}=39, thresholds $15/13/12$).
 
 \section{Automated Assessment}
 Six objectives are checked at \texttt{stoplab}/\texttt{checkwork} via
 \texttt{goals.config} (how to judge) and \texttt{results.config} (what to read from
-the collected artifacts). Objectives~4 and~5 grade the student's tuning and bound
-the correct answer from both sides; objective~6 guards objective~5 by requiring the
-evaluation to have scored enough benign traffic.
+the collected artifacts). Objectives~4 and~5 verify that the per-instance detector
+both fires on the attack (\verb|detected=true|) and stays quiet on benign traffic
+(\verb|FP=0|); objective~6 guards objective~5 by requiring the evaluation to have
+scored enough benign traffic.
 
 \begin{table}[h]
 \centering
@@ -244,10 +248,11 @@ only when a forged client meets a \emph{full} pool, which the attack must cause
 truly drained, not merely that packets arrived. \texttt{dos\_observed} needs the
 student's \verb|--probe| (a brand-new \texttt{02:bb} client) \emph{after}
 exhaustion---an already-leased client would just renew. The detector metrics are
-produced by \texttt{analyze.py} on the tuned detector (Reference Solution, step~5):
-too-high thresholds miss the attack (objective~4 fails, \verb|detected=false|),
-too-low raise false alarms (objective~5 fails, \verb|FP>0|); only a good band
-passes both. \texttt{benign\_traffic\_generated} is instance-safe since every
+produced by \texttt{analyze.py} (Reference Solution, step~4) on the per-instance
+detector: objective~4 confirms it fired on the attack (\verb|detected=true|) and
+objective~5 that it raised no false alarm on benign windows (\verb|FP=0|). Because
+the thresholds are auto-scaled to \texttt{BENIGN\_COUNT}, a correctly built
+instance passes both. \texttt{benign\_traffic\_generated} is instance-safe since every
 instance has \texttt{BENIGN\_COUNT}$\ge 10$ clients leasing ($>8$). Expected
 \texttt{checkwork} output (all pass):
 
@@ -328,12 +333,11 @@ low (Scenario~A).
   \item \textbf{Trust in the student-produced verdict.} The detector metrics in
     \verb|detector_metrics.json| are produced by the student-run \texttt{analyze.py}
     and checked with simple \texttt{grep}-style tests. A student with root in the
-    container could forge the file, or quietly make \texttt{detector.py} key on the
+    container could forge the file, or edit \texttt{detector.py} to key on the
     \texttt{02:aa} prefix instead of behaviour, and still pass objectives~4--6. This
-    is acceptable for a teaching exercise---the goal is to practise tuning, not to
-    withstand a cheating student---but an instructor grading for credit should read
-    the submitted \texttt{detector.conf}/\texttt{detector.py} rather than trust the
-    metrics alone.
+    is acceptable for a teaching exercise, but an instructor grading for credit
+    should read the submitted \texttt{detector.py} and the collected
+    \texttt{detector.conf} rather than trust the metrics alone.
   \item \textbf{Instance-dependent benign margin.} \texttt{benign\_traffic\_generated}
     uses a fixed threshold ($>8$ leases) so that it holds for every instance, but
     that makes it proportionally stricter for small instances: it demands $9$ of
@@ -348,16 +352,16 @@ low (Scenario~A).
     in \texttt{dnsmasq.conf} and run the attack fast (\texttt{gap=0}); without
     \texttt{no-ping} the ping-check delays the first \textsc{offer}s and makes the
     onset timing nondeterministic between runs.
-  \item \textbf{Detector never alerts (even during the attack).} Expected before
-    tuning: the count thresholds in \texttt{detector.conf} are blank (treated as
-    infinite). The student must set \texttt{MIN\_RATE}/\texttt{MIN\_UNIQUE}/\texttt{MIN\_NEW}.
-    Also run with \texttt{sudo} and confirm the attack produced \texttt{02:aa} traffic.
+  \item \textbf{Detector never alerts during the attack.} Confirm
+    \texttt{detector.conf} was auto-generated (it should hold numeric
+    \texttt{MIN\_RATE}/\texttt{MIN\_UNIQUE}/\texttt{MIN\_NEW}, which
+    \texttt{fixlocal.sh} writes from \texttt{BENIGN\_COUNT}); run the detector with
+    \texttt{sudo}; and confirm the attack actually produced \texttt{02:aa} traffic
+    and ran fast (\texttt{gap=0}).
   \item \textbf{\texttt{detector\_detected\_attack} / \texttt{detector\_no\_false\_alarms}
     blank in \texttt{checkwork}.} The student must run \texttt{analyze.py} with
     \verb|--json /var/log/detector_metrics.json| (under \texttt{/var} so it is
-    collected). ``detected'' needs a workable (not too-high) tuning; ``no false
-    alarms'' needs thresholds that are not too low, evaluated over a log that
-    includes benign windows.
+    collected), over a log that includes both the attack and a benign stretch.
   \item \textbf{Pool pre-exhausted on start.} The server's \texttt{rc.local} clears
     the lease file at boot; if a stale lease file persists, rebuild.
   \item \textbf{Scoring undefined for benign-only.} Precision/recall/$F_1$ are

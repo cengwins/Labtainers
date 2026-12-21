@@ -234,16 +234,17 @@ the same five features from a saved log---rebuilding pool utilisation over time
 from \textsc{ack}/\textsc{release} lines---and, with \texttt{-{}-csv}, emits one
 row per window: the time series consumed by the evaluation.
 
-\paragraph{The detector as a tuning exercise.}
-As a laboratory task the three count thresholds are not preset: they are left
-blank in a \texttt{detector.conf} file for the student to choose after observing
-the benign baseline and the attack (an unset threshold is treated as infinite, so
-the detector is silent until configured). This turns the lab into a detection
-\emph{tuning} exercise in the style of the repository's \texttt{snort} lab, and the
-automated assessment grades whether the student's thresholds catch the attack
-without false alarms. The entropy and pool-utilisation thresholds are fixed. The
-reference configuration evaluated below uses $\texttt{MIN\_RATE}=B+5$,
-$\texttt{MIN\_UNIQUE}=B+3$, $\texttt{MIN\_NEW}=B+2$ for benign count $B$.
+\paragraph{Per-instance thresholds.}
+The three count thresholds are not hand-picked: the server's \texttt{fixlocal.sh}
+derives them from the instance's \texttt{BENIGN\_COUNT}
+($\texttt{MIN\_RATE}=B+5$, $\texttt{MIN\_UNIQUE}=B+3$, $\texttt{MIN\_NEW}=B+2$ for
+benign count $B$) and writes them to \texttt{detector.conf} at lab start, so the
+detector is scaled to each student's pool and client count and alerts out of the
+box. The $+5/+3/+2$ margins place the thresholds above the benign level (at most
+$B$ slowly paced clients) and below the attack burst; the entropy and
+pool-utilisation thresholds are fixed. \texttt{detector.py} falls back to the same
+\texttt{BENIGN\_COUNT}-derived values if the file is absent, so it always has
+working thresholds.
 
 \section{Experimental Methodology}
 We pose three measurable questions aligned with the detection goal:
@@ -343,7 +344,7 @@ $0.20$.}
 \paragraph{Automated assessment.}
 Independently of the offline scoring, the Labtainers assessment mechanism checks
 six objectives at \texttt{stoplab}/\texttt{checkwork}; all six pass (\texttt{Y})
-on the evaluated instance with the reference tuning:
+on the evaluated instance with the auto-generated thresholds:
 \begin{enumerate}[leftmargin=1.6em]
   \item \textbf{Attack drained the pool} --- a forged (\texttt{02:aa}) client was
     refused an address (``no address available''), which only occurs once the pool
@@ -352,18 +353,18 @@ on the evaluated instance with the reference tuning:
     leases held.
   \item \textbf{Denial of service observed} --- a brand-new legitimate
     (\texttt{02:bb}) client was refused an address after exhaustion.
-  \item \textbf{Detector detected the attack} --- the student's tuned detector
+  \item \textbf{Detector detected the attack} --- the per-instance detector
     reports \texttt{detected=true} in its evaluation metrics.
-  \item \textbf{No false alarms} --- the tuned detector reports \texttt{FP}$=0$ on
-    benign windows (thresholds not set too low).
+  \item \textbf{No false alarms} --- the detector reports \texttt{FP}$=0$ on
+    benign windows.
   \item \textbf{Enough benign traffic scored} --- more than $20$ benign windows were
     examined, so the no-false-alarm result was earned against real benign activity
     rather than a short or attack-only log.
 \end{enumerate}
 Objectives~1 and~3 assert the attack's effect (pool exhaustion and a concrete
-denial), objectives~4 and~5 grade the student's threshold tuning by bounding the
-correct answer from both sides, and objective~6 guards objective~5 against a
-vacuous pass.
+denial), objectives~4 and~5 confirm the per-instance detector both fires on the
+attack and stays quiet on benign traffic, and objective~6 guards objective~5
+against a vacuous pass.
 
 \section{Discussion and Limitations}
 The detector's strong precision follows directly from two design choices: deriving

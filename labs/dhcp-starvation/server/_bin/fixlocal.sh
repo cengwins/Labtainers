@@ -23,12 +23,26 @@ echo "$PASSWORD" | sudo -S sed -i \
   /etc/dnsmasq.conf
 
 # Record the instance parameters for the detector (POOL_SIZE drives the
-# pool-utilisation feature) and for reference.  The three COUNT thresholds are
-# deliberately NOT written here: choosing them is the student's task, done in
-# detector.conf.  (For reference, values that work are MIN_RATE=BENIGN_COUNT+5,
-# MIN_UNIQUE=BENIGN_COUNT+3, MIN_NEW=BENIGN_COUNT+2.)
+# pool-utilisation feature) and for reference.
 cat > /home/$CUSER/lab_defaults <<EOF
 POOL_SIZE=$POOL_SIZE
 BENIGN_COUNT=$BENIGN_COUNT
+EOF
+
+# Derive the detector's three COUNT thresholds from BENIGN_COUNT, scaled to this
+# instance -- comfortably above the benign level (at most BENIGN_COUNT slowly
+# paced clients) and below the attack burst.  Written here (not chosen by the
+# student) so the detector is correctly scaled per instance and alerts out of
+# the box.  Same pattern as ATTACK_COUNT and the dnsmasq range above.
+MIN_RATE=$(( BENIGN_COUNT + 5 ))
+MIN_UNIQUE=$(( BENIGN_COUNT + 3 ))
+MIN_NEW=$(( BENIGN_COUNT + 2 ))
+cat > /home/$CUSER/detector.conf <<EOF
+# detector.conf -- per-window count thresholds for detector.py
+# AUTO-GENERATED per instance by fixlocal.sh from BENIGN_COUNT; do not edit.
+# (MIN_RATE=BENIGN_COUNT+5, MIN_UNIQUE=BENIGN_COUNT+3, MIN_NEW=BENIGN_COUNT+2)
+MIN_RATE=$MIN_RATE
+MIN_UNIQUE=$MIN_UNIQUE
+MIN_NEW=$MIN_NEW
 EOF
 exit 0

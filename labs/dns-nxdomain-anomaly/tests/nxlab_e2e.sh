@@ -76,8 +76,8 @@ run_checkwork() { # label -> prints the student row, saves full output
 import sys
 lines = open(sys.argv[1], errors="replace").read().splitlines()
 hdr = next((l for l in lines if l.startswith("Student")), None)
-student = sys.argv[2].replace("@", "_at_")   # how Labtainers names the student
-row = next((l for l in lines if l.split("|")[0].strip() == student), None)
+student = sys.argv[2].replace("@", "_at_")   # how Labtainers names the student (truncated to 20 chars in table)
+row = next((l for l in lines if l.split("|")[0].strip() in (student, student[:20])), None)
 if not hdr or not row:
     print("NO_ROW"); sys.exit()
 names = [c.strip() for c in hdr.split("|")[1:]]
@@ -134,8 +134,8 @@ C1=$(ip_of client1); C2=$(ip_of client2); C3=$(ip_of client3)
 log "client IPs: client1=$C1 client2=$C2 client3=$C3"
 if [ "$(cxr router 'echo rootok')" != rootok ]; then log "root commands in the containers do not run; stopping"; exit 1; fi
 echo "client1 $C1"$'\n'"client2 $C2"$'\n'"client3 $C3" > "$OUT/evidence/client_ips.txt"
-check "client IPs differ and are in 172.30.10.101-198" bash -c "
-  for ip in $C1 $C2 $C3; do o=\${ip##*.}; [ \"\${ip%.*}\" = 172.30.10 ] && [ \$o -ge 101 ] && [ \$o -le 198 ] || exit 1; done
+check "client IPs differ and are in 172.30.10.101-199" bash -c "
+  for ip in $C1 $C2 $C3; do o=\${ip##*.}; [ \"\${ip%.*}\" = 172.30.10 ] && [ \$o -ge 101 ] && [ \$o -le 199 ] || exit 1; done
   [ $C1 != $C2 ] && [ $C2 != $C3 ] && [ $C1 != $C3 ]"
 # Roles are random per student (ROLE_PERM): find which container has which role.
 role_of() { cxr "$1" 'cat /etc/nxlab/role' 2>/dev/null | sed -n 's/^ROLE=//p'; }

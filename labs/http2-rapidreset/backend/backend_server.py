@@ -99,7 +99,7 @@ def main():
     parser.add_argument(
         "--max-workers",
         type=int,
-        default=32,  # [RANDOM] Bounded 32-thread worker pool (0 = unlimited threads)
+        default=256,  # [RANDOM] Bounded 256-thread worker pool (0 = unlimited threads)
         help="Max concurrent worker threads (0 = unlimited)",
     )
     args = parser.parse_args()

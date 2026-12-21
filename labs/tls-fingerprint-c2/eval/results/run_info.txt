@@ -1,0 +1,4 @@
+date: 2026-12-21T23:11:13+03:00
+interval: 3 s, count: 20, benign update interval: 6 s
+cv thresholds: 0.1 0.2 0.3 0.5 (+ 0.3 with trusted webserver)
+gateway interface: eth0

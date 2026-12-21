@@ -1,18 +1,11 @@
 #!/bin/bash
-#
-#  This script will be run after parameterization has completed, e.g., 
-#  use this to compile source code that has been parameterized.
-#  The container user password will be passed as the first argument,
-#  (the user ID is the second parameter)
-#  If this script is to use sudo and the sudoers for the lab
-#  does not permit nopassword, then use:
-#  echo $1 | sudo -S the-command
-#
-#  If you issue commands herein to start services, and those services
-#  have unit files prescribing their being started after the
-#  waitparam.service, then first create the flag directory that
-#  waitparam sleeps on:
-#
-#   PERMLOCKDIR=/var/labtainer/did_param
-#   echo $1 | sudo -S mkdir -p "$PERMLOCKDIR"
-
+sudo mkdir -p /etc/c2 /var/log/c2
+sudo chmod 777 /var/log/c2
+if [ ! -f /etc/c2/c2.pem ]; then
+    sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+        -subj "/CN=cdn-update.lab" \
+        -keyout /etc/c2/c2.key -out /etc/c2/c2.pem >/dev/null 2>&1
+    sudo chmod 644 /etc/c2/c2.key
+fi
+sudo systemctl enable c2.service >/dev/null 2>&1
+sudo systemctl restart c2.service

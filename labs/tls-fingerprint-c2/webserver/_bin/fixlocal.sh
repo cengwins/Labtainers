@@ -1,18 +1,11 @@
 #!/bin/bash
-#
-#  This script will be run after parameterization has completed, e.g., 
-#  use this to compile source code that has been parameterized.
-#  The container user password will be passed as the first argument,
-#  (the user ID is the second parameter)
-#  If this script is to use sudo and the sudoers for the lab
-#  does not permit nopassword, then use:
-#  echo $1 | sudo -S the-command
-#
-#  If you issue commands herein to start services, and those services
-#  have unit files prescribing their being started after the
-#  waitparam.service, then first create the flag directory that
-#  waitparam sleeps on:
-#
-#   PERMLOCKDIR=/var/labtainer/did_param
-#   echo $1 | sudo -S mkdir -p "$PERMLOCKDIR"
-
+sudo mkdir -p /etc/nginx/certs
+if [ ! -f /etc/nginx/certs/web.pem ]; then
+    sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+        -subj "/CN=www.example.lab" \
+        -keyout /etc/nginx/certs/web.key -out /etc/nginx/certs/web.pem >/dev/null 2>&1
+fi
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo ln -sf /etc/nginx/sites-available/lab.conf /etc/nginx/sites-enabled/lab.conf
+sudo systemctl enable nginx >/dev/null 2>&1
+sudo systemctl restart nginx

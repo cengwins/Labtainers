@@ -108,24 +108,37 @@ hostname. Expected effect: the lease table fills to \texttt{POOL\_SIZE} and new
 legitimate clients fail to obtain an address.
 
 \section{Reference Solution}
-The intended student path:
+The lab is a detection-\emph{tuning} exercise: \texttt{detector.py} ships with its
+three count thresholds unset (blank in \texttt{detector.conf}), so it stays silent
+until the student configures it. The intended path:
 \begin{enumerate}[leftmargin=1.6em,itemsep=1pt]
-  \item Start benign traffic on the client (\verb|sudo python3 traffic_gen.py|);
-    confirm calm lease acquisition.
-  \item Launch the attack on the attacker (\verb|sudo python3 attack.py|); observe
-    the pool fill and a fresh client (\verb|traffic_gen.py -n 1|) fail.
-  \item Run the detector on the server (\verb|sudo python3 detector.py --verbose|);
-    observe silence on benign traffic and an \texttt{ALERT} during the attack.
+  \item Start benign traffic (\verb|sudo python3 traffic_gen.py --renew 15|) and run
+    \verb|sudo python3 detector.py --verbose|; record benign \texttt{rate}/\texttt{unique}/\texttt{new}.
+  \item Launch the attack (\verb|sudo python3 attack.py|); observe the pool fill
+    and a brand-new legitimate client be denied (\verb|traffic_gen.py --probe|),
+    and record attack-level \texttt{rate}/\texttt{unique}/\texttt{new}.
+  \item \textbf{Tune} \texttt{detector.conf}: set \texttt{MIN\_RATE},
+    \texttt{MIN\_UNIQUE}, \texttt{MIN\_NEW} between the benign and attack levels.
+    Re-run the detector; it should alert on the attack and stay silent on benign.
   \item Inspect the monitor pcap for the DORA exchanges and the jump in request
     volume/diversity.
-  \item Score the detector offline:
+  \item Evaluate the tuned detector, writing the verdict where assessment collects it:
 \begin{lstlisting}
-sudo python3 detector.py --once /var/log/dnsmasq.log --csv windows.csv
-python3 analyze.py --csv windows.csv --log /var/log/dnsmasq.log \
-        --out labeled.csv --json metrics.json
+sudo python3 detector.py --once /var/log/dnsmasq.log \
+        --csv /var/log/detector_windows.csv
+sudo python3 analyze.py --csv /var/log/detector_windows.csv \
+        --log /var/log/dnsmasq.log --json /var/log/detector_metrics.json
 \end{lstlisting}
-  \item \verb|stoplab| then \verb|checkwork|; confirm the three objectives pass.
+  \item \verb|stoplab| then \verb|checkwork|; confirm the four objectives pass.
 \end{enumerate}
+
+\paragraph{Reference threshold values.}
+For an instance with benign count $B$, thresholds that work are
+$\texttt{MIN\_RATE}=B+5$, $\texttt{MIN\_UNIQUE}=B+3$, $\texttt{MIN\_NEW}=B+2$
+(e.g.\ $15/13/12$ for $B=10$): comfortably above the benign level (at most $B$
+slowly paced clients) and below the attack burst. Any values in that band pass
+assessment; the point is that the student derives them by observation, not that
+they match these exactly.
 
 \paragraph{Detector design (the ``solution'').}
 \texttt{detector.py} follows the \texttt{dnsmasq} log over a sliding window
@@ -139,22 +152,22 @@ $\ge 3/5$.
 \toprule
 \textbf{Feature} & \textbf{Threshold} & \textbf{Rationale} \\
 \midrule
-\texttt{req\_rate}      & \texttt{BENIGN\_COUNT}+5 & flood sends far more req/window \\
-\texttt{unique\_chaddr} & \texttt{BENIGN\_COUNT}+3 & many distinct forged clients \\
-\texttt{new\_chaddr}    & \texttt{BENIGN\_COUNT}+2 & forged clients are all new \\
-\texttt{entropy}        & $4.0$ bits & diverse chaddr distribution \\
-\texttt{pool\_util}     & $0.8$ & pool nearly/fully leased \\
+\texttt{req\_rate}      & student (ref.\ $B+5$) & flood sends far more req/window \\
+\texttt{unique\_chaddr} & student (ref.\ $B+3$) & many distinct forged clients \\
+\texttt{new\_chaddr}    & student (ref.\ $B+2$) & forged clients are all new \\
+\texttt{entropy}        & $4.0$ bits (fixed) & diverse chaddr distribution \\
+\texttt{pool\_util}     & $0.8$ (fixed) & pool nearly/fully leased \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The count thresholds are derived from \texttt{BENIGN\_COUNT} so benign traffic
-(at most \texttt{BENIGN\_COUNT} slowly paced clients) stays below them with a fixed
-margin, while the attack burst exceeds them. The detector never reads the MAC
-prefix, hostname or any identity field---only behaviour---so it is a genuine
-anomaly detector, not a signature. The offline \texttt{-{}-once} mode replays a
-saved log faithfully (reconstructing pool utilisation from \textsc{ack}/\textsc{release})
-and \texttt{-{}-csv} emits the per-window series that \texttt{analyze.py} scores.
+The three count thresholds are set by the student in \texttt{detector.conf}; a
+blank value is treated as infinite so that feature never fires (hence the detector
+is silent out of the box). The detector never reads the MAC prefix, hostname or any
+identity field---only behaviour---so it is a genuine anomaly detector, not a
+signature. The offline \texttt{-{}-once} mode replays a saved log faithfully
+(reconstructing pool utilisation from \textsc{ack}/\textsc{release}) and
+\texttt{-{}-csv} emits the per-window series that \texttt{analyze.py} scores.
 
 \section{Individualization}
 \texttt{config/parameter.config} draws two seeded parameters per student:
@@ -164,46 +177,66 @@ substituted into each container's \verb|/home/ubuntu/lab_params|.
 \begin{itemize}[leftmargin=1.5em,itemsep=1pt]
   \item the \texttt{dnsmasq} range \texttt{.20..(.20+POOL\_SIZE$-$1)};
   \item the attack cap \texttt{ATTACK\_COUNT = POOL\_SIZE $-$ BENIGN\_COUNT $+$ 5};
-  \item detector thresholds \texttt{MIN\_RATE=B+5}, \texttt{MIN\_UNIQUE=B+3},
-    \texttt{MIN\_NEW=B+2} (written to \verb|lab_defaults|, read by all scripts).
+  \item \texttt{POOL\_SIZE} and \texttt{BENIGN\_COUNT} recorded in
+    \verb|lab_defaults| (the detector uses \texttt{POOL\_SIZE} for the
+    pool-utilisation feature).
 \end{itemize}
-The ranges guarantee \texttt{POOL\_SIZE}~$\ge$~\texttt{BENIGN\_COUNT}~$+$~headroom
-(worst case $40\ge 15+25$): benign clients alone can never exhaust the pool. The
-instance used for the results below drew \texttt{POOL\_SIZE}=44,
-\texttt{BENIGN\_COUNT}=10 (hence range \texttt{.20--.63}, \texttt{ATTACK\_COUNT}=39,
-thresholds $15/13/12$).
+The detector's three count thresholds are deliberately \emph{not} written by
+\texttt{fixlocal.sh}: choosing them is the student task (done in
+\texttt{detector.conf}). Because the correct band depends on \texttt{BENIGN\_COUNT},
+different instances require different thresholds---so a student cannot reuse a
+classmate's values. The ranges guarantee
+\texttt{POOL\_SIZE}~$\ge$~\texttt{BENIGN\_COUNT}~$+$~headroom (worst case
+$40\ge 15+25$): benign clients alone can never exhaust the pool. The instance used
+for the results below drew \texttt{POOL\_SIZE}=44, \texttt{BENIGN\_COUNT}=10 (hence
+range \texttt{.20--.63}, \texttt{ATTACK\_COUNT}=39, reference thresholds $15/13/12$).
 
 \section{Automated Assessment}
-Three objectives are checked at \texttt{stoplab}/\texttt{checkwork} via
+Five objectives are checked at \texttt{stoplab}/\texttt{checkwork} via
 \texttt{goals.config} (how to judge) and \texttt{results.config} (what to read from
-the collected artifacts). All thresholds hold across every parameter instance.
+the collected artifacts). Objectives~4 and~5 grade the student's tuning and bound
+the correct answer from both sides.
 
 \begin{table}[h]
 \centering
-\begin{tabular}{@{}p{3.3cm}p{5.1cm}p{4.4cm}@{}}
+\small
+\begin{tabular}{@{}p{3.1cm}p{5.4cm}p{3.6cm}@{}}
 \toprule
-\textbf{Objective} & \textbf{Result extracted (\texttt{results.config})} & \textbf{Goal test (\texttt{goals.config})} \\
+\textbf{Objective} & \textbf{Result extracted (\texttt{results.config})} & \textbf{Goal test} \\
 \midrule
-attack\_traffic\_generated & count of \texttt{02:aa} lines in \texttt{server:/var/log/dnsmasq.log} & \texttt{integer\_greater}, answer=20 \\
-detector\_raised\_alert & \texttt{CONTAINS ALERT} in \texttt{server:/var/log/detector\_alerts.log} & \texttt{is\_true} \\
-benign\_service\_operational & count of \texttt{02:bb} leases in \texttt{server:/var/lib/misc/dnsmasq.leases} & \texttt{integer\_greater}, answer=8 \\
+attack\_traffic\_generated & \texttt{FILE\_REGEX} \verb|02:aa...no address available| in \texttt{dnsmasq.log} (pool drained) & \texttt{is\_true} \\
+benign\_traffic\_generated & count of \texttt{02:bb} leases in \texttt{dnsmasq.leases} & \texttt{integer\_greater}, 8 \\
+dos\_observed & \texttt{FILE\_REGEX} \verb|02:bb...no address available| in \texttt{dnsmasq.log} (new client denied) & \texttt{is\_true} \\
+detector\_detected\_attack & \verb|"detected": true| in \texttt{detector\_metrics.json} & \texttt{is\_true} \\
+detector\_no\_false\_alarms & \verb|"FP": 0| in \texttt{detector\_metrics.json} & \texttt{is\_true} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\noindent Why these thresholds are instance-safe: the smallest instance (pool~40,
-benign~15) still drains $\sim\!25$ addresses at $\sim\!4$ log lines each
-($\gg 20$), while benign traffic produces \emph{no} \texttt{02:aa} lines; and every
-instance has \texttt{BENIGN\_COUNT}$\ge 10$ benign clients obtaining leases
-($> 8$). Expected \texttt{checkwork} output (all pass):
+\noindent \textbf{Why these are tight.} \texttt{attack\_traffic\_generated} fires
+only when a forged client meets a \emph{full} pool, which the attack must cause
+(its cap is just above the free capacity) and benign traffic cannot
+(\texttt{POOL\_SIZE}$\ge$\texttt{BENIGN\_COUNT}$+$headroom); it means the pool was
+truly drained, not merely that packets arrived. \texttt{dos\_observed} needs the
+student's \verb|--probe| (a brand-new \texttt{02:bb} client) \emph{after}
+exhaustion---an already-leased client would just renew. The detector metrics are
+produced by \texttt{analyze.py} on the tuned detector (Reference Solution, step~5):
+too-high thresholds miss the attack (objective~4 fails, \verb|detected=false|),
+too-low raise false alarms (objective~5 fails, \verb|FP>0|); only a good band
+passes both. \texttt{benign\_traffic\_generated} is instance-safe since every
+instance has \texttt{BENIGN\_COUNT}$\ge 10$ clients leasing ($>8$). Expected
+\texttt{checkwork} output (all pass):
 
 \begin{lstlisting}
-Student              | attack_traffic_ | detector_raised | benign_service_ | detector_alert |
-==================== | =============== | =============== | =============== | ============== |
-e...@metu.edu.       |               Y |               Y |               Y |              Y |
+Student          | attack_traffic_ | benign_traffic_ | dos_observed | detector_detect | detector_no_fal |
+================ | =============== | =============== | ============ | =============== | =============== |
+e...@metu.edu.   |               Y |               Y |            Y |               Y |               Y |
 \end{lstlisting}
 
-\noindent The \texttt{\# DOC:} lines in \texttt{goals.config} are surfaced by
+\noindent (\texttt{checkwork} also lists the underlying boolean results
+\texttt{forged\_denied}, \texttt{benign\_denied}, \texttt{student\_detected} and
+\texttt{student\_no\_fp}, likewise \texttt{Y}, as extra columns.) The
+\texttt{\# DOC:} lines in \texttt{goals.config} are surfaced by
 \texttt{checkwork}/\texttt{gradelab} as a human-readable description of each
 objective.
 
@@ -211,8 +244,18 @@ objective.
 Artifacts referenced by absolute path in \texttt{results.config} are gathered into
 each container's \verb|.local/result/<path>| at \texttt{stoplab}. Use paths under
 \texttt{/var} (as here): an absolute path under \verb|/home| is \emph{not} reliably
-collected there. The detector therefore writes its alert log to
-\verb|/var/log/detector_alerts.log|.
+collected there---hence the student writes \verb|detector_metrics.json| (and the
+alert log) under \texttt{/var/log}, and the server's \texttt{rc.local} clears those
+and the lease file at boot so a stale artifact from a previous run cannot satisfy a
+goal. The grep-style \texttt{CONTAINS} tests match the \texttt{json.dump(indent=2)}
+lines \verb|"detected": true| and \verb|"FP": 0|.
+
+\paragraph{A note on honest grading.}
+Objective~5 (no false alarms) is only meaningful if the evaluated log contains
+benign windows; the
+student instructions have benign traffic running throughout. An adversarial
+student who scored an attack-only log could pass vacuously---acceptable for this
+exercise, but an instructor may spot-check \verb|benign_windows| in the metrics.
 
 \section{Expected Experimental Results}
 Two scenarios on the evaluated instance (window $=10$\,s); from
@@ -261,13 +304,16 @@ low (Scenario~A).
   \item \textbf{Attack holds few leases / low recall.} Ensure \texttt{no-ping} is
     in \texttt{dnsmasq.conf} and run the attack fast (\texttt{gap=0}); the
     ping-check otherwise throttles \textsc{offer}s.
-  \item \textbf{Detector never alerts.} It must run with \texttt{sudo} (reads
-    \texttt{/var/log/dnsmasq.log}); confirm the attack actually produced
-    \texttt{02:aa} traffic and that thresholds match the instance (they are read
-    from \verb|lab_defaults|).
-  \item \textbf{\texttt{detector\_raised\_alert} blank in \texttt{checkwork}.}
-    The alert log must be under \texttt{/var/log} (see collection note); confirm an
-    \texttt{ALERT} line exists before \texttt{stoplab}.
+  \item \textbf{Detector never alerts (even during the attack).} Expected before
+    tuning: the count thresholds in \texttt{detector.conf} are blank (treated as
+    infinite). The student must set \texttt{MIN\_RATE}/\texttt{MIN\_UNIQUE}/\texttt{MIN\_NEW}.
+    Also run with \texttt{sudo} and confirm the attack produced \texttt{02:aa} traffic.
+  \item \textbf{\texttt{detector\_detected\_attack} / \texttt{detector\_no\_false\_alarms}
+    blank in \texttt{checkwork}.} The student must run \texttt{analyze.py} with
+    \verb|--json /var/log/detector_metrics.json| (under \texttt{/var} so it is
+    collected). ``detected'' needs a workable (not too-high) tuning; ``no false
+    alarms'' needs thresholds that are not too low, evaluated over a log that
+    includes benign windows.
   \item \textbf{Pool pre-exhausted on start.} The server's \texttt{rc.local} clears
     the lease file at boot; if a stale lease file persists, rebuild.
   \item \textbf{Scoring undefined for benign-only.} Precision/recall/$F_1$ are

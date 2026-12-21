@@ -25,9 +25,13 @@ signals here are exactly the starvation signature:
     pool_util     fraction of the address pool currently leased
 
 Each feature that exceeds its threshold contributes one point; an alert is
-raised when the score reaches --score (default 3 of 5).  Defaults are tuned
-for the locked baseline (10 benign clients, pool of 50) and are overridable
-so they can be parameterised per student later.
+raised when the score reaches --score (default 3 of 5).  The three count
+thresholds (rate, unique, new) are NOT preset: the student chooses them in
+detector.conf after observing the benign baseline and the attack.  Until a
+threshold is set it stays effectively infinite, so that feature never fires
+and the detector is silent out of the box -- tuning it is the lab task.  The
+entropy and pool-utilisation thresholds are fixed, and all are overridable on
+the command line.
 
 Offline replay (--once) is a FAITHFUL sliding replay, not a single verdict:
 it parses the real dnsmasq timestamp on each line, advances a synthetic clock
@@ -91,6 +95,36 @@ def _int(d, key, fallback):
         return int(d[key])
     except (KeyError, ValueError):
         return fallback
+
+
+# The three count thresholds are student-tuned (see detector.conf).  An unset
+# threshold is treated as UNSET (effectively infinite) so its feature never
+# fires and the detector stays silent until the student configures it.
+UNSET = 10**9
+
+
+def student_config():
+    """Read the student-tuned count thresholds from `detector.conf` beside this
+    script.  Blank or missing values are omitted (left unset)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "detector.conf")
+    d = {}
+    try:
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    v = v.strip()
+                    if v != "":
+                        d[k.strip()] = v
+    except OSError:
+        pass
+    return d
+
+
+def _thr_text(v):
+    """Human-readable threshold for --help: 'unset' when effectively infinite."""
+    return "unset" if v >= UNSET else str(v)
 
 
 def shannon_entropy(counts):
@@ -355,9 +389,13 @@ def main():
     # override, and the hardcoded fallbacks apply outside the parameterized lab.
     D = lab_defaults()
     pool_size = _int(D, "POOL_SIZE", 50)
-    min_rate = _int(D, "MIN_RATE", 15)
-    min_unique = _int(D, "MIN_UNIQUE", 15)
-    min_new = _int(D, "MIN_NEW", 12)
+    # The three count thresholds are the student's to tune in detector.conf
+    # (the lab task).  Unset -> UNSET (infinite), so the feature never fires and
+    # the detector stays silent until the student configures it.
+    C = student_config()
+    min_rate = _int(C, "MIN_RATE", UNSET)
+    min_unique = _int(C, "MIN_UNIQUE", UNSET)
+    min_new = _int(C, "MIN_NEW", UNSET)
 
     p = argparse.ArgumentParser(description="Server-side DHCP starvation detector")
     p.add_argument("--log", default=DEFAULT_LOG, help="dnsmasq log to follow")
@@ -368,10 +406,10 @@ def main():
     p.add_argument("--window", type=float, default=10.0, help="sliding window seconds (default 10)")
     p.add_argument("--tick", type=float, default=2.0, help="evaluation interval seconds (default 2)")
     p.add_argument("--pool-size", type=int, default=pool_size, help="DHCP pool size (default %d)" % pool_size)
-    # Per-window thresholds, derived from BENIGN_COUNT so benign never trips them.
-    p.add_argument("--min-rate", type=int, default=min_rate, help="req/window to flag rate (default %d)" % min_rate)
-    p.add_argument("--min-unique", type=int, default=min_unique, help="unique chaddrs to flag (default %d)" % min_unique)
-    p.add_argument("--min-new", type=int, default=min_new, help="new chaddrs to flag (default %d)" % min_new)
+    # Per-window count thresholds: student-tuned in detector.conf (unset until then).
+    p.add_argument("--min-rate", type=int, default=min_rate, help="req/window to flag rate (detector.conf: %s)" % _thr_text(min_rate))
+    p.add_argument("--min-unique", type=int, default=min_unique, help="unique chaddrs to flag (detector.conf: %s)" % _thr_text(min_unique))
+    p.add_argument("--min-new", type=int, default=min_new, help="new chaddrs to flag (detector.conf: %s)" % _thr_text(min_new))
     p.add_argument("--min-entropy", type=float, default=4.0, help="entropy bits to flag (default 4.0)")
     p.add_argument("--min-util", type=float, default=0.8, help="pool utilisation to flag (default 0.8)")
     p.add_argument("--score", type=int, default=3, help="points (of 5) to raise an alert (default 3)")

@@ -22,14 +22,13 @@ echo "$PASSWORD" | sudo -S sed -i \
   "s|^dhcp-range=.*|dhcp-range=192.168.1.${POOL_START},192.168.1.${POOL_END},1h|" \
   /etc/dnsmasq.conf
 
-# Detector thresholds derived from BENIGN_COUNT so benign traffic can never
-# reach them (benign has at most BENIGN_COUNT distinct clients) while the attack
-# burst does.  pool_util uses the actual POOL_SIZE.
+# Record the instance parameters for the detector (POOL_SIZE drives the
+# pool-utilisation feature) and for reference.  The three COUNT thresholds are
+# deliberately NOT written here: choosing them is the student's task, done in
+# detector.conf.  (For reference, values that work are MIN_RATE=BENIGN_COUNT+5,
+# MIN_UNIQUE=BENIGN_COUNT+3, MIN_NEW=BENIGN_COUNT+2.)
 cat > /home/$CUSER/lab_defaults <<EOF
 POOL_SIZE=$POOL_SIZE
 BENIGN_COUNT=$BENIGN_COUNT
-MIN_RATE=$(( BENIGN_COUNT + 5 ))
-MIN_UNIQUE=$(( BENIGN_COUNT + 3 ))
-MIN_NEW=$(( BENIGN_COUNT + 2 ))
 EOF
 exit 0

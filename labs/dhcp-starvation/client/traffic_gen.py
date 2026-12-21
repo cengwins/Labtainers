@@ -116,12 +116,31 @@ def main():
                         help="repeat all clients every RENEW seconds (default: run once)")
     parser.add_argument("--timeout", type=float, default=5.0,
                         help="seconds to wait for each server reply (default 5)")
+    parser.add_argument("--probe", action="store_true",
+                        help="one-shot: a single BRAND-NEW legitimate client "
+                             "(index DEFAULT_CLIENTS+1) tries once to obtain a "
+                             "lease, then exit.  Use it after the pool is drained "
+                             "to show a legitimate client is denied service.")
     args = parser.parse_args()
+
+    conf.checkIPaddr = False   # replies come from the server IP, sent to broadcast
+
+    if args.probe:
+        # A new client whose MAC was never leased before, so the server must
+        # allocate a fresh address -- which fails once the pool is exhausted.
+        idx = DEFAULT_CLIENTS + 1
+        mac = BENIGN_MAC_FMT % idx
+        result = dora(mac, args.timeout)
+        if result is not None:
+            ip, lease = result
+            log("probe %s: leased %s (%ss) -- a new client CAN still join" % (mac, ip, lease))
+            return 0
+        log("probe %s: DENIED (no address available) -- new client shut out" % mac)
+        return 2
 
     if not 1 <= args.clients <= 254:
         parser.error("--clients must be between 1 and 254")
 
-    conf.checkIPaddr = False   # replies come from the server IP, sent to broadcast
     macs = [BENIGN_MAC_FMT % i for i in range(1, args.clients + 1)]
 
     while True:

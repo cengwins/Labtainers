@@ -53,8 +53,9 @@ After completing this laboratory you should be able to:
     effect on legitimate clients.
   \item Distinguish, at the level of network behaviour, a flood of malicious DHCP
     requests from normal client activity.
-  \item Run and \emph{evaluate} a behavioural detector: measure how well it
-    separates attack from benign traffic and how quickly it reacts.
+  \item \emph{Tune} a behavioural detector: choose detection thresholds that
+    separate attack from benign traffic, and \emph{evaluate} how well they work
+    (precision, recall, detection delay).
   \item Reason about false positives, detection delay, and the conditions under
     which such a detector would fail.
 \end{itemize}
@@ -109,42 +110,64 @@ Each container opens its own terminal. You will mostly use the \texttt{server},
 read system logs must be run with \texttt{sudo}.
 
 \section{Tasks}
+The detector program (\texttt{detector.py}) on the server is deliberately
+\emph{untuned}: it measures five behavioural features per sliding window and
+alerts when at least three exceed their thresholds, but three of those
+thresholds---the request rate, the number of distinct client addresses, and the
+number of never-before-seen client addresses---are left blank in
+\texttt{detector.conf}. \textbf{Your job is to set them} so the detector catches
+the attack without raising false alarms on legitimate traffic. The other two
+thresholds (entropy and pool utilisation) are fixed for you.
 
 \subsection*{Task 1 --- Observe normal operation}
 On the \texttt{client}, start the benign traffic generator:
 \begin{lstlisting}
-sudo python3 traffic_gen.py
+sudo python3 traffic_gen.py --renew 15
 \end{lstlisting}
-On the \texttt{server}, watch the DHCP activity and the lease table:
-\begin{lstlisting}
-tail -f /var/log/dnsmasq.log
-cat /var/lib/misc/dnsmasq.leases
-\end{lstlisting}
-\textbf{Observe:} legitimate clients obtaining leases at a calm pace, and the
-number of leases held. Note roughly how much of the pool is in use.
-
-\subsection*{Task 2 --- Reproduce the attack}
-With benign traffic still running, launch the attack on the \texttt{attacker}:
-\begin{lstlisting}
-sudo python3 attack.py
-\end{lstlisting}
-\textbf{Observe:} the attack acquiring many leases in quick succession. Watch the
-lease table on the server fill up. Then try to obtain a lease as a \emph{new}
-legitimate client, e.g. on the client:
-\begin{lstlisting}
-sudo python3 traffic_gen.py -n 1
-\end{lstlisting}
-\textbf{Observe:} what happens to a legitimate client once the pool is exhausted.
-
-\subsection*{Task 3 --- Detect the attack}
-On the \texttt{server}, run the detector (ideally start it \emph{before} or during
-the attack):
+On the \texttt{server}, run the detector in verbose mode and watch the per-window
+feature values:
 \begin{lstlisting}
 sudo python3 detector.py --verbose
 \end{lstlisting}
-\textbf{Observe:} the detector staying silent during normal operation and raising
-an \texttt{ALERT} when the attack begins. The alert is also written to its alert
-log. Try running the detector during a benign-only period as well.
+Each line shows \texttt{rate}, \texttt{unique}, \texttt{new}, \texttt{H}
+(entropy) and \texttt{util} for that window. \textbf{Observe and write down} how
+high \texttt{rate}, \texttt{unique} and \texttt{new} get during \emph{normal}
+operation. Note that the detector stays silent---its count thresholds are not set
+yet.
+
+\subsection*{Task 2 --- Reproduce the attack}
+Leave benign traffic and the verbose detector running. On the \texttt{attacker}:
+\begin{lstlisting}
+sudo python3 attack.py
+\end{lstlisting}
+\textbf{Observe:} the attacker acquiring many leases in quick succession and the
+lease table on the server filling up. Once the pool is exhausted, check whether a
+\emph{brand-new} legitimate client can still join, using the probe (a fresh client
+that has never held a lease):
+\begin{lstlisting}
+sudo python3 traffic_gen.py --probe
+\end{lstlisting}
+It should be \textbf{denied} (``no address available'')---the concrete denial of
+service the attack causes. (A client that already holds a lease would simply renew
+it; only a new client exposes the exhaustion.) In the detector's verbose output,
+\textbf{write down} how high \texttt{rate}, \texttt{unique} and \texttt{new} get
+\emph{during the attack}. The detector is still silent---the thresholds are unset.
+
+\subsection*{Task 3 --- Tune the detector (main task)}
+On the \texttt{server}, edit \texttt{detector.conf} and set the three count
+thresholds to values that are \emph{above} the benign levels you saw in Task~1
+but \emph{below} the attack levels you saw in Task~2:
+\begin{lstlisting}
+nano detector.conf      # set MIN_RATE, MIN_UNIQUE, MIN_NEW
+\end{lstlisting}
+Re-run the detector and confirm the result:
+\begin{lstlisting}
+sudo python3 detector.py --verbose
+\end{lstlisting}
+\textbf{Goal:} the detector should now raise an \texttt{ALERT} once the attack
+starts but stay \emph{silent} during benign-only traffic. If it alerts on benign
+traffic, your thresholds are too low; if it never alerts during the attack, they
+are too high. Adjust and repeat until it separates the two cleanly.
 
 \subsection*{Task 4 --- Inspect the evidence}
 The \texttt{monitor} captures all DHCP packets. Inspect the capture (on the monitor):
@@ -154,30 +177,33 @@ sudo tcpdump -r /home/ubuntu/pcap/dhcp.pcap -n | less
 \textbf{Observe:} the full DORA exchanges, and the difference in volume and
 variety of client addresses between the benign and attack periods.
 
-\subsection*{Task 5 --- Evaluate the detector}
-The server provides a scoring script that replays the detector over a saved log
-and compares its per-window verdicts against ground truth:
+\subsection*{Task 5 --- Evaluate your tuned detector}
+A scoring script replays \emph{your} tuned detector over the saved log and
+compares its per-window verdicts against ground truth. Run it over a log that
+contains both benign and attack activity:
 \begin{lstlisting}
-# produce a per-window CSV from a saved log, then score it
-sudo python3 detector.py --once /var/log/dnsmasq.log --csv windows.csv
-python3 analyze.py --csv windows.csv --log /var/log/dnsmasq.log \
-        --out labeled.csv --json metrics.json
-cat metrics.json
+sudo python3 detector.py --once /var/log/dnsmasq.log \
+        --csv /var/log/detector_windows.csv
+sudo python3 analyze.py --csv /var/log/detector_windows.csv \
+        --log /var/log/dnsmasq.log --json /var/log/detector_metrics.json
+cat /var/log/detector_metrics.json
 \end{lstlisting}
 \textbf{Observe:} the confusion matrix (TP/FP/TN/FN) and the derived precision,
-recall, $F_1$, false-positive rate and detection delay. Compare a benign-only run
-with a benign-plus-attack run.
+recall, $F_1$, false-positive rate and detection delay for your thresholds. A
+good tuning reports the attack as \texttt{detected} with \texttt{FP} equal to
+zero. These are the values the automated assessment checks.
 
 \section{Expected Observations}
 \begin{itemize}[leftmargin=1.5em]
-  \item During normal operation the lease count stays small and the detector is
-    silent.
-  \item During the attack the lease table fills to the pool size and a new
-    legitimate client fails to obtain an address.
-  \item The detector alerts quickly once the attack starts, and does not alert on
-    benign-only traffic.
-  \item The scoring script reports high precision and a short detection delay for
-    the attack run, and no false positives for the benign run.
+  \item During normal operation the lease count stays small; \texttt{rate},
+    \texttt{unique} and \texttt{new} are low.
+  \item During the attack the lease table fills to the pool size, a new
+    legitimate client fails to obtain an address, and the three feature values
+    rise sharply.
+  \item With well-chosen thresholds the detector alerts quickly once the attack
+    starts and does not alert on benign-only traffic.
+  \item Your evaluation reports the attack as detected with no false positives;
+    thresholds set too low produce false positives, too high miss the attack.
 \end{itemize}
 
 \section{Questions to Answer}
@@ -190,12 +216,15 @@ with a benign-plus-attack run.
   \item The benign clients and the attacker both send ordinary DHCP requests.
     Which measurable properties of the traffic actually differ, and why do those
     differences let the detector separate them?
+  \item What values did you choose for \texttt{MIN\_RATE}, \texttt{MIN\_UNIQUE}
+    and \texttt{MIN\_NEW}, and why? What happens to the false-positive rate if you
+    set them too low, and to detection if you set them too high?
   \item From your evaluation, report the confusion matrix, precision, recall,
-    $F_1$ and detection delay for the attack scenario. Were there any
+    $F_1$ and detection delay for your tuned detector. Were there any
     misclassified windows? Explain where and why they occur.
-  \item Your instance has a particular pool size and benign-client count. How
-    would the detector have to adapt if those values were very different? What in
-    the lab makes it adapt automatically?
+  \item Your instance has a particular pool size and benign-client count, which
+    may differ from a classmate's. How did those values influence the thresholds
+    you chose? Could you simply reuse a classmate's thresholds? Why or why not?
   \item Describe an attack strategy that would \emph{evade} this detector. What
     would the attacker have to give up to do so?
   \item Propose one active defence (beyond detection) that would reduce the

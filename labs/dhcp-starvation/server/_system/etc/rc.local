@@ -10,5 +10,11 @@
 # empty when it starts.
 rm -f /var/lib/misc/dnsmasq.leases
 #
+# Also clear the detector's own outputs at boot, for the same reason: a stray
+# alert or an old metrics/CSV file from a previous run must not satisfy an
+# assessment goal.  The student regenerates these when they run the detector.
+rm -f /var/log/detector_alerts.log /var/log/detector_metrics.json \
+      /var/log/detector_windows.csv
+#
 /usr/sbin/dnsmasq --conf-file=/etc/dnsmasq.conf
 exit 0

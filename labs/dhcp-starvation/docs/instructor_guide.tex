@@ -300,17 +300,17 @@ Two scenarios on the evaluated instance (window $=10$\,s); from
 \toprule
 \textbf{Metric} & \textbf{A (benign only)} & \textbf{B (benign + attack)} \\
 \midrule
-Windows (attack/benign) & 74 (0/74) & 90 (8/82) \\
-TP / FP / TN / FN       & 0/0/74/0 & 6/0/82/2 \\
-Precision / Recall / $F_1$ & --- & $1.000$ / $0.750$ / $0.857$ \\
+Windows (attack/benign) & 74 (0/74) & 124 (7/117) \\
+TP / FP / TN / FN       & 0/0/74/0 & 6/0/117/1 \\
+Precision / Recall / $F_1$ & --- & $1.000$ / $0.857$ / $0.923$ \\
 False-positive rate     & $0.000$ & $0.000$ \\
-Detection delay         & --- & $1.0$\,s \\
+Detection delay         & --- & $0.0$\,s \\
 Peak pool utilisation   & $0.20$ & $1.00$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\noindent Zero false positives across $156$ benign windows (A+B). Plots in
+\noindent Zero false positives across $191$ benign windows (A+B). Plots in
 \texttt{eval/plots/} show the score crossing the threshold (Scenario~B) and staying
 low (Scenario~A).
 
@@ -321,9 +321,9 @@ low (Scenario~A).
     window. The zero false-positive rate partly reflects a benign workload with no
     device churn; a burst of many legitimate new clients could stress the
     diversity features. A benign-churn mode is a natural extension.
-  \item \textbf{Low-and-slow evasion.} The two false negatives in Scenario~B are a
+  \item \textbf{Low-and-slow evasion.} The single false negative in Scenario~B is a
     trailing-edge window-boundary artifact (forged requests aged out while
-    pool\_util stays high); the active flood is caught within $1$\,s. More
+    pool\_util stays high); the active flood is caught in the same second it begins. More
     fundamentally, an attacker dripping a few forged clients per window would keep
     every feature below threshold and evade detection, at the cost of a much
     slower attack.

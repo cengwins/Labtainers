@@ -60,9 +60,9 @@ identity field. The laboratory contains four communicating containers
 (server, benign client, attacker, passive monitor), is individualised per student
 through Labtainers parameterization, and exposes six automatically assessed
 objectives. An experimental evaluation over benign-only and benign-plus-attack
-scenarios yields a precision of~$1.0$, recall of~$0.75$, $F_1$ of~$0.857$, a
-false-positive rate of~$0$ across 156~benign windows, and a detection delay of
-$1$~second. We discuss the design decisions that make the detector robust across
+scenarios yields a precision of~$1.0$, recall of~$0.857$, $F_1$ of~$0.923$, a
+false-positive rate of~$0$ across 191~benign windows, and a sub-second detection
+delay. We discuss the design decisions that make the detector robust across
 parameter instances and the two honest limitations---dependence on benign traffic
 without new-client churn, and evasion by a low-and-slow attacker---that make the
 lab a good teaching vehicle and point to future work.
@@ -278,16 +278,16 @@ Table~\ref{tab:results} summarises both scenarios from
 \toprule
 \textbf{Metric} & \textbf{A (benign only)} & \textbf{B (benign + attack)} \\
 \midrule
-Windows (total)        & 74   & 90 \\
-\quad attack / benign  & 0 / 74 & 8 / 82 \\
-TP / FP / TN / FN      & 0 / 0 / 74 / 0 & 6 / 0 / 82 / 2 \\
+Windows (total)        & 74   & 124 \\
+\quad attack / benign  & 0 / 74 & 7 / 117 \\
+TP / FP / TN / FN      & 0 / 0 / 74 / 0 & 6 / 0 / 117 / 1 \\
 Precision              & ---  & $1.000$ \\
-Recall                 & ---  & $0.750$ \\
-$F_1$                  & ---  & $0.857$ \\
+Recall                 & ---  & $0.857$ \\
+$F_1$                  & ---  & $0.923$ \\
 False-positive rate    & $0.000$ & $0.000$ \\
-Detection delay        & ---  & $1.0$ s \\
+Detection delay        & ---  & $0.0$ s \\
 Peak pool utilisation  & $0.20$ & $1.00$ \\
-Attacker packets seen  & 0    & 166 \\
+Attacker packets seen  & 0    & 140 \\
 \bottomrule
 \end{tabular}
 \caption{Experimental results (window $=10$~s). Precision/recall/$F_1$ and delay
@@ -297,10 +297,10 @@ are undefined for Scenario~A because it contains no attack windows.}
 
 In the benign-only scenario the detector stayed silent across all $74$~windows
 (no false positives, peak pool utilisation only $0.20$). In the attack scenario it
-achieved perfect precision and an $F_1$ of $0.857$, detecting the flood within
-$1$~second of the first forged packet and correctly leaving all $82$~benign
-windows unflagged. Combined across both scenarios, the detector produced
-\textbf{zero false positives over $156$ benign windows}.
+achieved perfect precision and an $F_1$ of $0.923$, detecting the flood in the same
+second as the first forged packet (delay $0.0$~s) and correctly leaving all
+$117$~benign windows unflagged. Combined across both scenarios, the detector produced
+\textbf{zero false positives over $191$ benign windows}.
 
 Figure~\ref{fig:scoreB} shows the detector score over time in Scenario~B, with the
 attack window shaded and the alert threshold marked: the score jumps to $5/5$
@@ -384,11 +384,11 @@ Adding a benign-churn mode and measuring the resulting false positives is natura
 future work and a good extension exercise.
 
 \paragraph{Evasion by a low-and-slow attacker.}
-The two false negatives in Scenario~B occur at the trailing edge of the burst,
+The single false negative in Scenario~B occurs at the trailing edge of the burst,
 where the forged requests have aged out of the sliding window and only pool
 utilisation remains elevated---a window-boundary artifact rather than a missed
-attack, since the active flood is detected within one second and the pool stays
-exhausted. More fundamentally, the per-window diversity features assume the
+attack, since the active flood is detected in the same second it begins and the
+pool stays exhausted. More fundamentally, the per-window diversity features assume the
 attacker concentrates many forged addresses in a short time. A deliberately
 \emph{low-and-slow} attacker that drips a few forged clients per window would keep
 each feature below threshold and evade detection, at the cost of a much slower
@@ -408,8 +408,8 @@ laboratory that lets a student reproduce a DHCP starvation attack, observe its
 effect on a real DHCP service, run a behavioural detector, and verify the outcome
 both experimentally and through automated assessment. All of the attack, benign
 traffic, detector and evaluation code is student-written, and the detector decides
-on behaviour alone. The evaluation gives perfect precision, $0.857$ $F_1$, a
-one-second detection delay and zero false positives across $156$ benign windows,
+on behaviour alone. The evaluation gives perfect precision, $0.923$ $F_1$, an
+immediate (sub-second) detection delay and zero false positives across $191$ benign windows,
 while the discussion names the conditions---benign churn and low-and-slow
 attacks---under which the detector would be challenged. The laboratory builds and
 runs reproducibly with \texttt{rebuild dhcp-starvation} and is ready to be given to

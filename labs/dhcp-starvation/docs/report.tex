@@ -9,7 +9,10 @@
 % ---------------------------------------------------------------------------
 
 \usepackage[utf8]{inputenc}
+\usepackage{lmodern}
 \usepackage[T1]{fontenc}
+\input{glyphtounicode}
+\pdfgentounicode=1
 \usepackage[margin=1in]{geometry}
 \usepackage{booktabs}
 \usepackage{graphicx}
@@ -55,7 +58,7 @@ realistic benign DHCP activity, and ships a student-written behavioural detector
 that distinguishes the attack from legitimate traffic without inspecting any
 identity field. The laboratory contains four communicating containers
 (server, benign client, attacker, passive monitor), is individualised per student
-through Labtainers parameterization, and exposes five automatically assessed
+through Labtainers parameterization, and exposes six automatically assessed
 objectives. An experimental evaluation over benign-only and benign-plus-attack
 scenarios yields a precision of~$1.0$, recall of~$0.75$, $F_1$ of~$0.857$, a
 false-positive rate of~$0$ across 156~benign windows, and a detection delay of
@@ -339,7 +342,7 @@ $0.20$.}
 
 \paragraph{Automated assessment.}
 Independently of the offline scoring, the Labtainers assessment mechanism checks
-five objectives at \texttt{stoplab}/\texttt{checkwork}; all five pass (\texttt{Y})
+six objectives at \texttt{stoplab}/\texttt{checkwork}; all six pass (\texttt{Y})
 on the evaluated instance with the reference tuning:
 \begin{enumerate}[leftmargin=1.6em]
   \item \textbf{Attack drained the pool} --- a forged (\texttt{02:aa}) client was
@@ -353,10 +356,14 @@ on the evaluated instance with the reference tuning:
     reports \texttt{detected=true} in its evaluation metrics.
   \item \textbf{No false alarms} --- the tuned detector reports \texttt{FP}$=0$ on
     benign windows (thresholds not set too low).
+  \item \textbf{Enough benign traffic scored} --- more than $20$ benign windows were
+    examined, so the no-false-alarm result was earned against real benign activity
+    rather than a short or attack-only log.
 \end{enumerate}
 Objectives~1 and~3 assert the attack's effect (pool exhaustion and a concrete
-denial), while objectives~4 and~5 grade the student's threshold tuning, bounding
-the correct answer from both sides.
+denial), objectives~4 and~5 grade the student's threshold tuning by bounding the
+correct answer from both sides, and objective~6 guards objective~5 against a
+vacuous pass.
 
 \section{Discussion and Limitations}
 The detector's strong precision follows directly from two design choices: deriving

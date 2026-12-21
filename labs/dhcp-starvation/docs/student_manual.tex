@@ -8,7 +8,10 @@
 % ---------------------------------------------------------------------------
 
 \usepackage[utf8]{inputenc}
+\usepackage{lmodern}
 \usepackage[T1]{fontenc}
+\input{glyphtounicode}
+\pdfgentounicode=1
 \usepackage[margin=1in]{geometry}
 \usepackage{booktabs}
 \usepackage{xcolor}
@@ -133,7 +136,10 @@ Each line shows \texttt{rate}, \texttt{unique}, \texttt{new}, \texttt{H}
 (entropy) and \texttt{util} for that window. \textbf{Observe and write down} how
 high \texttt{rate}, \texttt{unique} and \texttt{new} get during \emph{normal}
 operation. Note that the detector stays silent---its count thresholds are not set
-yet.
+yet. Let the benign generator run for \textbf{at least one minute} of benign-only
+activity (and keep it running through the later tasks): the evaluation in Task~5
+needs a good stretch of benign traffic to score, and the assessment requires more
+than $20$ benign windows.
 
 \subsection*{Task 2 --- Reproduce the attack}
 Leave benign traffic and the verbose detector running. On the \texttt{attacker}:
@@ -191,7 +197,10 @@ cat /var/log/detector_metrics.json
 \textbf{Observe:} the confusion matrix (TP/FP/TN/FN) and the derived precision,
 recall, $F_1$, false-positive rate and detection delay for your thresholds. A
 good tuning reports the attack as \texttt{detected} with \texttt{FP} equal to
-zero. These are the values the automated assessment checks.
+zero. These are the values the automated assessment checks. Make sure the log you
+score covers both a substantial benign stretch (more than $20$ benign windows, as
+in Task~1) and the attack period, so the no-false-alarm result is earned against
+real benign traffic.
 
 \section{Expected Observations}
 \begin{itemize}[leftmargin=1.5em]

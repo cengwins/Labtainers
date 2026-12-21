@@ -19,6 +19,8 @@ The LAN (192.168.50.0/24) contains `victim` (.10), `benign-client` (.11), and th
 
 From the Labtainers student environment, run `rebuild dns-tunnel` on a source checkout. Use `labtainer dns-tunnel` to reopen an existing deployment. Use the `resolver` terminal unless a step names another host.
 
+**If `rebuild` is not found**, run `./bin/rebuild dns-tunnel` from `scripts/labtainer-student`. If the wrapper reports `/opt/labtainer/venv/bin/python` missing, set `LABTAINER_DIR` to the checkout root and use a Python environment with the Labtainers dependencies: `<venv>/bin/python bin/rebuild.py dns-tunnel`; use `bin/start.py` and `bin/stop.py` the same way.
+
 1. On `victim`, run `dig www.example.com A +noall +comments +answer`. Record the DNS status and address.
 2. On `resolver`, run `python3 ~/lab_check.py baseline`. This checks an ordinary name and a second, assigned name before any mitigation. Follow the reset procedure at the end if the baseline fails.
 3. Run `tail -n 20 /var/log/named/queries.log`. Compare client addresses and record types. Identify a query made by the background traffic generator.

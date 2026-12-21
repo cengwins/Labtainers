@@ -1,0 +1,12 @@
+mqtt
+iot
+publish-subscribe
+mosquitto
+intrusion detection
+ids
+network security
+eavesdropping
+command injection
+clientid takeover
+denial of service
+acl

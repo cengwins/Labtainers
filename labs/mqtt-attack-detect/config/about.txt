@@ -1,0 +1,2 @@
+Attack an insecure MQTT (IoT pub/sub) broker, detect the attacks with a
+protocol-aware IDS on a tapped network, then harden the broker and verify.

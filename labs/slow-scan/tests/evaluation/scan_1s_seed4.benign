@@ -1,0 +1,10 @@
+2026-12-19T23:14:22 activity=web dst=172.20.0.30 port=80 path=/ result=OK
+2026-12-19T23:14:26 activity=health dst=172.20.0.30 port=22 result=OK
+2026-12-19T23:14:26 activity=health dst=172.20.0.30 port=80 result=OK
+2026-12-19T23:14:26 activity=health dst=172.20.0.30 port=8395 result=OK
+2026-12-19T23:14:26 activity=health dst=172.20.0.30 port=9194 result=OK
+2026-12-19T23:14:26 activity=cluster dst=172.20.0.30 port=7001 result=OK
+2026-12-19T23:14:29 activity=web dst=172.20.0.30 port=80 path=/catalog.html result=OK
+2026-12-19T23:14:36 activity=web dst=172.20.0.30 port=80 path=/status.html result=OK
+2026-12-19T23:14:39 activity=ssh dst=172.20.0.30 port=22 result=OK
+2026-12-19T23:14:42 activity=web dst=172.20.0.30 port=80 path=/help.html result=OK

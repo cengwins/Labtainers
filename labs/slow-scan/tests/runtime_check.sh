@@ -8,8 +8,9 @@
 #
 #   --rebuild   run `rebuild slow-scan -f` first
 #   --no-scan   skip the fast scan (attacker, nmap 1-200): both detectors must alert
-#   --slow      also run a ~2.5 min slow scan from the CLIENT (13 closed ports,
-#               10 s apart): baseline must stay silent, proposed must alert
+#   --slow      also run a ~2.5 min slow scan from the attacker (two closed ports
+#               more than the student's threshold, 10 s apart), after a
+#               slowscan-reset: baseline must stay silent, proposed must alert
 #
 # The scans leave the detectors with state (one alert per source, then a
 # cooldown of one window). Restart with `labtainer -r slow-scan` before a demo.
@@ -285,17 +286,27 @@ if [ $do_scan = 1 ]; then
 fi
 
 if [ $do_slow = 1 ]; then
-    echo "== slow scan: client, 13 closed ports 10 s apart (~2.5 min) (Steps 4-5)"
-    dx client python3 -c "import socket, time
-for i, p in enumerate(range(1001, 1014)):
-    if i: time.sleep(10)
-    s = socket.socket(); s.settimeout(1); s.connect_ex(('$V', p)); s.close()" >/dev/null 2>&1
-    if wait_for 10 "$LOGDIR/proposed.log" "ALERT mode=proposed src=$C "; then
-        ok "proposed: ALERT for the slow scan"
-        info "$(dx victim grep "ALERT mode=proposed src=$C " "$LOGDIR/proposed.log" | tail -1)"
-    else bad "proposed: ALERT for the slow scan"; fi
-    dx victim grep -q "ALERT mode=baseline src=$C " "$LOGDIR/baseline.log" 2>/dev/null \
-        && bad "baseline: silent during the slow scan" || ok "baseline: silent during the slow scan"
+    echo "== slow scan: attacker, threshold + 2 closed ports 10 s apart (~2.5 min) (Steps 4-5)"
+    if ! [[ "$proposed_threshold" =~ ^[0-9]+$ ]]; then
+        bad "slow scan: skipped, the detector threshold is unknown"
+    elif ! dx victim sudo /usr/local/bin/slowscan-reset >/dev/null 2>&1; then
+        bad "slow scan: skipped, slowscan-reset failed"
+    else
+        # The reset clears the fast scan's cooldown but keeps old log lines, so
+        # only alerts added from here on count.
+        sleep 3     # let the restarted detectors open conn.log
+        declare -A slow_before
+        for m in baseline proposed; do slow_before[$m]=$(count "$LOGDIR/$m.log" "ALERT mode=$m src=$A "); done
+        check "attacker: slow scan completed" dx attacker python3 /home/ubuntu/scan.py "$V" \
+            --ports "1001-$((1000 + proposed_threshold + 2))" --delay 10
+        if wait_for_new_match 10 "$LOGDIR/proposed.log" "ALERT mode=proposed src=$A " "${slow_before[proposed]}"; then
+            ok "proposed: ALERT for the slow scan"
+            info "$(dx victim grep "ALERT mode=proposed src=$A " "$LOGDIR/proposed.log" | tail -1)"
+        else bad "proposed: ALERT for the slow scan"; fi
+        check "baseline: running during the slow scan" dx victim systemctl is-active --quiet slowscan-baseline
+        [ "$(count "$LOGDIR/baseline.log" "ALERT mode=baseline src=$A ")" -gt "${slow_before[baseline]}" ] \
+            && bad "baseline: silent during the slow scan" || ok "baseline: silent during the slow scan"
+    fi
 fi
 
 echo

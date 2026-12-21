@@ -12,3 +12,5 @@ echo "REDPILL_STATUS $(echo "$red" | grep -o 'status: [A-Z]*' | awk '{print $2}'
 blue=$(dig +time=2 +tries=1 www.bluepill.lab A)
 echo "BLUEPILL_STATUS $(echo "$blue" | grep -o 'status: [A-Z]*' | awk '{print $2}')"
 echo "BLUEPILL_ANSWER $(echo "$blue" | awk '$4=="A" {print $5}' | head -1)"
+# Task 1: what the student wrote in ~/c2.txt
+echo "C2_FILE $(cat ~/c2.txt /home/*/c2.txt 2>/dev/null | head -n 1)"

@@ -11,7 +11,7 @@ In this lab, students defend a segmented two-subnet enterprise network:
 - Compare a count-based **threshold** detector, a **behavioral** detector (query volume, NXDOMAIN ratio, and failed-name diversity) and a **CUSUM** detector (cumulative sum of newly failed names).
 - Classify each client (`benign`, `misconfigured`, `infected`) without false alarms.
 - Enforce a router DNS policy and compare **DNS-level (BIND9 RPZ)** vs. **network-level (iptables)** quarantine before the malware resolves its C2 name.
-- Quantitatively evaluate both detectors across DGA rates, dictionary-based names, slow-drip ramps, and sensitivity settings.
+- Quantitatively evaluate all three detectors across DGA rates, dictionary-based names, slow-drip ramps, and sensitivity settings.
 
 ## Topology
 
@@ -28,6 +28,13 @@ rebuild dns-nxdomain-anomaly
 # Complete the tasks in docs/dns-nxdomain-anomaly.pdf (or docs/read_first.txt)
 stoplab
 checkwork dns-nxdomain-anomaly
+```
+
+For instructors grading multiple student `.lab` archives placed in `~/labtainer_xfer/dns-nxdomain-anomaly/`:
+
+```bash
+cd scripts/labtainer-instructor
+gradelab dns-nxdomain-anomaly
 ```
 
 ## Documentation and Tests

@@ -9,7 +9,7 @@ broker on `IOT_LAN` (172.30.0.0/24), which is mirrored by the Labtainers tap ont
 `TAP_LAN` (172.31.0.0/24). The tap does not hand the IDS live IOT_LAN frames:
 its labdump client streams the mirrored traffic to the netmon-based `ids`
 container, which appends it to a growing capture under `/taps/` (normally
-`/taps/IOT_LAN.pcap`). The IDS follows that file, so it still sees every packet.
+`/taps/iot_lan.pcap` on the Labtainers VM). The IDS follows that file, so it still sees every packet.
 
 | Container | Addr | Role | Auto-started service |
 |-----------|------|------|----------------------|
@@ -176,14 +176,27 @@ the IDS cannot hard-code constants.
   two TCP segments looks truncated to the per-packet parser, so R5 can fire
   with the broker (172.30.0.10) as source. Reassembling TCP streams would remove
   it.
+- **connlimit locks out one benign sensor client (observed on the real VM).**
+  The sensors host runs six MQTT clients (five devices + `sensor-gateway`) from
+  one IP, while `harden.sh` drops new SYNs above 5 concurrent connections per
+  source (`--connlimit-above 5`). After hardening the broker held exactly 5
+  connections from 172.30.0.21 and `sensor-occ-1` could not reconnect; the
+  `MQTT_LIMIT` connlimit counter rises while the attacker is idle. Telemetry
+  from the other devices still flows, so `hardening_effective` passes. Raising
+  the limit above the largest legitimate host (or using per-user broker limits)
+  avoids this; a good discussion point on defense vs. availability.
+- **Grading limits.** The telemetry half of `hardening_effective` is already
+  true before hardening (no `time_before`), and `ids_detects_all` does not check
+  the alert source; `analyze.py` gives the source-aware evaluation.
 - If the IDS logs nothing, confirm the tap is delivering traffic: on `ids`,
-  `ls -l /taps` must show the IOT_LAN capture (e.g. `IOT_LAN.pcap`) growing in
-  size. (`tcpdump` on `ids` shows no port-1883 traffic; the mirror arrives as
+  `ls -l /taps` must show the IOT_LAN capture growing in size. On the
+  Labtainers VM it is named `iot_lan.pcap` (lower case): `run_ids.sh` first
+  tries `IOT_LAN*.pcap` and finds it through its fallback pattern. (`tcpdump` on `ids` shows no port-1883 traffic; the mirror arrives as
   the labdump stream on TAP_LAN and is written to `/taps/`.) Then check
   `systemctl status mqtt-ids` and `sudo journalctl -u mqtt-ids` for the
   `run_ids.sh: following /taps/...` line.
 - To re-evaluate offline, run `sudo systemctl stop mqtt-ids` and then
-  `sudo python3 ~/mqtt_ids.py --pcap /taps/IOT_LAN.pcap`. Because the replay uses
+  `sudo python3 ~/mqtt_ids.py --pcap /taps/iot_lan.pcap`. Because the replay uses
   capture timestamps, it rebuilds `ids_alerts.log` with the same alerts and times
   as the live run. Note that it overwrites the existing log.
 - If benign clients cannot connect after hardening, re-check that `users.txt`

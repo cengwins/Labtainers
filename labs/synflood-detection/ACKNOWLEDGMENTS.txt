@@ -1,0 +1,30 @@
+Sources and preparation
+=======================
+The stock Python 3.6 grader uses an unmodified dataclasses 0.8 backport by
+Eric V. Smith (Apache-2.0). Its module, license and pinned provenance are
+included in instr_config/python36/. Source: https://pypi.org/project/dataclasses/0.8/.
+Modern Python interpreters use their own standard library instead.
+
+The Labtainers framework, base image, designer templates and native assessment
+engine come from the course repository at https://github.com/cengwins/Labtainers.
+Existing upstream notices and license terms remain applicable. The lab's
+Dockerfile structure follows the framework's student base3 template.
+
+The supplied ReportTemplate/winslabreport.cls supplies the report typography.
+Its institutional cover/logo macros are not invoked. The class retains its
+source identity; no institutional affiliation is asserted in the PDFs.
+
+RFC 9293, RFC 4987, RFC 6298 and RFC 1071 support the TCP, attack and checksum
+background. Linux IP sysctl/packet_mmap and libpcap savefile documentation
+support implementation decisions. Complete links appear in the technical report.
+The report also distinguishes this educational comparison from Wang, Zhang
+and Shin's SYN-flood change-detection research (IEEE INFOCOM 2002).
+
+Project implementation, experiments, analysis and document preparation used
+assistance from OpenAI Codex. Team members must review, understand and take
+responsibility for the submitted artifact and confirm their course obligations.
+Names, contribution attribution and publication are reserved for final review.
+
+All experimental packet data are generated between the four lab containers.
+No external real-user traffic or third-party dataset is included. Invalid
+diagnostic trials are preserved locally and excluded from the published study.

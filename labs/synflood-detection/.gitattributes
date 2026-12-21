@@ -1,0 +1,17 @@
+*.py text eol=lf
+*.sh text eol=lf
+*.config text eol=lf
+*.service text eol=lf
+*.tex text eol=lf
+*.cls text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.csv text eol=lf
+*.mjs text eol=lf
+**/synflood-network text eol=lf
+**/synflood-wait-config text eol=lf
+*.pdf binary
+*.png binary
+*.pptx binary
+*.pcap binary

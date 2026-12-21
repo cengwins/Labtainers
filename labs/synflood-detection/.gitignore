@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.aux
+*.log
+*.out
+*.toc
+*.thm
+*.ist
+*.glo
+*.glg
+*.gls
+*.synctex.gz
+.build/
+node_modules/
+*.pcap
+!data/example.pcap

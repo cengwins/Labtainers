@@ -1,0 +1,7 @@
+{
+  "host_kernel": "5.15.167.4-microsoft-standard-WSL2",
+  "host_docker": "26.1.3",
+  "base_image": [
+    "labtainers/labtainer.base3@sha256:ed9a529753e373699f8d7b4abe54980ff54ae0c5b1fd580118c1f4e08d165f46"
+  ]
+}

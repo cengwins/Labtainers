@@ -1,0 +1,17 @@
+{
+  "time_utc": "2026-12-12T13:56:36.889126+00:00",
+  "passed": true,
+  "goals": {
+    "reachability_verified": true,
+    "attack_reproduced": true,
+    "detection_verified": true,
+    "benign_discrimination": true
+  },
+  "expected": "pass",
+  "expectation_met": true,
+  "framework": "Native Labtainers checkwork / grader container",
+  "artifact_identity_validated": true,
+  "watermark_checked": false,
+  "raw_grades_sha256": "f2c9fe5c2fbad01ec3d361c333fc29346574d6a39aeabb55050743dbe1b1fb50",
+  "process_returncode": 0
+}

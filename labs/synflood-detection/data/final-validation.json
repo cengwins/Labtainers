@@ -1,0 +1,80 @@
+{
+  "time_utc": "2026-12-12T13:57:40.731646+00:00",
+  "tests_run": 45,
+  "unit_tests_passed": true,
+  "clean_rebuild_passed": true,
+  "native_negative_passed": true,
+  "native_positive_passed": true,
+  "demonstration_passed": true,
+  "framework_restart_passed": true,
+  "final_instance_by_role": {
+    "attacker": {
+      "port": "8057",
+      "workload_seed": "41314"
+    },
+    "client": {
+      "port": "8057",
+      "workload_seed": "41314"
+    },
+    "monitor": {
+      "port": "8057",
+      "workload_seed": "41314"
+    },
+    "webserver": {
+      "port": "8057",
+      "workload_seed": "41314"
+    }
+  },
+  "build_scope": {
+    "removed_containers": [
+      "synflood-detection.attacker.student",
+      "synflood-detection.client.student",
+      "synflood-detection.monitor.student",
+      "synflood-detection.webserver.student"
+    ],
+    "removed_images": [
+      "synflood-detection.attacker.student",
+      "synflood-detection.client.student",
+      "synflood-detection.monitor.student",
+      "synflood-detection.webserver.student"
+    ],
+    "removed_networks": [],
+    "retained": "Labtainers base image and ordinary Docker layer cache",
+    "command": "rebuild synflood-detection (without -L)"
+  },
+  "source_hashes": {
+    "monitor/_bin/live_monitor.py": "67523b5df1927645229db93353bf5af18c986b2c1721e541c59d79a2d47ac89a",
+    "monitor/_bin/syn_detector.py": "3f2529f49ab616ef87e5527e66fd10a51445ece16938c5ee41f1ab5888e57508",
+    "monitor/_bin/mitigate_syn.py": "362ebfce26182a2a93afc4bc96750cde3c3558f723a38d2c78da06892854ebc1",
+    "monitor/_bin/impair_network.py": "3bcb781325d1f494006a475d051f0f9010e16229ca7ffa2f2ed267baffd7fd24",
+    "tests/test_parameterization.py": "5b96ebaa81b74e3ddb38767b068d40d890169d6c2dee63e1d411023e5be06b43",
+    "tests/run_demonstration.py": "b81bfa253014586bdea8d514f4e18976818e9a2bff6467c991bb2ff5538b4174",
+    "tests/test_impairment.py": "64644303357054f60b93fafb6e725b79d43376d90b9f1fed21d2fcebfd03f0ca",
+    "tests/test_detector.py": "25b438f65959cfd35ac1c8eca136e2b4f03c7bb0e4d42fc7daf5a82305f5f2cf",
+    "tests/run_full_evaluation.py": "e12df1caf1435cb3d9f5b6119ff93cfae4c073a0bfbf277449f2b61d55c8ea36",
+    "tests/test_evaluation.py": "9fb9a1688231c4d9cd7e076fca78a592e17f16b184f7e156db95cc11d3843886",
+    "tests/run_overhead.py": "e1ed306dfa61a00ce3f4c5f11a24609fbff8442fa775c20c751a5141cbe6e120",
+    "tests/reproduce_analysis.py": "dc0f39291505eb2c7af0d68e16385997daa8beb59b9e99e4332c20c8b4447318",
+    "tests/run_sensitivity.py": "5c08d74cc7f84db4a62521cdff28dd93040a8ba3a76d707dc1ad634e4214b19c",
+    "tests/test_workload.py": "9a12cd9ea53d5f2f5d0650df899adcf46594c9d2d0fc19f525eeeb8c103dec4b",
+    "tests/export_results.py": "07a4049ebf5ab696b07a368ddb8df4abdc0134ffbf5a497d2dfdc662a07fd453",
+    "tests/experiment.py": "3d09b2cdb4ca13534950d21a4119d826ef14c5e25c3f2e0282be8e4e77cf1ded",
+    "tests/test_generator.py": "da46830ce475cbc82a6631fda0eef82d5c83d77796229b194f3610af4b6337a6",
+    "tests/run_scenarios.py": "d9e99673e01e7bcd138a103b7fe802afadb99fde4c4fbf865ef16742b3f085d8",
+    "tests/check_native_assessment.py": "6e2b45ea365f87ca344c6c6a8c7d468fdb0c4318d309f7128c6c7759765ffc35",
+    "tests/run_assessment.py": "94830db6935bc213d1235933888a5758e542a0f29781bc1c35fb44fe5bd1dad3",
+    "tests/test_assessment.py": "09636012ae77e23ef0926379d6cb8f6d5824d49605918b1c028a54800aeb3c0e",
+    "tests/evaluate.py": "eae28cb45970bee8139b4608296a4bad10d8ddf288dbea7166c4e7c6c4e4b493",
+    "tests/verify_runtime.py": "c6ca89f19ba17920cc5f13a57972422b7ad354dca55908f69171bbde4ec065f7",
+    "docs/build.py": "fe8b38d9f358013049fe2f55060146c95a265b29ab4bfca53e9bdda2045843a5",
+    "webserver/_system/usr/local/lib/synflood-lab/web_service.py": "5ee30c44059937ec13245c82b44138f2e4757848c72702e99753a10d658b52b6",
+    "client/_bin/benign_workload.py": "1d2ab2f8a0f16c28af63af0e9b24f17c91b533a770877d415a50b3d4cae9c810",
+    "client/_bin/check-http.py": "1a41e0e208af37e24ce7fe993e0913a65f8e38ba56265103ce93866c66ccf83f",
+    "instr_config/validate_evidence.py": "ed705c1f28c7658b9ea646d0459a69a7bea6ac864dd2e257270b773cdba68504",
+    "instr_config/lab_config.py": "80dc455bfb142c25592a5771b959f6cd837bce92cfb94d523af6e6ad544d33fd",
+    "instr_config/reference_core.py": "3f2529f49ab616ef87e5527e66fd10a51445ece16938c5ee41f1ab5888e57508",
+    "instr_config/python36/dataclasses.py": "4c1b7676ee2a931c57759e68956173c07a629b6721e23ee42898b6552feaa19c",
+    "attacker/_bin/generate_syn.py": "33aeba84ff65805f7d97ab910ea5524d409ace09e30c7ca699e5996e4bf4777a",
+    "bin/lab_config.py": "80dc455bfb142c25592a5771b959f6cd837bce92cfb94d523af6e6ad544d33fd"
+  }
+}

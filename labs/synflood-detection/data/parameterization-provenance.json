@@ -1,0 +1,27 @@
+{
+  "study_instance": {
+    "port": 8057,
+    "workload_seed": 41315
+  },
+  "release_instance_by_role": {
+    "attacker": {
+      "port": "8057",
+      "workload_seed": "41314"
+    },
+    "client": {
+      "port": "8057",
+      "workload_seed": "41314"
+    },
+    "monitor": {
+      "port": "8057",
+      "workload_seed": "41314"
+    },
+    "webserver": {
+      "port": "8057",
+      "workload_seed": "41314"
+    }
+  },
+  "study_config_sha256": "c0cd649aa7ed0f0bdfa0fb22607c3851f30b5a4a2d553703267f46e09eab846c",
+  "release_config_sha256": "0280ad8d114369f22f285da4da298f73c8a232a90fcd35835ec2450fec7fe50f",
+  "change": "Release bounds compensate the course engine's upper+1 behavior; live study was unchanged."
+}

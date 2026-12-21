@@ -1,0 +1,6 @@
+{
+  "trial": "eval-02-steady-200-normal-r2",
+  "parent_pcap_sha256": "cf30989aa7f6bb675b0ba6fca57e6d0ba97f47d36a74b0d5949eea86bd02d76c",
+  "packets": 877,
+  "scope": "Illustrative generated-lab slice; not full evaluation or assessment evidence"
+}

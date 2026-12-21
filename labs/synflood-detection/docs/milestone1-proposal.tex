@@ -1,0 +1,139 @@
+% Uses the supplied report class for typography and margins only.
+% Build with milestone1/build-proposal.ps1.
+\makeatletter
+\@ifl@t@r\fmtversion{2022/11/01}{}{%
+  \disable@package@load{siunitx}{\typeout{Proposal compatibility: unused siunitx skipped on older LaTeX.}}%
+}
+\makeatother
+\providecommand{\glossarystyle}[1]{\setglossarystyle{#1}}
+\documentclass{winslabreport}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs,tabularx,array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\geometry{letterpaper,top=1in,bottom=1in,left=1.5in,right=1in}
+\hypersetup{colorlinks=true,urlcolor=black,linkcolor=black,
+ pdftitle={SYN Flood Detection: Design of a Reusable Labtainers Laboratory},
+ pdfsubject={Proposal for a reusable Labtainers laboratory on TCP SYN flood detection},pdfauthor={}}
+\setlength{\parskip}{4pt}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.08}
+\titlespacing*{\section}{0pt}{7pt}{3pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\rcite}[1]{\hyperlink{ref#1}{[#1]}}
+\newcommand{\bibentry}[2]{\par\noindent\hypertarget{ref#1}{[#1]}\enspace #2\par}
+\begin{document}
+\singlespacing
+\pagestyle{plain}
+\begin{center}
+ {\Large\bfseries SYN Flood Detection:\\
+ Design of a Reusable Labtainers Laboratory}\par
+ {\small Laboratory design proposal \quad | \quad 31 October 2026}
+\end{center}
+\vspace{-5pt}
+
+\section{Laboratory purpose and novelty}
+The project proposes \texttt{synflood-detection}, a new reusable Labtainers laboratory on SYN Flood Detection. TCP SYN flooding can impair service availability through unresolved connection attempts \rcite{1}; legitimate bursts and network failures can produce similar observations. The laboratory integrates attack reproduction, protocol observation, a custom detector and automatic verification in a self-contained environment.
+
+The workflow covers baseline operation, controlled SYN generation, packet/state inspection, detector configuration, mixed-traffic evaluation and verification. Its objectives are to explain incomplete handshakes, distinguish attacks from legitimate bursts, and interpret errors, delay and service impact. Separate experimental and reference guides enable independent reuse.
+
+Established aggregate SYN/FIN/RST detection includes cumulative-sum methods \rcite{2}. The proposed per-attempt detector is evaluated against a rate-only baseline: can handshake outcomes improve detection under a common false-positive ceiling, and at what latency/memory cost?
+
+The novelty check uses repository commit \texttt{c257905fd846} \rcite{3}. The closest lab, \texttt{tcpip}, includes SYN flooding and a check for more than three \texttt{SYN\_RECV} entries; the proposed lab adds mixed benign workloads, two custom detection rules and outcome-based assessment. The \texttt{snort} guide covers rules and mirroring; this lab adds per-attempt TCP analysis and quantitative error/delay comparison. The \texttt{pcap-lib} guide covers supplied-trace statistics; this lab generates live controlled scenarios with independent labels. Together, these changes define a proposed new laboratory rather than a copy of an existing exercise.
+
+\section{System model and experimental architecture}
+The protected property is availability of a TCP web service. An attacker initially controls one host with raw-packet access and attempts to consume connection resources and degrade service availability. The attacker cannot modify the server, monitor, benign client or reference records. The model excludes spoofing, distributed sources, NAT and TCP Fast Open. The detector observes headers and timing without access to workload labels or attacker identity; detection is the defensive mechanism.
+
+Four containers span two isolated networks. Static routes force both traffic directions through a monitor/router; capture on its server-facing interface avoids duplicate observations. Runtime egress is disabled.
+\begin{center}
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[font=\small,box/.style={draw,align=center,minimum height=10mm,minimum width=28mm},>=Latex]
+\node[box] (a) at (0,0.6) {Attack source\\\texttt{10.77.1.10}};
+\node[box] (b) at (0,-0.8) {Benign client\\\texttt{10.77.1.20}};
+\node[box,minimum width=41mm] (m) at (6,-0.1) {Monitor / router\\\texttt{10.77.1.1 | 10.77.2.1}};
+\node[box] (s) at (11.2,-0.1) {Web service\\\texttt{10.77.2.10}};
+\draw[<->] (a.east) -- (2.3,0.6) -- (2.3,-0.1) -- (m.west);
+\draw[<->] (b.east) -- (2.3,-0.8) -- (2.3,-0.1);
+\draw[<->] (m.east) -- (s.west);
+\node[align=center,font=\footnotesize] at (3.1,1.12) {Client network\\\texttt{10.77.1.0/24}};
+\node[align=center,font=\footnotesize] at (8.9,0.88) {Service network\\\texttt{10.77.2.0/24}};
+\end{tikzpicture}}
+\end{center}
+\vspace{-5pt}
+The concurrent HTTP service uses port 8080; each benign request opens a new TCP connection. Address allocations are provisional.
+
+Linux SYN cookies can preserve service despite attack traffic \rcite{4}; detection and observed availability loss are separate outcomes.
+
+\newpage
+\section{Detection methodology}
+Custom Python components will implement controlled SYN generation, benign traffic, the detector, scenario recording and evaluation. The attack generator varies source ports/rates and omits the final handshake ACK; it targets only the isolated service. Packet evidence must confirm SYN-ACK replies and that automatic source-side resets do not cancel unresolved attempts. Benign traffic includes steady and bursty completed HTTP transactions.
+
+TCP sequence and acknowledgment relationships define handshake completion and reset validity \rcite{5}. An attempt is identified by its directional endpoint four-tuple and initial SYN sequence number. Retransmissions are deduplicated; compact keys remain for the trial, while detailed handshake state expires. A valid final ACK may carry data. Completed handshakes and matching resets before completion are disjoint outcomes.
+
+For a one-second start-time cohort, let $N$ count distinct attempts, $C$ count completions within observation horizon $\tau$, and $X$ count valid pre-completion resets within that horizon. The unresolved fraction is
+\[
+ R=\frac{N}{1\,\mathrm{s}},\qquad U=\frac{N-C-X}{N}\quad(N>0).
+\]
+The rate-only rule alerts when $R\geq\theta_R$; the handshake-aware rule additionally requires $U\geq\theta_U$. Neither alerts for $N=0$. Reset frequency is reported separately, so promptly rejected connections are not equated with unresolved requests. The numerator is a packet-observation feature, not a direct measurement of server backlog occupancy.
+
+The baseline decision is available at cohort close; the enhanced decision follows at close plus $\tau$. Actual decision timestamps determine latency, without imposing an artificial wait on the baseline. The primary horizon is $\tau=2$ s, with sensitivity at 1 and 5 s. These are analytical cutoffs, not TCP retransmission timers: retransmission and backoff can delay benign completion \rcite{6}. Bounded state, overflow counters and capture statistics expose observer resource exhaustion; incomplete observation invalidates a run rather than producing a negative classification.
+
+\section{Experimental design}
+The experiment compares two benign patterns with three attack intensities. All values are provisional, subject to calibration on the target VM.
+\par
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{26mm}Y@{}}
+\toprule
+\textbf{Condition} & \textbf{Workload or control} \\
+\midrule
+Steady benign & 2 new HTTP connections/s; no attack. \\
+Bursty benign & Baseline plus 100 connections/s for 5 s every 20 s. \\
+Mixed traffic & Each benign pattern plus 50, 200 or 500 attack attempts/s. \\
+Impaired benign & Each benign pattern with 50 ms extra delay per direction and 1\% link loss, without attack. \\
+\bottomrule
+\end{tabularx}}
+
+Ten conditions each receive one calibration run and five new seeded evaluation runs: 50 final trials. Each trial lasts 120 s; attacks occupy seconds 30-90 in mixed trials, followed by at least 5 s of capture flush. Trial order is randomized; state is reset and kernel/service settings are held fixed. Configured and achieved rates, delay, loss settings and seeds are recorded.
+
+Calibration explores $\theta_R\in\{20,50,100,200\}$ and $\theta_U\in\{0.5,0.8,0.95\}$. Each rule selects its highest calibration recall under a 5\% benign false-positive ceiling; ties favor higher rate and unresolved-fraction thresholds. If no candidate qualifies, the grid is revised before evaluation. Thresholds are then frozen. Identical captures support paired comparisons; the horizon sweep is labelled sensitivity analysis, not retrospective tuning of the reference detector.
+
+\newpage
+\section{Evaluation and automated verification}
+Cohort labels derive from reference schedules, independently confirmed attack traffic and run IDs. Cohorts within $\tau_{\max}+1=6$ s of attack transitions are excluded from confusion matrices for every rule; exclusions and label counts are disclosed. Live onset delay is evaluated separately, including these transitions. Missing reference logs, observer capture drops or state overflow invalidate the trial.
+
+Evaluation includes TP/FP/TN/FN, precision, recall, F1 and $\mathrm{FPR}=\mathrm{FP}/(\mathrm{FP}+\mathrm{TN})$, with undefined ratios marked N/A. Precision-recall curves and attack prevalence accompany results because class balance affects interpretation \rcite{7}. Paired per-trial differences and ranges avoid treating adjacent seconds as independent samples. Five repetitions per condition provide exploratory evidence. Episode miss counts accompany delay summaries. HTTP success, successful-request median/p95 latency, timeout counts and matched detector-off CPU/memory runs characterize service impact and overhead.
+
+Reference processing will validate captured artifacts through Labtainers result/goal mechanisms \rcite{8}, with the same frozen detector configuration across checks:
+\par
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{25mm}Y@{}}
+\toprule
+\textbf{Verification} & \textbf{Evidence and provisional acceptance target} \\
+\midrule
+Reachability & At least 19/20 baseline HTTP requests succeed, corroborated by service logs. \\
+Attack reproduction & Capture confirms $\geq100$ distinct attack attempts, $\geq80\%$ unresolved at $\tau$, and SYN-ACK responses. \\
+Detection & Independent seeded 200-attempt/s run: recall $\geq0.90$ and an alert within 5 s of onset. \\
+Benign discrimination & At least 100 valid benign/burst cohorts, with FPR $\leq0.05$. \\
+\bottomrule
+\end{tabularx}}
+These are calibration-dependent targets, not achieved findings. Missing or mismatched evidence fails verification.
+
+\section{Reproducibility and deliverables}
+The planned observer, traffic generators, reference recorder and analysis/verification scripts reside under \path{labs/synflood-detection/}. Versioned images, dependencies, initialization and routes support a clean \texttt{rebuild synflood-detection}. A shared service port (8000-8099) and workload seed are parameterized; captures, manifests and analysis settings permit replay.
+
+An experimental manual will document ordered tasks, observations and questions without the solution; an instructor guide will provide the reference solution, assessment, expected results and troubleshooting. Labtainers startup must require no undocumented repair. Shared-kernel and passive-observation limits will be reported; implementation and results remain planned.
+
+\vspace{3pt}
+{\small\raggedright\setlength{\parskip}{1.5pt}
+\textbf{References}
+\bibentry{1}{W. Eddy, \emph{TCP SYN Flooding Attacks and Common Mitigations}, \href{https://www.rfc-editor.org/rfc/rfc4987.html}{RFC 4987}, 2007.}
+\bibentry{2}{H. Wang, D. Zhang and K. G. Shin, \emph{Detecting SYN Flooding Attacks}, IEEE INFOCOM, pp. 1530-1539, 2002. \href{https://doi.org/10.1109/INFCOM.2002.1019404}{doi:10.1109/INFCOM.2002.1019404}.}
+\bibentry{3}{Labtainers, \href{https://github.com/cengwins/Labtainers/blob/c257905fd8469a759af14b40a58a561812e2db8d/labs/tcpip/instr_config/goals.config}{\texttt{tcpip}} assessment and \href{https://github.com/cengwins/Labtainers/blob/c257905fd8469a759af14b40a58a561812e2db8d/labs/snort/docs/snort.tex}{\texttt{snort}} / \href{https://github.com/cengwins/Labtainers/blob/c257905fd8469a759af14b40a58a561812e2db8d/labs/pcap-lib/docs/pcap-lib.tex}{\texttt{pcap-lib}} guides; commit \texttt{c257905fd846}, inspected October 2026.}
+\bibentry{4}{Linux kernel documentation, \href{https://docs.kernel.org/networking/ip-sysctl.html}{\emph{IP Sysctl}}, \texttt{tcp\_syncookies} and backlog settings; accessed 31 October 2026.}
+\bibentry{5}{W. Eddy, ed., \emph{Transmission Control Protocol (TCP)}, \href{https://www.rfc-editor.org/rfc/rfc9293.html}{RFC 9293}, 2022.}
+\bibentry{6}{V. Paxson et al., \emph{Computing TCP's Retransmission Timer}, \href{https://www.rfc-editor.org/rfc/rfc6298.html}{RFC 6298}, 2011.}
+\bibentry{7}{T. Saito and M. Rehmsmeier, \emph{The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets}, PLOS ONE, 10(3), e0118432, 2015. \href{https://doi.org/10.1371/journal.pone.0118432}{doi:10.1371/journal.pone.0118432}.}
+\bibentry{8}{Labtainers, \href{https://github.com/cengwins/Labtainers/blob/c257905fd8469a759af14b40a58a561812e2db8d/docs/labdesigner/labdesigner.tex}{\emph{Designer Guide}}, automated assessment and parameterization; commit \texttt{c257905fd846}.}
+}
+\end{document}

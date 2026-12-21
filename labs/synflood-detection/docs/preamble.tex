@@ -1,0 +1,28 @@
+\makeatletter
+\@ifl@t@r\fmtversion{2022/11/01}{}{\disable@package@load{siunitx}{\typeout{Unused siunitx skipped on older LaTeX.}}}
+\makeatother
+\providecommand{\glossarystyle}[1]{\setglossarystyle{#1}}
+\documentclass{winslabreport}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,booktabs,tabularx,array,tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\geometry{letterpaper,top=1in,bottom=1in,left=1.5in,right=1in}
+\hypersetup{colorlinks=true,urlcolor=black,linkcolor=black,pdfauthor={}}
+\setcounter{secnumdepth}{0}
+\setlength{\parskip}{5pt}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.1}
+\titleformat{\section}{\large\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\titleformat{\subsection}{\normalsize\bfseries}{}{0pt}{}
+\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\labname}{\texttt{synflood-detection}}
+\providecommand{\ReportAuthors}{}
+\InputIfFileExists{generated/authors.tex}{}{}
+\newcommand{\labreporttitle}[2]{\begin{center}{\Large\bfseries #1\par}\vspace{3pt}{\small #2\par 12 December 2026\par}\ifx\ReportAuthors\empty\else{\small\ReportAuthors\par}\fi\end{center}\vspace{-4pt}}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single}
+\newcommand{\labreference}[2]{\par\noindent{\footnotesize[#1] #2}\par}
+\newcommand{\results}{\input{generated/results.tex}}
+

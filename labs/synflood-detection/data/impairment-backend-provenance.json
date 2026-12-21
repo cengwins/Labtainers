@@ -1,0 +1,11 @@
+{
+  "backend": "seeded lab-only IPv4 relay with transport checksum materialization",
+  "source_sha256": "3bcb781325d1f494006a475d051f0f9010e16229ca7ffa2f2ed267baffd7fd24",
+  "configured_delay_ms_per_direction": 50,
+  "configured_loss_per_direction": 0.01,
+  "invalidated_attempts": [
+    "cal-08-steady-0-impaired-failed-1",
+    "cal-09-burst-0-impaired-failed-1"
+  ],
+  "validation": "HTTP transport probe before each valid impaired trial; fixed implementation verified in impairment-smoke-02"
+}

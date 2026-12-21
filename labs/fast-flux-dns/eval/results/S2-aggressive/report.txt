@@ -1,0 +1,13 @@
+=== S2-aggressive ===
+name_level      TP=1    FP=0    TN=6    FN=0    precision=1.000 recall=1.000 F1=1.000 FPR=0.000
+response_level  TP=76   FP=0    TN=43   FN=4    precision=1.000 recall=0.950 F1=0.974 FPR=0.000
+detection delay: mean=26.6 s, max=26.6 s
+name                           truth     flagged  outcome  delay
+api.bluepill.lab               benign    False    TN       -
+cdn.bluepill.lab               benign    False    TN       -
+geo.bluepill.lab               benign    False    TN       -
+lb.bluepill.lab                benign    False    TN       -
+mail.bluepill.lab              benign    False    TN       -
+upd-7700.redpill.lab           MALICIOUS True     TP       26.6s after 4 answers
+www.bluepill.lab               benign    False    TN       -
+live detector alerted on: upd-7700.redpill.lab

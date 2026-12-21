@@ -1,0 +1,80 @@
+{
+  "name_level": {
+    "TP": 0,
+    "FP": 0,
+    "TN": 6,
+    "FN": 1,
+    "precision": 0.0,
+    "recall": 0.0,
+    "F1": 0.0,
+    "FPR": 0.0,
+    "accuracy": 0.8571
+  },
+  "response_level": {
+    "TP": 0,
+    "FP": 0,
+    "TN": 81,
+    "FN": 16,
+    "precision": 0.0,
+    "recall": 0.0,
+    "F1": 0.0,
+    "FPR": 0.0,
+    "accuracy": 0.8351
+  },
+  "delay_s_mean": null,
+  "delay_s_max": null,
+  "per_name": [
+    {
+      "name": "api.bluepill.lab",
+      "malicious": false,
+      "flagged": false,
+      "outcome": "TN"
+    },
+    {
+      "name": "cdn.bluepill.lab",
+      "malicious": false,
+      "flagged": false,
+      "outcome": "TN"
+    },
+    {
+      "name": "geo.bluepill.lab",
+      "malicious": false,
+      "flagged": false,
+      "outcome": "TN"
+    },
+    {
+      "name": "lb.bluepill.lab",
+      "malicious": false,
+      "flagged": false,
+      "outcome": "TN"
+    },
+    {
+      "name": "mail.bluepill.lab",
+      "malicious": false,
+      "flagged": false,
+      "outcome": "TN"
+    },
+    {
+      "name": "upd-7700.redpill.lab",
+      "malicious": true,
+      "flagged": false,
+      "outcome": "FN"
+    },
+    {
+      "name": "www.bluepill.lab",
+      "malicious": false,
+      "flagged": false,
+      "outcome": "TN"
+    }
+  ],
+  "label": "S4-ttl-evasion",
+  "thresholds": {
+    "window": 300,
+    "min_ips": 6,
+    "min_nets": 4,
+    "max_ttl": 120,
+    "min_sets": 2
+  },
+  "observations": 97,
+  "live_alerts": {}
+}

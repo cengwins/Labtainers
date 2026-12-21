@@ -1,0 +1,31 @@
+$TTL 86400
+@   IN SOA ns1.bluepill.lab. admin.bluepill.lab. (
+        2026122001 ; serial
+        3600       ; refresh
+        900        ; retry
+        604800     ; expire
+        300 )      ; negative cache TTL
+@       IN NS  ns1.bluepill.lab.
+ns1     IN A   192.0.2.2
+www     86400 IN A 198.51.100.10
+cdn     300  IN A 198.51.100.20
+cdn     300  IN A 198.51.100.21
+cdn     300  IN A 198.51.100.22
+; ---- legitimate names added for false-positive testing ----
+mail    3600 IN A 198.51.100.25
+api     600  IN A 198.51.100.26
+api     600  IN A 203.0.113.26
+lb      60   IN A 198.51.100.30
+lb      60   IN A 198.51.100.31
+lb      60   IN A 198.51.100.32
+lb      60   IN A 198.51.100.33
+lb      60   IN A 203.0.113.30
+lb      60   IN A 203.0.113.31
+lb      60   IN A 203.0.113.32
+lb      60   IN A 203.0.113.33
+geo     300  IN A 198.18.1.10
+geo     300  IN A 198.18.2.10
+geo     300  IN A 198.18.3.10
+geo     300  IN A 198.18.4.10
+geo     300  IN A 198.18.5.10
+geo     300  IN A 198.18.6.10

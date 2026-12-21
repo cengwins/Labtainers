@@ -1,0 +1,1 @@
+label=S3-low-slow flux_ttl=120 pool=6 beacon=120-180s minutes=25

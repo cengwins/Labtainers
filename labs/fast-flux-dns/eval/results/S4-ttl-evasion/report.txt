@@ -1,0 +1,13 @@
+=== S4-ttl-evasion ===
+name_level      TP=0    FP=0    TN=6    FN=1    precision=0.000 recall=0.000 F1=0.000 FPR=0.000
+response_level  TP=0    FP=0    TN=81   FN=16   precision=0.000 recall=0.000 F1=0.000 FPR=0.000
+detection delay: mean=None s, max=None s
+name                           truth     flagged  outcome  delay
+api.bluepill.lab               benign    False    TN       -
+cdn.bluepill.lab               benign    False    TN       -
+geo.bluepill.lab               benign    False    TN       -
+lb.bluepill.lab                benign    False    TN       -
+mail.bluepill.lab              benign    False    TN       -
+upd-7700.redpill.lab           MALICIOUS False    FN       -
+www.bluepill.lab               benign    False    TN       -
+live detector alerted on: nothing

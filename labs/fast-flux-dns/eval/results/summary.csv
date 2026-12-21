@@ -1,0 +1,5 @@
+label,observations,name_TP,name_FP,name_TN,name_FN,name_precision,name_recall,name_F1,resp_TP,resp_FP,resp_TN,resp_FN,resp_precision,resp_recall,resp_F1,resp_FPR,delay_s_mean,delay_s_max
+S1-baseline,108,1,0,6,0,1.0,1.0,1.0,24,0,83,1,1.0,0.96,0.9796,0.0,46.1,46.1
+S2-aggressive,123,1,0,6,0,1.0,1.0,1.0,76,0,43,4,1.0,0.95,0.9744,0.0,26.6,26.6
+S3-low-slow,114,1,0,6,0,1.0,1.0,1.0,9,0,104,1,1.0,0.9,0.9474,0.0,171.0,171.0
+S4-ttl-evasion,97,0,0,6,1,0.0,0.0,0.0,0,0,81,16,0.0,0.0,0.0,0.0,,

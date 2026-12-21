@@ -1,0 +1,12 @@
+#!/bin/bash
+# prestop - runs on the resolver when the student types "stoplab" or "checkwork".
+# Summarizes the detector log for automated assessment.
+trap "echo Timed out; exit" SIGTERM
+LOG=/var/log/fastflux/detector.log
+if [ -f "$LOG" ] && grep -q '^DETECTOR START' "$LOG"; then
+    echo "DETECTOR_RAN yes"
+else
+    echo "DETECTOR_RAN no"
+fi
+n=$(grep -c '^ALERT [^ ]*bluepill\.lab' "$LOG" 2>/dev/null)
+echo "BENIGN_ALERTS ${n:-0}"

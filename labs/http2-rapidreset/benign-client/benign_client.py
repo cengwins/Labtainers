@@ -10,6 +10,7 @@ import h2.connection
 import h2.errors
 import h2.events
 
+
 def now_ms():
     return int(time.time() * 1000)
 
@@ -104,45 +105,55 @@ class BenignH2Client:
             pass
 
 
-async def single_request(client, cancel_prob, latencies, stats, csv_writer):
+async def single_request(client, sem, cancel_prob, req_timeout, latencies, stats, csv_writer):
     start = time.perf_counter()
-    loop = asyncio.get_running_loop()
-    fut = loop.create_future()
-
-    async with client.io_lock:
-        stream_id = client.conn.get_next_available_stream_id()
-        client.pending[stream_id] = fut
-        client.conn.send_headers(
-            stream_id=stream_id,
-            headers=[
-                (":method", "GET"),
-                (":path", client.path),
-                (":scheme", "https"),
-                (":authority", f"{client.host}:{client.port}"),
-            ],
-            end_stream=True,
-        )
-        await client.flush()
-
-    if random.random() < cancel_prob:
-        await asyncio.sleep(random.uniform(0.002, 0.008))  # [RANDOM] 2-8ms abort window (< 15ms backend delay)
-        if not fut.done():
-            client.pending.pop(stream_id, None)
-            client.statuses.pop(stream_id, None)
-            fut.cancel()
-            async with client.io_lock:
-                try:
-                    client.conn.reset_stream(stream_id, error_code=h2.errors.ErrorCodes.CANCEL)
-                    await client.flush()
-                except Exception:
-                    pass
-            elapsed_ms = (time.perf_counter() - start) * 1000.0
-            stats["cancelled"] += 1
-            csv_writer.writerow([now_ms(), stream_id, "CANCELLED", 0, f"{elapsed_ms:.2f}"])
-            return
+    deadline = start + req_timeout
+    acquired = False
+    stream_id = 0
 
     try:
-        status = await asyncio.wait_for(fut, timeout=5.0)  # [RANDOM] 5.0s timeout bound for DoS tests
+        # Wait for an RFC-compliant stream slot; latency includes queueing delay in open-loop mode
+        remaining = max(0.0, deadline - time.perf_counter())
+        await asyncio.wait_for(sem.acquire(), timeout=remaining)
+        acquired = True
+
+        loop = asyncio.get_running_loop()
+        fut = loop.create_future()
+
+        async with client.io_lock:
+            stream_id = client.conn.get_next_available_stream_id()
+            client.pending[stream_id] = fut
+            client.conn.send_headers(
+                stream_id=stream_id,
+                headers=[
+                    (":method", "GET"),
+                    (":path", client.path),
+                    (":scheme", "https"),
+                    (":authority", f"{client.host}:{client.port}"),
+                ],
+                end_stream=True,
+            )
+            await client.flush()
+
+        if random.random() < cancel_prob:
+            await asyncio.sleep(random.uniform(0.002, 0.008))  # [RANDOM] 2-8ms abort window (< 15ms backend delay)
+            if not fut.done():
+                client.pending.pop(stream_id, None)
+                client.statuses.pop(stream_id, None)
+                fut.cancel()
+                async with client.io_lock:
+                    try:
+                        client.conn.reset_stream(stream_id, error_code=h2.errors.ErrorCodes.CANCEL)
+                        await client.flush()
+                    except Exception:
+                        pass
+                elapsed_ms = (time.perf_counter() - start) * 1000.0
+                stats["cancelled"] += 1
+                csv_writer.writerow([now_ms(), stream_id, "CANCELLED", 0, f"{elapsed_ms:.2f}"])
+                return
+
+        remaining = max(0.0, deadline - time.perf_counter())
+        status = await asyncio.wait_for(fut, timeout=remaining)
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         if status == 200:
             latencies.append(elapsed_ms)
@@ -151,16 +162,36 @@ async def single_request(client, cancel_prob, latencies, stats, csv_writer):
         else:
             stats["errors"] += 1
             csv_writer.writerow([now_ms(), stream_id, "ERROR", status, f"{elapsed_ms:.2f}"])
-    except Exception:
+    except asyncio.TimeoutError:
+        if stream_id:
+            client.pending.pop(stream_id, None)
+            client.statuses.pop(stream_id, None)
+            async with client.io_lock:
+                try:
+                    client.conn.reset_stream(stream_id, error_code=h2.errors.ErrorCodes.CANCEL)
+                    await client.flush()
+                except Exception:
+                    pass
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         stats["errors"] += 1
         csv_writer.writerow([now_ms(), stream_id, "ERROR", 0, f"{elapsed_ms:.2f}"])
+    except Exception:
+        if stream_id:
+            client.pending.pop(stream_id, None)
+            client.statuses.pop(stream_id, None)
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        stats["errors"] += 1
+        csv_writer.writerow([now_ms(), stream_id, "ERROR", 0, f"{elapsed_ms:.2f}"])
+    finally:
+        if acquired:
+            sem.release()
 
 
 async def run_traffic(args):
     latencies = []
     stats = {"completed": 0, "cancelled": 0, "errors": 0}
     client = BenignH2Client(args.host, args.port, args.path)
+    sem = asyncio.Semaphore(args.max_inflight)
 
     csv_file = open("/home/ubuntu/benign_requests.csv", "w", newline="")
     csv_writer = csv.writer(csv_file)
@@ -169,19 +200,28 @@ async def run_traffic(args):
     await client.connect()
     reader_task = asyncio.create_task(client.read_loop())
 
+    inflight_tasks = set()
     end_time = float("inf") if args.continuous else (time.monotonic() + args.duration)
     try:
         while time.monotonic() < end_time:
-            batch = [
-                single_request(client, args.cancel_rate, latencies, stats, csv_writer)
+            batch_coros = [
+                single_request(client, sem, args.cancel_rate, args.timeout, latencies, stats, csv_writer)
                 for _ in range(args.concurrency)
             ]
-            await asyncio.gather(*batch)
+            if args.traffic_model == "closed":
+                await asyncio.gather(*batch_coros)
+            else:
+                for coro in batch_coros:
+                    task = asyncio.create_task(coro)
+                    inflight_tasks.add(task)
+                    task.add_done_callback(inflight_tasks.discard)
             csv_file.flush()
             await asyncio.sleep(args.interval)
     except asyncio.CancelledError:
         pass
     finally:
+        if inflight_tasks:
+            await asyncio.gather(*list(inflight_tasks), return_exceptions=True)
         reader_task.cancel()
         await client.close()
         csv_file.flush()
@@ -190,15 +230,22 @@ async def run_traffic(args):
     latencies.sort()
     attempted = stats["completed"] + stats["errors"]
     comp_rate = (stats["completed"] / attempted * 100.0) if attempted > 0 else 0.0
+    min_ms = latencies[0] if latencies else 0.0
+    mean_ms = (sum(latencies) / len(latencies)) if latencies else 0.0
+    max_ms = latencies[-1] if latencies else 0.0
 
     summary = (
+        f"MODEL={args.traffic_model} "
         f"COMPLETED={stats['completed']} "
         f"CANCELLED={stats['cancelled']} "
         f"ERRORS={stats['errors']} "
         f"COMPLETION_RATE={comp_rate:.2f}% "
+        f"MIN_MS={min_ms:.2f} "
+        f"MEAN_MS={mean_ms:.2f} "
         f"P50_MS={percentile(latencies, 50):.2f} "
         f"P95_MS={percentile(latencies, 95):.2f} "
-        f"P99_MS={percentile(latencies, 99):.2f}"
+        f"P99_MS={percentile(latencies, 99):.2f} "
+        f"MAX_MS={max_ms:.2f}"
     )
     print(f"[BENIGN] {summary}", flush=True)
     with open("/home/ubuntu/benign_results.log", "w") as f:
@@ -211,9 +258,13 @@ def main():
     parser.add_argument("--port", type=int, default=8443, help="Target reverse proxy TLS port")  # [OS] Unprivileged port (>1023)
     parser.add_argument("--path", default="/api/data", help="Target endpoint path")
     parser.add_argument("--duration", type=int, default=15, help="Run duration in seconds")  # [RANDOM] 15s test window
-    parser.add_argument("--concurrency", type=int, default=10, help="Concurrent streams per batch")  # [RANDOM] < 100 RFC stream limit
-    parser.add_argument("--interval", type=float, default=0.1, help="Pause between batches in seconds")  # [RANDOM] 100ms batch pause
+    parser.add_argument("--concurrency", type=int, default=10, help="Requests spawned per interval")  # [RANDOM] < 100 RFC stream limit
+    parser.add_argument("--interval", type=float, default=0.1, help="Seconds between batches")  # [RANDOM] 100ms batch cadence
     parser.add_argument("--cancel-rate", type=float, default=0.03, help="Natural RST_STREAM probability")  # [RANDOM] 3% benign abort noise
+    parser.add_argument("--timeout", type=float, default=5.0, help="Per-request timeout in seconds")  # [RANDOM] 5.0s SLA bound
+    parser.add_argument("--max-inflight", type=int, default=90, help="Max concurrent open streams (keeps below proxy limit 100)")
+    parser.add_argument("--traffic-model", choices=["open", "closed"], default="open", 
+                        help="open = fixed-schedule arrivals (no survivorship bias); closed = wait for batch completion")
     parser.add_argument("--continuous", action="store_true", help="Run until interrupted (Ctrl+C)")
     args = parser.parse_args()
     try:

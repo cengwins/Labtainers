@@ -1,0 +1,5 @@
+#!/bin/bash
+# rc.local - runs as root on EVERY container start (after Labtainers
+# parameterization, see waitparam.service), so the flux server restarts after stoplab/labtainer.
+nohup python3 -u /usr/local/bin/flux_ns.py > /tmp/flux_ns.log 2>&1 &
+exit 0

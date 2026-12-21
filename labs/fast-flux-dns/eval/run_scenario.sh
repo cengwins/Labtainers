@@ -30,27 +30,27 @@ fi
 echo "[$LABEL] containers: $C $R $F"
 
 # 1. clean resolver state
-docker exec "$R" unbound-control local_zone_remove redpill.lab >/dev/null 2>&1 || true
-docker exec "$R" unbound-control flush_zone redpill.lab >/dev/null
-docker exec "$R" unbound-control flush_zone bluepill.lab >/dev/null
+docker exec -u root "$R" unbound-control local_zone_remove redpill.lab >/dev/null 2>&1 || true
+docker exec -u root "$R" unbound-control flush_zone redpill.lab >/dev/null || true
+docker exec -u root "$R" unbound-control flush_zone bluepill.lab >/dev/null || true
 
 # 2. flux server
-docker exec "$F" bash -c "sed -i -e 's/^TTL=.*/TTL=$TTL/' -e 's/^POOL_SIZE=.*/POOL_SIZE=$POOL/' /etc/fastflux/flux.conf"
-docker exec "$F" pkill -f flux_ns.py || true
+docker exec -u root "$F" bash -c "sed -i -e 's/^TTL=.*/TTL=$TTL/' -e 's/^POOL_SIZE=.*/POOL_SIZE=$POOL/' /etc/fastflux/flux.conf"
+docker exec -u root "$F" pkill -f flux_ns.py || true
 sleep 1
-docker exec -d "$F" bash -c "exec python3 -u /usr/local/bin/flux_ns.py > /tmp/flux_ns.log 2>&1"
+docker exec -u root -d "$F" bash -c "exec python3 -u /usr/local/bin/flux_ns.py > /tmp/flux_ns.log 2>&1"
 
 # 3. beacon
-docker exec "$C" bash -c "sed -i -e 's/^MIN=.*/MIN=$BMIN/' -e 's/^MAX=.*/MAX=$BMAX/' /etc/fastflux/beacon.conf"
-docker exec "$C" pkill -f beacon.sh || true
-docker exec "$C" bash -c "rm -f /tmp/beacon.run.log"
-docker exec -d "$C" bash -c "BEACON_LOG=/tmp/beacon.run.log exec bash /usr/local/bin/beacon.sh"
+docker exec -u root "$C" bash -c "sed -i -e 's/^MIN=.*/MIN=$BMIN/' -e 's/^MAX=.*/MAX=$BMAX/' /etc/fastflux/beacon.conf"
+docker exec -u root "$C" pkill -f beacon.sh || true
+docker exec -u root "$C" bash -c "rm -f /tmp/beacon.run.log"
+docker exec -u root -d "$C" bash -c "BEACON_LOG=/tmp/beacon.run.log exec bash /usr/local/bin/beacon.sh"
 
 # 4. detector with fresh logs
-docker exec "$R" pkill -f detector.py || true
+docker exec -u root "$R" pkill -f detector.py || true
 sleep 1
-docker exec "$R" bash -c "rm -f /var/log/fastflux/observations.log /var/log/fastflux/detector.log"
-docker exec -d "$R" bash -c "exec python3 -u /usr/local/bin/detector.py > /tmp/detector.out 2>&1"
+docker exec -u root "$R" bash -c "rm -f /var/log/fastflux/observations.log /var/log/fastflux/detector.log"
+docker exec -u root -d "$R" bash -c "exec python3 -u /usr/local/bin/detector.py > /tmp/detector.out 2>&1"
 date +%s > "$OUT/start_epoch"
 printf 'label=%s flux_ttl=%s pool=%s beacon=%s-%ss minutes=%s\n' \
     "$LABEL" "$TTL" "$POOL" "$BMIN" "$BMAX" "$MIN" > "$OUT/scenario.txt"
@@ -58,7 +58,7 @@ printf 'label=%s flux_ttl=%s pool=%s beacon=%s-%ss minutes=%s\n' \
 # 5. wait, collect, evaluate
 for ((m = 1; m <= MIN; m++)); do
     sleep 60
-    alerts=$(docker exec "$R" grep -c '^ALERT' /var/log/fastflux/detector.log 2>/dev/null || true)
+    alerts=$(docker exec -u root "$R" grep -c '^ALERT' /var/log/fastflux/detector.log 2>/dev/null || true)
     echo "[$LABEL] minute $m/$MIN, alerts so far: ${alerts:-0}"
 done
 docker cp "$R:/var/log/fastflux/observations.log" "$OUT/"

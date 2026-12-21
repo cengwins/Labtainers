@@ -1,0 +1,1 @@
+label=S1-baseline flux_ttl=30 pool=15 beacon=40-59s minutes=20

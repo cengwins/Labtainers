@@ -1,0 +1,1 @@
+label=S2-aggressive flux_ttl=30 pool=15 beacon=5-10s minutes=10

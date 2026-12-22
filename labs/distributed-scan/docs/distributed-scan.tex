@@ -97,7 +97,7 @@ time with \cmd{checkwork distributed-scan}.
   \node[def] (router) at (5.2,-2.4) {router .1\\iptables BLOCKLIST};
   \draw (router.north) -- (5.2,-1);
   \draw[bus] (1.3,-3.6) -- (9.1,-3.6) node[right, font=\small\bfseries] {SRV\_LAN};
-  \node[font=\footnotesize] at (2.4,-3.9) {192.168.10.0/24};
+  \node[font=\footnotesize] at (2.5,-3.32) {192.168.10.0/24};
   \draw (router.south) -- (5.2,-3.6);
   \node[srv] (web) at (2.6,-4.9) {web .10\\HTTP + sensor};
   \node[srv] (ssh) at (5.2,-4.9) {ssh .11\\SSH + sensor};
@@ -146,8 +146,9 @@ Every script prints its options with \cmd{--help}.
 \section{Lab tasks}
 
 Keep a short lab report as you go: commands, the output that answers each
-question, and your answers. Write down the wall-clock time when you start each
-scan; you will need it in Task~7.
+question, and your answers. Before and after each scan (wait 15\,s after it
+finishes), note the UNIX timestamp on \cmd{aggregator} with \cmd{date +\%s};
+you will need Task~4's start and end timestamps in Task~7.
 
 \subsection{Task 1: Explore the network}
 
@@ -204,12 +205,14 @@ ended, so that the detectors' time windows no longer contain this scan.
 
 \subsection{Task 4: Distributed scan}
 
-Run the same scan, split over all three workers, at your default delay:
+Note \cmd{T4\_START=\$(date +\%s)} on \cmd{aggregator}, then run the same scan,
+split over all three workers, at your default delay:
 \begin{verbatim}
 scan1$ ./coordinator.py
 \end{verbatim}
 It takes a few minutes. Meanwhile, watch \cmd{alerts.log} on the servers. When
-the scan has finished, read the local alerts again.
+the scan has finished, wait 15\,s, note \cmd{T4\_END=\$(date +\%s)} on
+\cmd{aggregator}, and read the local alerts again.
 
 \question{Compare the open services found with Task~3. Did any server's sensor
 raise a new alert?}
@@ -291,24 +294,25 @@ and fill in Table~\ref{tab:eval}. Use only \cmd{scan1} as the worker here.
   \item \cmd{./coordinator.py --workers 203.0.113.11} (slow, one source, split by port)
   \item \cmd{./coordinator.py --workers 203.0.113.11 --strategy host} (slow, one source, by host)
 \end{enumerate}
-Also score your Task~4 run with \cmd{--start} set to the time you wrote down and
+Also score your Task~4 run with \cmd{--start \$T4\_START --end \$T4\_END} (passing
+\cmd{--end} keeps later scans out of the window) and
 \cmd{--attackers 203.0.113.11,203.0.113.12,203.0.113.13}.
 
 \begin{table}[H]
 \centering
 \small\setlength{\tabcolsep}{4pt}
-\begin{tabular}{llccccc}
+\begin{tabular}{llcccccc}
 \toprule
-Scan & Detector & TP/FP/TN/FN & Prec. & Recall & Delay (s) & Blocked \\
+Scan & Detector & TP/FP/TN/FN & Prec. & Recall & F1 & Delay (s) & Blocked \\
 \midrule
-Task 4: 3 slow, port & local & & & & & \\
-                         & central & & & & & \\
-1 fast, port           & local & & & & & \\
-                         & central & & & & & \\
-1 slow, port           & local & & & & & \\
-                         & central & & & & & \\
-1 slow, host           & local & & & & & \\
-                         & central & & & & & \\
+Task 4: 3 slow, port & local   & & & & & & \\
+                     & central & & & & & & \\
+1 fast, port         & local   & & & & & & \\
+                     & central & & & & & & \\
+1 slow, port         & local   & & & & & & \\
+                     & central & & & & & & \\
+1 slow, host         & local   & & & & & & \\
+                     & central & & & & & & \\
 \bottomrule
 \end{tabular}
 \caption{Your evaluation. ``Blocked'' is the projected share of probes sent
@@ -320,9 +324,10 @@ after the first alert on their source.}
 your prediction from Task~4 right? What decides the outcome: the number of
 sources, the speed, or how the targets are ordered?}
 
-\question{Compare the detection delays of the local and the central detector.
-Why does the central detector need more probes before it alerts on a slow scan
-than on a fast one?}
+\question{Compare the detection delays of the local and the central detector
+across all four scans. Why is the central detector slower than the local
+detector on the host-split scan, and why can it not alert on the very first few
+probes of a distributed scan?}
 
 \question{\cmd{evaluate.py} also reports the MGMT\_LAN volume. How many bytes per
 second does central visibility cost here? Estimate it for 1000 servers with the

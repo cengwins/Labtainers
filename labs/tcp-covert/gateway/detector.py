@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import collections
+import configparser
 import os
 import signal
 import socket
@@ -15,13 +16,15 @@ import covert_features as cf
 HERE = os.path.dirname(os.path.abspath(__file__))
 ETH_P_IP = 0x0800
 
+
 def load_conf(path):
-    parser = configparser.ConfigParser(allow_unnamed_section=True)
+    parser = configparser.ConfigParser()
     conf = {}
-    loaded = parser.read(path, encoding="utf-8")
+    loaded = parser.read(path, encoding='utf-8')
     if loaded and parser.has_section('detector'):
         conf = dict(parser['detector'])
     return conf
+
 
 def iface_for_ip(ip):
     try:
@@ -57,7 +60,8 @@ class Conn:
 
 class Detector:
     def __init__(self, conf, args):
-        self.threshold = args.threshold if args.threshold else int(conf.get('threshold', 15))
+        default_threshold = int(conf['threshold']) if conf.get('threshold', '').isdigit() else 15
+        self.threshold = args.threshold if args.threshold else default_threshold
         self.window = float(conf.get('window', 10))
         self.features = [f.strip() for f in conf.get('features', 'urg,reserved').split(',')]
         self.internal_ip = conf.get('internal_ip', '172.25.10.10')
@@ -70,13 +74,15 @@ class Detector:
         self.conns = {}
         self.src_anom = collections.Counter()
         self.src_total = collections.Counter()
+        self.start_cpu = time.process_time()
+        self.start_wall = time.monotonic()
         try:
             self.logfh = open(self.log_file, 'a')
         except PermissionError:
             self.logfh = None
 
     def log(self, msg):
-        line = f'{time.strftime("%Y-%m-%d %H:%M:%S")} {msg}'
+        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}"
         print(line, flush=True)
         if self.logfh:
             self.logfh.write(line + '\n')
@@ -84,8 +90,11 @@ class Detector:
 
     def install_drop(self, src, dport):
         try:
-            subprocess.call(['iptables', '-I', 'FORWARD', '-s', src, '-p', 'tcp',
-                             '--dport', str(dport), '-j', 'DROP'])
+            rc = subprocess.call(['iptables', '-I', 'FORWARD', '-s', src, '-p', 'tcp',
+                                  '--dport', str(dport), '-j', 'DROP'])
+            if rc != 0:
+                self.log(f'MITIGATION_ERROR iptables returned {rc}')
+                return False
             return True
         except Exception as e:
             self.log(f'MITIGATION_ERROR {e}')
@@ -93,11 +102,9 @@ class Detector:
 
     def process(self, ip, tcp, now):
         src, dst = ip['src'], ip['dst']
-        # only internal hosts' outbound seggsents (skip the gateway's own IP)
         if not in_subnet(src, self.internal_prefix) or src == self.internal_ip:
             return
         key = (src, tcp['sport'], dst, tcp['dport'])
-        # Check if connection is etablished before
         c = self.conns.get(key)
         if c is None:
             c = self.conns[key] = Conn()
@@ -118,15 +125,31 @@ class Detector:
             if not c.alerted and len(c.win) >= self.threshold:
                 c.alerted = True
                 c.alert_ts = now
-                delay = now - c.first_anom_ts
-                self.log(f'''ALERT CONN {src}:{tcp["sport"]:d}->{dst}:{tcp["dport"]:d} feature={c.feature} window_count={len(c.win):d} threshold={self.threshold:d} first_anomaly_delay={delay:.2f}s''')
+                anom_delay = now - c.first_anom_ts
+                detect_delay = now - c.first_ts
+                self.log(
+                    f'ALERT CONN {src}:{tcp["sport"]}->{dst}:{tcp["dport"]} '
+                    f'feature={c.feature} window_count={len(c.win)} '
+                    f'threshold={self.threshold} detect_delay={detect_delay:.2f}s '
+                    f'first_anomaly_delay={anom_delay:.2f}s'
+                )
                 if self.mitigate and not c.mitigated:
                     if self.install_drop(src, tcp['dport']):
                         c.mitigated = True
-                        self.log(f'MITIGATION installed FORWARD DROP src={src} dport={tcp["dport"]:d} ({src}:{tcp["sport"]:d}->{dst}:{tcp["dport"]:d})')
+                        self.log(
+                            f'MITIGATION installed FORWARD DROP src={src} dport={tcp["dport"]} '
+                            f'({src}:{tcp["sport"]}->{dst}:{tcp["dport"]})'
+                        )
 
     def summary(self):
-        self.log(f'SUMMARY connections={len(self.conns):d} mitigateu={self.mitigate} threshold={self.threshold} window={self.window:.0f}s')
+        wall = max(time.monotonic() - self.start_wall, 1e-6)
+        cpu = time.process_time() - self.start_cpu
+        cpu_pct = 100.0 * cpu / wall
+        self.log(
+            f'SUMMARY connections={len(self.conns)} mitigate={self.mitigate} '
+            f'threshold={self.threshold} window={self.window:.0f}s '
+            f'cpu={cpu:.3f}s wall={wall:.3f}s cpu_pct={cpu_pct:.2f}%'
+        )
         try:
             with open(self.stats_file, 'w') as f:
                 f.write('src,sport,dst,dport,total,anomalous,ratio,flagged,'
@@ -134,16 +157,23 @@ class Detector:
                 for (src, sp, dst, dp), c in sorted(self.conns.items()):
                     ratio = c.anom / c.total if c.total else 0
                     delay = (c.alert_ts - c.first_ts) if c.alert_ts else ''
-                    f.write(f'{src},{sp:d},{dst},{dp:d},{c.total:d},{c.anom:d},{ratio:.3f},{1 if c.alerted else 0:d},{c.first_ts:.3f},{("%.3f" % c.alert_ts) if c.alert_ts else ""},{("%.3f" % delay) if delay != "" else ""}\n')
+                    alert_s = f'{c.alert_ts:.3f}' if c.alert_ts else ''
+                    delay_s = f'{delay:.3f}' if delay != '' else ''
+                    f.write(
+                        f'{src},{sp},{dst},{dp},{c.total},{c.anom},{ratio:.3f},'
+                        f'{1 if c.alerted else 0},{c.first_ts:.3f},{alert_s},{delay_s}\n'
+                    )
         except Exception as e:
             self.log(f'STATS_ERROR {e}')
         if self.benign_ip:
             a = self.src_anom.get(self.benign_ip, 0)
             t = self.src_total.get(self.benign_ip, 0)
-            if a == 0:
-                self.log(f'BENIGN_CLEAN src={self.benign_ip} segments={t:d} anomalies=0 (not flagged)')
+            if t == 0:
+                self.log(f'BENIGN_UNOBSERVED src={self.benign_ip} segments=0')
+            elif a == 0:
+                self.log(f'BENIGN_CLEAN src={self.benign_ip} segments={t} anomalies=0 (not flagged)')
             else:
-                self.log(f'BENIGN_FLAGGED src={self.benign_ip} anomalies={a:d}' % (self.benign_ip, a))
+                self.log(f'BENIGN_FLAGGED src={self.benign_ip} anomalies={a}')
 
 
 def main():
@@ -166,14 +196,17 @@ def main():
         print('ERROR: AF_PACKET needs root. Re-run with sudo.', file=sys.stderr)
         sys.exit(1)
 
-    det.log(f'DETECTOR START iface={ifname}({det.internal_ip}) threshold={det_threshold:d} window={det.window:.0f}s features={"+".join(det.features)} mitigate={det.mitigate}'
-            % (ifname, det.internal_ip, det.threshold, det.window,
-               '+'.join(det.features), det.mitigate))
+    det.log(
+        f'DETECTOR START iface={ifname}({det.internal_ip}) '
+        f'threshold={det.threshold} window={det.window:.0f}s '
+        f'features={"+".join(det.features)} mitigate={det.mitigate}'
+    )
 
     stop = {'flag': False}
 
     def on_sig(signum, frame):
         stop['flag'] = True
+
     signal.signal(signal.SIGINT, on_sig)
     signal.signal(signal.SIGTERM, on_sig)
     s.settimeout(1.0)
@@ -190,7 +223,7 @@ def main():
         (ethertype,) = struct.unpack('!H', frame[12:14])
         if ethertype != ETH_P_IP:
             continue
-        ip = tcpkit.parse_ip(frame[14:])
+        ip = tcpkit.parse_ip_packet(frame[14:])
         if ip is None or ip['proto'] != socket.IPPROTO_TCP:
             continue
         tcp = tcpkit.parse_tcp(ip['payload'])

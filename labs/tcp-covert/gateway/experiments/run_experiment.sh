@@ -1,14 +1,4 @@
 #!/bin/bash
-#
-# run_experiment.sh  --  reproducible evaluation for the technical report.
-#
-# Part A (deterministic, one command): sweeps the attacker's covert rate and
-# records precision / recall / F1 / detection delay using the real detector
-# logic.  Produces CSVs under experiments/ that back the report's figures.
-#
-# Part B (live): prints the procedure for repeating the measurement end-to-end
-# over the real network, which should reproduce Part A's trend.
-#
 cd "$(dirname "$0")/.."
 OUT=experiments
 mkdir -p "$OUT"
@@ -16,7 +6,6 @@ mkdir -p "$OUT"
 echo "############################################################"
 echo "# Part A: deterministic rate sweep (uses detector.conf)"
 echo "############################################################"
-# Use the instance's own (parameterized) threshold from detector.conf.
 python3 sweep_eval.py --out "$OUT/sweep_default.csv"
 
 echo

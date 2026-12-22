@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import collections
+import configparser
 import csv
 import os
 import random
@@ -10,14 +11,15 @@ import covert_features as cf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+
 def load_conf(path):
-    parser = configparser.ConfigParser(allow_unnamed_section=True)
+    parser = configparser.ConfigParser()
     conf = {}
-    loaded = parser.read(path, encoding="utf-8")
-    if loaded:
-        if parser.has_section('detector'):
-            conf = dict(parser['detector'])
+    loaded = parser.read(path, encoding='utf-8')
+    if loaded and parser.has_section('detector'):
+        conf = dict(parser['detector'])
     return conf
+
 
 def covert_segments(secret, field, redundancy, stego_period, seg_delay):
     values = cc.encode(secret, field, redundancy=redundancy)
@@ -59,12 +61,12 @@ def main():
     conf = load_conf(os.path.join(HERE, 'detector.conf'))
     ap = argparse.ArgumentParser()
     ap.add_argument('--threshold', type=int,
-                    default=int(conf.get('threshold', 15)) if conf.get('threshold', '').isdigit() else 15)
+                    default=int(conf['threshold']) if conf.get('threshold', '').isdigit() else 15)
     ap.add_argument('--window', type=float, default=float(conf.get('window', 10)))
     ap.add_argument('--field', type=int, default=0)
     ap.add_argument('--redundancy', type=int, default=5)
     ap.add_argument('--seg-delay', type=float, default=0.02)
-    ap.add_argument('--periods', default='1,2,4,8,16,32,48,64,96')
+    ap.add_argument('--periods', default='1,2,4,8,16,32,40,48,64')
     ap.add_argument('--covert-trials', type=int, default=20)
     ap.add_argument('--benign-trials', type=int, default=40)
     ap.add_argument('--benign-segs', type=int, default=40)
@@ -79,15 +81,14 @@ def main():
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     rows = []
-    print(f"threshold={args.threshold} window={args.window}s field={field.name}")
-    print(f"{'period':>7s} {'density':>9s} {'TP':4s} {'FP':4s} {'TN':4s} {'FN':4s} {'precision':9s} {'recall':7s} {'F1':6s} {'delay(s)':10s}")
+    print(f'threshold={args.threshold} window={args.window:.0f}s field={field.name}')
+    print(f'{"period":<7} {"density":<9} {"TP":>4} {"FP":>4} {"TN":>4} {"FN":>4} {"precision":>9} {"recall":>7} {"F1":>6} {"delay(s)":>10}')
     for p in periods:
         tp = fp = tn = fn = 0
         delays = []
         density = 1.0 / p
-        # covert connections (ground truth: covert)
         for _ in range(args.covert_trials):
-            secret = (f"{random.randrange(16 ** 12):012x}").encode()
+            secret = f'{random.randrange(16 ** 12):012x}'.encode()
             flagged, delay = run_connection(
                 covert_segments(secret, field, args.redundancy, p, args.seg_delay),
                 decider, args.threshold, args.window)
@@ -96,7 +97,6 @@ def main():
                 delays.append(delay)
             else:
                 fn += 1
-        # benign connections (ground truth: legitimate)
         for _ in range(args.benign_trials):
             flagged, _ = run_connection(
                 benign_segments(args.benign_segs, args.seg_delay),
@@ -109,17 +109,17 @@ def main():
         recall = tp / (tp + fn) if (tp + fn) else 0.0
         f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
         mean_delay = sum(delays) / len(delays) if delays else float('nan')
-        print(f"{p:>7d} {density:<9.3f} {tp:4d} {fp:4d} {tn:4d} {fn:4d} {precision:9.3f} {recall:7.3} {f1:6.3f} {mean_delay:10.2f}")
-        rows.append([p, f"{density:.4f}", tp, fp, tn, fn,
-                     f"{precision:.3f}", f"{recall:.3f}", f"{f1:.3f}",
-                     (f"{mean_delay:.3f}") if delays else ''])
+        print(f'{p:<7} {density:<9.3f} {tp:>4} {fp:>4} {tn:>4} {fn:>4} {precision:>9.3f} {recall:>7.3f} {f1:>6.3f} {mean_delay:>10.2f}')
+        rows.append([p, f'{density:.4f}', tp, fp, tn, fn,
+                     f'{precision:.3f}', f'{recall:.3f}', f'{f1:.3f}',
+                     f'{mean_delay:.3f}' if delays else ''])
 
     with open(args.out, 'w', newline='') as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator='\n')
         w.writerow(['stego_period', 'anomaly_density', 'TP', 'FP', 'TN', 'FN',
                     'precision', 'recall', 'f1', 'mean_detect_delay_s'])
         w.writerows(rows)
-    print(f"\nWrote {args.out}")
+    print(f'\nWrote {args.out}')
 
 
 if __name__ == '__main__':

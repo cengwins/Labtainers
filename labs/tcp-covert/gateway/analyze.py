@@ -14,7 +14,7 @@ def main():
     args = ap.parse_args()
 
     if not os.path.exists(args.stats):
-        print('No stats file at %s -- run the detector first.' % args.stats)
+        print(f'No stats file at {args.stats} -- run the detector first.')
         return
 
     tp = fp = tn = fn = 0
@@ -36,21 +36,21 @@ def main():
                 tn += 1
             rows.append(row)
 
-    print(f'=== Per-connection results ({len(rows):d} connections) ===')
-    print(f'{"src":<16s} {"sport":<6s} {"dst":<16s} {"dport":<6s} {"segs":7s} {"anom":6s} {"ratio":6s} {"flag":5s}')
+    print(f'=== Per-connection results ({len(rows)} connections) ===')
+    print(f'{"src":<16} {"sport":<6} {"dst":<16} {"dport":<6} {"segs":>7} {"anom":>6} {"ratio":>6} {"flag":>5}')
     for r in rows:
-        print(f'{r["src"]:<16s} {r["sport"]:<6s} {r["dst"]:<16s} {r["dport"]:<6s} {r["total"]:7s} {r["anomalous"]:6s} {r["ratio"]:6s} {r["flagged"]:5s}')
+        print(f'{r["src"]:<16} {r["sport"]:<6} {r["dst"]:<16} {r["dport"]:<6} {r["total"]:>7} {r["anomalous"]:>6} {r["ratio"]:>6} {r["flagged"]:>5}')
 
     precision = tp / (tp + fp) if (tp + fp) else 0.0
     recall = tp / (tp + fn) if (tp + fn) else 0.0
     f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
     print(f'\n=== Confusion matrix (ground truth: covert = src {args.attacker}) ===')
-    print(f'TP={tp:d}  FP={fp:d}  TN={tn:d}  FN={fn:d}')
+    print(f'TP={tp}  FP={fp}  TN={tn}  FN={fn}')
     print(f'Precision = {precision:.3f}   Recall = {recall:.3f}   F1 = {f1:.3f}')
     if delays:
         print(f'Detection delay: min={min(delays):.2f}s  mean={sum(delays) / len(delays):.2f}s  max={max(delays):.2f}s')
     else:
-        print(f'Detection delay: (no covert connection was flagged)')
+        print('Detection delay: (no covert connection was flagged)')
 
 
 if __name__ == '__main__':

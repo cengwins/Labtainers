@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-
 def extract(tcp):
     urg_flag = tcp.get('flag_urg', 0)
     urg_ptr = tcp.get('urg_ptr', 0)
@@ -13,7 +12,6 @@ def extract(tcp):
     }
 
 
-# Map a feature name the config can request to its key in the feature dict.
 FEATURE_KEYS = {
     'urg': 'urg_anomaly',
     'reserved': 'reserved_anomaly',

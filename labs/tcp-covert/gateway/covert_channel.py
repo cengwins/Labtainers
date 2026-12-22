@@ -1,40 +1,7 @@
 #!/usr/bin/env python3
-"""
-covert_channel.py  --  Shared covert-channel framing and TCP header-field
-encoding for the tcp-covert Labtainer exercise.
-
-This module is intentionally self-contained (Python standard library only) so
-that the same code runs, unmodified, on the attacker (sender), the target
-(receiver) and -- for the field definitions -- the gateway (detector).
-
-A "covert frame" is a self-delimiting, self-verifying byte string:
-
-    +----------+--------+------------------+--------+
-    | PREAMBLE |  LEN   |      SECRET      |  CRC8  |
-    |  1 byte  | 1 byte |     LEN bytes    | 1 byte |
-    +----------+--------+------------------+--------+
-
-The frame is serialised to a bit string (MSB first) and chopped into
-`data_bits`-wide groups.  Each group travels in ONE TCP segment, carried in a
-chosen, normally-unused header field (see FIELDS below).  The most significant
-bit of the field is reserved as a "covert present" marker so that a field value
-of zero is unambiguously an ordinary (cover) segment and any non-zero value is a
-covert segment.  This lets the sender freely interleave conformant cover
-segments between covert ones (the stealth / rate knob) without the receiver ever
-confusing the two.
-
-The whole frame is transmitted `redundancy` times back to back; the receiver
-scans the reassembled bit stream for the first copy that parses and whose CRC
-checks, so a handful of lost or reordered segments do not break delivery.
-"""
-
 PREAMBLE = 0xA5
 
 
-# --------------------------------------------------------------------------
-# CRC-8 (polynomial 0x07, the ATM/ITU-T I.432.1 variant).  Small, standard,
-# good enough to reject a corrupted redundant copy.
-# --------------------------------------------------------------------------
 def crc8(data):
     crc = 0
     for b in data:
@@ -47,28 +14,7 @@ def crc8(data):
     return crc
 
 
-# --------------------------------------------------------------------------
-# Covert field table.
-#
-# Each entry describes WHERE a covert segment hides data and WHAT makes a
-# segment anomalous.  `bits` is the full width of the storage location; the top
-# bit is the covert marker, so `data_bits` = bits - 1 are usable for payload.
-#
-# embed(header, value):   write `value` (0..2**data_bits-1) into a header dict
-# extract(header):        -> (is_covert, data_value) read back from a header
-# anomaly(header):        -> True if the segment violates protocol conformance
-#                            for this field (used by the blind detector)
-#
-# A "header" is a plain dict with the keys produced by tcpkit.parse_tcp():
-#   flag_urg (0/1), urg_ptr (16 bit), reserved (4 bit), ...
-# --------------------------------------------------------------------------
 class _UrgField:
-    """TCP urgent pointer used while the URG control flag is clear.
-
-    RFC 9293: when URG is not set the urgent pointer field is not significant
-    and senders set it to zero.  A non-zero urgent pointer with URG=0 is both
-    unused in practice and invisible to payload inspection -- an ideal storage
-    channel."""
 
     def __init__(self, name, bits):
         self.name = name
@@ -90,11 +36,6 @@ class _UrgField:
 
 
 class _ReservedField:
-    """The four reserved bits that follow the TCP data-offset field.
-
-    RFC 9293: reserved bits must be zero when sent.  Any non-zero value is a
-    conformance violation and, like the urgent pointer, is never examined by
-    payload-oriented middleboxes."""
 
     name = 'reserved4'
     bits = 4
@@ -114,12 +55,12 @@ class _ReservedField:
 
 
 FIELDS = {
-    'urgptr':   _UrgField('urgptr', 16),    # 15 data bits / segment  (loud)
-    'urgptr8':  _UrgField('urgptr8', 8),    #  7 data bits / segment  (medium)
-    'reserved4': _ReservedField(),          #  3 data bits / segment  (stealth)
+    'urgptr':   _UrgField('urgptr', 16),
+    'urgptr8':  _UrgField('urgptr8', 8),
+    'reserved4': _ReservedField(),
 }
 
-# Order matters only for the numeric id used by parameterization.
+
 FIELD_IDS = ['urgptr', 'urgptr8', 'reserved4']
 
 
@@ -127,9 +68,6 @@ def field_by_id(i):
     return FIELDS[FIELD_IDS[int(i) % len(FIELD_IDS)]]
 
 
-# --------------------------------------------------------------------------
-# bit helpers (MSB first)
-# --------------------------------------------------------------------------
 def _bytes_to_bits(data):
     bits = []
     for b in data:
@@ -149,9 +87,6 @@ def _int_to_bits(value, width):
     return [(value >> i) & 1 for i in range(width - 1, -1, -1)]
 
 
-# --------------------------------------------------------------------------
-# frame <-> byte string
-# --------------------------------------------------------------------------
 def build_frame(secret):
     if isinstance(secret, str):
         secret = secret.encode('utf-8', 'replace')
@@ -162,17 +97,15 @@ def build_frame(secret):
 
 
 def parse_frame_from_bits(bits):
-    """Scan a bit list for the first valid covert frame.  Returns the secret
-    bytes, or None if no complete, CRC-valid frame is present yet."""
     pre = _bytes_to_bits(bytes([PREAMBLE]))
     n = len(bits)
     i = 0
     while i + 8 <= n:
         if bits[i:i + 8] == pre:
-            # need at least preamble+len
+
             if i + 16 <= n:
                 length = _bits_to_int(bits[i + 8:i + 16])
-                need = 8 + 8 + length * 8 + 8      # pre+len+secret+crc
+                need = 8 + 8 + length * 8 + 8
                 if i + need <= n:
                     body_bits = bits[i + 8:i + 16 + length * 8]
                     crc_bits = bits[i + 16 + length * 8:i + need]
@@ -184,28 +117,22 @@ def parse_frame_from_bits(bits):
     return None
 
 
-# --------------------------------------------------------------------------
-# high level: secret -> list of per-segment field data values, and back
-# --------------------------------------------------------------------------
 def encode(secret, field, redundancy=3):
-    """Return the ordered list of (data) values to place in successive covert
-    segments.  Each value is in [0, 2**field.data_bits)."""
     bits = _bytes_to_bits(build_frame(secret)) * int(redundancy)
     db = field.data_bits
     values = []
     for off in range(0, len(bits), db):
         chunk = bits[off:off + db]
-        if len(chunk) < db:                     # pad final group
+        if len(chunk) < db:
             chunk = chunk + [0] * (db - len(chunk))
         values.append(_bits_to_int(chunk))
     return values
 
 
 def decode(values, field):
-    """Inverse of encode(): given data values recovered from covert segments
-    (in arrival order), return the secret bytes or None."""
     db = field.data_bits
     bits = []
     for v in values:
         bits.extend(_int_to_bits(v, db))
     return parse_frame_from_bits(bits)
+

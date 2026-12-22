@@ -1,0 +1,51 @@
+Peer assessment worksheet
+=========================
+Assigned repository/PR:
+Evaluated branch and commit:
+Review date and environment:
+Actual Moodle rubric:
+Reviewer:
+
+Use the assigned project's own instructions. Do not substitute this checklist
+for a different rubric supplied by the instructor.
+
+Reproduction
+  Record the clean clone, selected revision and required host dependencies.
+  Run the documented build command and retain the complete terminal result.
+  Record any undocumented repair, missing package, manual network edit or secret.
+  Check normal communication before generating experimental traffic.
+
+Security reasoning
+  Identify the protected property, attacker capabilities and explicit exclusions.
+  Confirm traffic remains within the authorized laboratory.
+  Reproduce the stated attack/security scenario and retain independent evidence.
+  Distinguish attempted attack, detected attack and demonstrated service impact.
+
+Defensive mechanism and evaluation
+  Explain what the custom code actually measures and how decisions are made.
+  Exercise legitimate traffic as well as the attack.
+  Reproduce false-positive/failure cases and disclose missing/undefined metrics.
+  Check parameter changes affect a real workflow and remain consistent.
+  Separate calibration from held-out evaluation and inspect actual result data.
+
+Automated assessment
+  Run the project's native Labtainers checkwork workflow.
+  Verify at least three meaningful objectives.
+  Test missing evidence or an unsuccessful objective; it should not pass.
+  Check whether assessment recomputes evidence or trusts an editable PASS file.
+
+Educational usability
+  Follow the student guide without reading the instructor solution first.
+  Record unclear steps, accidental solution disclosure and missing observations.
+  Compare expected behavior with the instructor guide after attempting the lab.
+  Provide concrete, reproducible feedback with file/command/evidence references.
+
+Assessment notes
+  Successful behaviors:
+  Reproduction failures and exact evidence:
+  Security/measurement limitations:
+  Documentation improvements:
+  Rubric-based judgment:
+
+This file is a prepared worksheet. No assigned peer project has been evaluated.
+

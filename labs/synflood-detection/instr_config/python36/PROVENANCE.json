@@ -1,0 +1,10 @@
+{
+  "package": "dataclasses",
+  "version": "0.8",
+  "author": "Eric V. Smith",
+  "source": "https://pypi.org/project/dataclasses/0.8/",
+  "license": "Apache-2.0",
+  "wheel_sha256": "0201d89fa866f68c8ebd9d08ee6ff50c0b255f8ec63a71c16fda7af82bb887bf",
+  "module_sha256": "4c1b7676ee2a931c57759e68956173c07a629b6721e23ee42898b6552feaa19c",
+  "scope": "Unmodified Python 3.6 compatibility dependency for the course grader only"
+}

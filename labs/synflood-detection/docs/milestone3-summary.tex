@@ -1,0 +1,110 @@
+\input{preamble}
+\results
+\hypersetup{pdftitle={TCP SYN Flood Detection}}
+\begin{document}\singlespacing\pagestyle{plain}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{2em}
+\lstset{numbers=none,aboveskip=5pt,belowskip=5pt}
+\begin{center}
+{\Large\bfseries TCP SYN Flood Detection\par}
+{\small Milestone 3 technical summary\par}
+\ifx\ReportAuthors\empty\else{\small\ReportAuthors\par}\fi
+{\small 22 December 2026}
+\end{center}
+\section{Introduction}
+A web server can receive a sudden surge of connection requests when many users visit a site at once. A similar surge can occur during a SYN flood, in which a source repeatedly begins a connection without completing it. These unfinished requests can occupy server resources and prevent legitimate users from connecting [1].
+
+The Transmission Control Protocol (TCP) establishes a connection in three steps. The client sends a synchronization request (SYN), the server acknowledges it and sends its own sequence number (SYN-ACK), and the client returns a final acknowledgment (ACK) [2]. This exchange is called the TCP handshake.
+
+The study examines whether handshake outcomes help distinguish a flood from a legitimate surge when both detectors must meet the same limit on false alarms. We also measured the delay before the first alert and the proportion of successful web requests. These measures distinguish detection from the actual impact on users.
+\section{Network architecture and threat model}
+We built \labname\ using Labtainers, a framework for creating repeatable network experiments in Docker containers. Figure~1 shows the four roles. A legitimate client sends web requests over HTTP. A separate source initiates connections and omits the final ACK. Only the monitor connects the two networks, so it observes both directions of each exchange.
+\input{topology}
+{\small\centering Figure 1. Traffic paths between the two laboratory networks. The server listens on port $p$.\par}
+A single source can initiate connections to consume server resources and deny legitimate users access. It cannot alter the other hosts. The monitor flags unusual activity for operator review. Distributed attacks and forged source addresses fall outside the scope of this experiment.
+\section{Instance configuration}
+Labtainers assigns a service port (8000--8099) and a seed (10000--99999) to all four containers. The port identifies the service to monitor. The instance seed fixes the trial order. Each run uses a distinct seed for source ports and sequence numbers. The study used port \InstancePort\ and seed \InstanceSeed.
+\section{Detection based on TCP handshake outcomes}
+The monitor groups connection attempts into one-second intervals according to their start times. It counts retransmissions of the same SYN only once. Each attempt has two seconds to complete the handshake or end with a reset, a TCP message that terminates the attempt.
+
+For each interval, let $N$ denote the number of distinct attempts, $C$ the number of completed handshakes and $X$ the number reset before completion. The unresolved fraction $U$ is
+\[
+ U=\frac{N-C-X}{N},\qquad N>0.
+\]
+Neither rule raises an alert in an empty interval. The two rules use the thresholds selected during calibration.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
+Detection rule & Alert criterion\\\midrule
+Rate-only & At least \ModelBaselineRate\ attempts start in one second.\\
+Handshake-aware & At least \ModelAwareRate\ attempts start in one second and at least half remain unresolved.\\\bottomrule
+\end{tabularx}
+\end{center}
+The rate-only rule can issue an alert at the end of the interval. The handshake-aware rule waits two additional seconds to allow the last attempt to finish. This delay gives the monitor more information about the outcome of each attempt.
+\section{Experimental design}
+Each 120-second trial used one of two patterns of legitimate traffic. Under steady load, the client made two HTTP requests per second. Under burst load, it made an additional 100 requests per second for five seconds every twenty seconds. Each request opened a new TCP connection.
+
+We tested both patterns at four rates of additional SYN traffic (0, 50, 200 and 500 SYN/s). When present, the SYN source ran from second 30 to second 90. Two further conditions introduced delay and loss into legitimate traffic alone, one for each pattern. A software relay simulated a target delay of 50 ms and packet loss of 1\% in each direction. The resulting ten conditions allowed us to examine both legitimate bursts and incomplete connections.
+\section{Mitigation and service availability}
+The monitor flags a service anomaly. An operator selects a source to filter. The original demonstration blocked \DemoBlocked\ SYN packets and the 22 December validation blocked 811. Each run served all 60 legitimate requests and confirmed reachability after cleanup.
+
+In five separate 40-second defense trials, the reference rule preserved legitimate bursts. During the measured outages, 0 of 48 requests succeeded. Starting six seconds after filtering, all 222 recovery requests succeeded while the disruption continued.
+\section{Calibration and evaluation}
+We used \CalCount\ trials, one per condition, to select the thresholds. Recall is the proportion of attack intervals that trigger an alert. The false-positive rate is the proportion of benign intervals that trigger one. For each rule, we maximized recall while keeping the false-positive rate at or below 5\%.
+
+After fixing the thresholds, we ran five new trials per condition in random order. Both rules processed the same packets in all \EvalCount\ test trials. The experiment controller recorded the actual start and end of each attack. These times supplied the reference labels for scoring and were unavailable to the detectors.
+\section{Interval and episode measurements}
+To avoid ambiguous labels near the start and end of an attack, we excluded intervals that overlapped the six seconds before or after either transition. We retained those periods when measuring the time from the first attack SYN to the first live alert.
+
+An attack episode spans the full period of activity in one trial. A single alert can identify the episode even if the detector misses several intervals within it.
+\section{Automated assessment}
+The Labtainers \texttt{checkwork} command evaluates five objectives. A validation script checks the configured port and seed, then recalculates each result from the saved packet capture.
+
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule Objective & Assessment criterion\\\midrule
+Reachability & At least 19 of 20 HTTP requests succeed, with completed handshakes visible in the capture.\\
+Attack reproduction & The server replies to at least 100 attempts from the SYN source and at least 80\% remain unresolved.\\
+Detection & In a separate 200 SYN/s trial, recall reaches 90\% or more and an alert arrives within five seconds.\\
+Benign traffic & The test covers at least 100 benign intervals and includes a burst of completed connections. The false-positive rate is at most 5\%.\\
+Defense & The student's rule leaves a legitimate burst alone, then stops an attack that disrupts the service. At least 95\% of requests succeed again while the attacker is still sending.\\
+\bottomrule\end{tabularx}
+\par
+The grader recorded these results on 22 December 2026, using the reference rule.
+\input{generated/assessment-output.tex}
+In a separate test, the grader rejected all five objectives when the required evidence was absent.
+\section{Validation of packet captures}
+We replayed captured packets to check agreement with live decisions. We excluded incomplete or inconsistent captures. The operating system reported no capture drops in the 60 accepted trials.
+\section{Detection results}
+Table~1 summarizes the 50 test trials. The handshake-aware rule increased recall from \RateRecall\ to \AwareRecall. It detected 1,358 of 1,410 attack intervals, compared with 940 for the rate-only rule. Neither rule raised a false alarm in the 3,760 benign intervals.
+\newpage
+\par{\small\centering Table 1. Classification of one-second intervals in the test trials.\par}
+\input{generated/metrics-table.tex}
+{\small TP and FN denote true positives and false negatives. TN and FP denote true negatives and false positives. Precision is the proportion of correct alerts. F1 is the harmonic mean of precision and recall. FPR denotes the false-positive rate.\par}
+\begin{center}\includegraphics[width=.94\linewidth]{figures/recall.pdf}\par
+{\small Figure 2. Mean recall across five trials per condition. A missing bar indicates zero recall.}\end{center}
+Each of 30 attack trials contributed 47 attack and 46 benign seconds. Each of 20 benign trials contributed 119 seconds. The handshake rule detected 418 additional attack seconds, a gain of 29.65 percentage points in recall.
+\section{Effect of legitimate bursts on detection}
+As Figure~2 shows, the handshake-aware rule missed intervals in only one condition. All 52 occurred in burst trials at 50 SYN/s. Recall in this condition fell to 77.87\%. For example, if 50 attempts remain unresolved while 102 legitimate connections complete, the unresolved fraction is $50/152$, or about 33\%. This falls below the 50\% threshold even though the SYN source is active.
+\section{Reproducibility}
+On 22 December, a fresh Ubuntu 24.04 checkout of \texttt{333fd1d} built without the Docker cache. All 49 source tests passed. The grader rejected all five goals without evidence and accepted all five with fresh evidence from the reference rule.
+\section{Consistency across trials}
+At 50 SYN/s with legitimate bursts, the five trial recalls ranged from 74.47\% to 78.72\%, with a mean of 77.87\% and a sample standard deviation of 1.90 percentage points. At the same rate under steady load, the handshake-aware rule detected every scored attack interval. Both rules achieved 100\% recall at 200 and 500 SYN/s.
+
+The two calibrated rules use different rate thresholds. To examine the role of handshake outcomes, we also applied the lower threshold of 50 attempts per second alone to the recorded intervals. This exploratory comparison detected all 1,410 attack intervals but flagged 457 of 3,760 benign intervals (12.15\%). Adding the handshake condition removed those false alarms at the cost of 52 missed attack intervals.
+\section{Alert timing and service availability}
+The handshake-aware rule detected all 30 episodes, with a median delay of \AwareDelayMedian~s and a maximum of \AwareDelayMax~s. The baseline detected 20. For those same 20 episodes, we subtracted each baseline delay from the corresponding handshake-aware delay. The median additional wait was 1.000~s.
+
+Of 87,000 HTTP requests, seven failed, all in benign bursts with simulated delay and loss. The server had SYN cookies enabled. No outage occurred during the main attack trials, so the separate filtering demonstration cannot establish how many failures the intervention prevented. Monitoring increased CPU time by 0.43--1.77 seconds in three paired comparisons with capture alone.
+\section{Applicability and limitations}
+Operational systems can adapt thresholds to traffic history [3] or validate connections at the network edge [4]. Our fixed rules assume visibility in both directions. A single client opened a fresh connection for each request, whereas real clients can reuse connections. Calibration and evaluation shared the same workload patterns. Repeated seconds within a trial are correlated, so zero observed false alarms gives limited evidence about other networks.
+
+In a separate check, the monitor recognized one complete HTTP handshake in each of two public captures [5]. Both fell below the rate thresholds. A third capture contained unsupported fragmented TCP. These samples test compatibility only.
+\section{Conclusion}
+At 50 SYN/s, checking outcomes recovered ten episodes the baseline missed. During a registration rush, operators could compare alerts with HTTP success to determine whether users are losing access.
+\section{References}
+{\footnotesize [1] W. Eddy, \emph{TCP SYN Flooding Attacks and Common Mitigations}, RFC 4987, 2007.\par
+[2] W. Eddy, ed., \emph{Transmission Control Protocol (TCP)}, RFC 9293, 2022.\par
+[3] Cloudflare, \href{https://developers.cloudflare.com/ddos-protection/advanced-ddos-systems/overview/}{\emph{Advanced DDoS Protection Systems}}.\quad
+[4] AWS, \href{https://docs.aws.amazon.com/waf/latest/developerguide/ddos-event-mitigation-features.html}{\emph{Shield DDoS Mitigation Features}}.\par
+[5] Wireshark, \href{https://wiki.wireshark.org/SampleCaptures}{\emph{SampleCaptures}}, HTTP examples.}
+\end{document}

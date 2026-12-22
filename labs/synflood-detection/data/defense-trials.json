@@ -1,0 +1,165 @@
+{
+  "scope": "40-second trials on 22 December 2026 with SYN cookies off; separate from the 50-trial study. Outage: from 0.5 s after onset to the last attack SYN on the server side. Recovery: from 6 s after that SYN to the end of the attack.",
+  "trials": [
+    {
+      "trial": "reference-1",
+      "rule": "reference",
+      "passed": true,
+      "blocked_source": "10.77.1.10",
+      "block_after_onset_s": 2.63,
+      "last_failed_request_after_onset_s": 6.0,
+      "before_attack": {
+        "requests": 557,
+        "succeeded": 557
+      },
+      "outage": {
+        "requests": 8,
+        "succeeded": 0
+      },
+      "recovery": {
+        "requests": 46,
+        "succeeded": 46
+      }
+    },
+    {
+      "trial": "reference-2",
+      "rule": "reference",
+      "passed": true,
+      "blocked_source": "10.77.1.10",
+      "block_after_onset_s": 3.25,
+      "last_failed_request_after_onset_s": 6.0,
+      "before_attack": {
+        "requests": 557,
+        "succeeded": 557
+      },
+      "outage": {
+        "requests": 10,
+        "succeeded": 0
+      },
+      "recovery": {
+        "requests": 44,
+        "succeeded": 44
+      }
+    },
+    {
+      "trial": "reference-3",
+      "rule": "reference",
+      "passed": true,
+      "blocked_source": "10.77.1.10",
+      "block_after_onset_s": 2.9,
+      "last_failed_request_after_onset_s": 6.01,
+      "before_attack": {
+        "requests": 556,
+        "succeeded": 556
+      },
+      "outage": {
+        "requests": 10,
+        "succeeded": 0
+      },
+      "recovery": {
+        "requests": 44,
+        "succeeded": 44
+      }
+    },
+    {
+      "trial": "reference-4",
+      "rule": "reference",
+      "passed": true,
+      "blocked_source": "10.77.1.10",
+      "block_after_onset_s": 3.16,
+      "last_failed_request_after_onset_s": 5.99,
+      "before_attack": {
+        "requests": 557,
+        "succeeded": 557
+      },
+      "outage": {
+        "requests": 10,
+        "succeeded": 0
+      },
+      "recovery": {
+        "requests": 44,
+        "succeeded": 44
+      }
+    },
+    {
+      "trial": "reference-5",
+      "rule": "reference",
+      "passed": true,
+      "blocked_source": "10.77.1.10",
+      "block_after_onset_s": 3.15,
+      "last_failed_request_after_onset_s": 5.99,
+      "before_attack": {
+        "requests": 557,
+        "succeeded": 557
+      },
+      "outage": {
+        "requests": 10,
+        "succeeded": 0
+      },
+      "recovery": {
+        "requests": 44,
+        "succeeded": 44
+      }
+    },
+    {
+      "trial": "skeleton",
+      "rule": "unfinished skeleton",
+      "passed": false,
+      "blocked_source": null,
+      "block_after_onset_s": null,
+      "last_failed_request_after_onset_s": 20.25,
+      "before_attack": {
+        "requests": 556,
+        "succeeded": 556
+      },
+      "outage": {
+        "requests": 78,
+        "succeeded": 2
+      },
+      "recovery": {
+        "requests": 0,
+        "succeeded": 0
+      }
+    },
+    {
+      "trial": "rate-only",
+      "rule": "attempt rate only",
+      "passed": false,
+      "blocked_source": "10.77.1.20",
+      "block_after_onset_s": -7.89,
+      "last_failed_request_after_onset_s": 25.75,
+      "before_attack": {
+        "requests": 424,
+        "succeeded": 336
+      },
+      "outage": {
+        "requests": 77,
+        "succeeded": 0
+      },
+      "recovery": {
+        "requests": 0,
+        "succeeded": 0
+      }
+    },
+    {
+      "trial": "unresolved-only",
+      "rule": "unresolved fraction only",
+      "passed": true,
+      "blocked_source": "10.77.1.10",
+      "block_after_onset_s": 2.74,
+      "last_failed_request_after_onset_s": 5.99,
+      "before_attack": {
+        "requests": 557,
+        "succeeded": 557
+      },
+      "outage": {
+        "requests": 8,
+        "succeeded": 1
+      },
+      "recovery": {
+        "requests": 46,
+        "succeeded": 46
+      }
+    }
+  ]
+}

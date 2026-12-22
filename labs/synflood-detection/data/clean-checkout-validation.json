@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-22",
+  "source_revision": "333fd1d36992d4c018f9c17160c65e77049470a6",
+  "scope": "Fresh clone, forced no-cache image build, new lab instance on a native Ubuntu 24.04 host. Graded with the reference rule. Later commits change documents and records only.",
+  "build_command": "rebuild synflood-detection -f -N",
+  "source_tests": {
+    "run": 49,
+    "passed": 49
+  },
+  "instance": {
+    "port": "8089",
+    "workload_seed": "47191"
+  },
+  "runtime_checks": "passed",
+  "grading_without_evidence": {
+    "reachability_verified": false,
+    "attack_reproduced": false,
+    "detection_verified": false,
+    "benign_discrimination": false,
+    "defense_verified": false
+  },
+  "grading_with_fresh_evidence": {
+    "reachability_verified": true,
+    "attack_reproduced": true,
+    "detection_verified": true,
+    "benign_discrimination": true,
+    "defense_verified": true
+  },
+  "demonstration": {
+    "blocked_syn_packets": 811,
+    "http_successful": 60,
+    "detection_delay_s": 2.495,
+    "cleanup_verified": true,
+    "post_cleanup_http_reachable": true
+  }
+}

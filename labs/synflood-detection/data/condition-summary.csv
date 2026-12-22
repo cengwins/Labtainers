@@ -1,0 +1,11 @@
+pattern,syn_rate,impaired,repetitions,http_admitted,http_scheduled,http_success,rate_recall,rate_FPR,handshake_recall,handshake_FPR
+steady,0,False,5,1200,1200,1200,,0.0,,0.0
+burst,0,False,5,16200,16200,16200,,0.0,,0.0
+steady,50,False,5,1200,1200,1200,0.0,0.0,1.0,0.0
+burst,50,False,5,16200,16200,16200,0.0,0.0,0.7787234042553192,0.0
+steady,200,False,5,1200,1200,1200,1.0,0.0,1.0,0.0
+burst,200,False,5,16200,16200,16200,1.0,0.0,1.0,0.0
+steady,500,False,5,1200,1200,1200,1.0,0.0,1.0,0.0
+burst,500,False,5,16200,16200,16200,1.0,0.0,1.0,0.0
+steady,0,True,5,1200,1200,1200,,0.0,,0.0
+burst,0,True,5,16200,16200,16193,,0.0,,0.0

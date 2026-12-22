@@ -1,0 +1,244 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,booktabs,tikz}
+\usetikzlibrary{arrows.meta}
+\definecolor{ink}{HTML}{102D45}
+\definecolor{sea}{HTML}{00736C}
+\definecolor{muted}{HTML}{45617A}
+\definecolor{rust}{HTML}{AD472B}\definecolor{mint}{HTML}{69E6CB}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{frametitle}{fg=ink}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamercolor{alerted text}{fg=sea}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=10mm,text margin right=10mm}
+\setbeamertemplate{frametitle}{\vspace{5mm}\insertframetitle\par}
+\setbeamertemplate{footline}{\hspace{10mm}\color{muted}\scriptsize CENG 519 \quad Network Security\hfill\insertframenumber\hspace{10mm}\vspace{4mm}}
+\renewcommand{\arraystretch}{1.3}
+\newcommand{\point}[1]{\par\medskip{\color{sea}\bfseries #1}\par\smallskip}
+\newcommand{\src}[1]{\par\vfill{\scriptsize\color{muted}\itshape #1\par}}
+\title{TCP SYN flood detection}
+\author{Ertuğrul Kalmaz, Ata Yalçın}
+\setbeamercolor{itemize item}{fg=sea}
+\setbeamertemplate{itemize item}{\small$\bullet$}
+\newcommand{\items}[1]{\begin{itemize}\setlength{\itemsep}{3pt}#1\end{itemize}}
+\begin{document}
+{\setbeamercolor{background canvas}{bg=ink}
+\begin{frame}[plain]
+\color{white}
+{\color{mint}CENG 519 \quad Network Security \quad Fall 2026}\par\vspace{11mm}
+{\Huge\bfseries TCP SYN flood detection\par}\medskip
+{\large Distinguishing incomplete connections from legitimate traffic surges\par}
+\vspace{13mm}
+{\large \insertauthor}\par\smallskip
+{\color{mint}Labtainers \quad \texttt{synflood-detection}}
+\end{frame}}
+\begin{frame}{Project overview}
+\point{Laboratory design}
+\items{\item We built a four-container web service lab in Labtainers.
+\item We automated grading for five learning objectives.}
+\point{Detection experiment}
+\items{\item We compared connection counts with TCP handshake outcomes.
+\item We used 10 trials for calibration and 50 for evaluation.}
+\point{Service recovery}
+\items{\item We measured HTTP availability in five separate defense trials.}
+\end{frame}
+\begin{frame}{A surge at course registration}
+At 9 a.m., hundreds of students open the registration page at once.
+\begin{center}
+\begin{tikzpicture}[font=\small]
+\foreach \y/\labeltext/\n in {1.3/Registration rush/18,0/Incomplete connections/4}{
+\node[anchor=east] at (-.25,\y){\labeltext};
+\foreach \i in {1,...,20}{
+\ifnum\i>\n \draw[rust,thick] (.35*\i,\y) circle (.115);
+\else \fill[sea] (.35*\i,\y) circle (.12);\fi}}
+\fill[sea] (.35,-.88) circle (.12) node[right=5pt]{Completed};
+\draw[rust,thick] (4,-.88) circle (.115) node[right=5pt,ink]{Pending};
+\end{tikzpicture}
+\end{center}
+\items{\item Both examples show 20 attempts.\item Pending connections can leave fewer resources for other visitors.}
+\src{Illustrative campus scenario. TCP behavior follows \href{https://www.rfc-editor.org/rfc/rfc4987.html}{RFC 4987}.}
+\end{frame}
+\begin{frame}{The TCP handshake reveals connection outcomes}
+\begin{columns}[onlytextwidth,c]
+\column{.51\linewidth}
+\begin{tikzpicture}[>=Stealth,font=\small]
+\node at (0,0){Client};\node at (5,0){Server};
+\foreach \x in {0,5}{\draw[muted!50] (\x,-.4)--(\x,-4);}
+\draw[->,thick,ink](0,-.55)--node[above,sloped]{SYN \quad Request}(5,-1.45);
+\draw[->,thick,ink](5,-1.7)--node[above,sloped]{SYN-ACK \quad Reply}(0,-2.6);
+\draw[->,very thick,sea](0,-2.9)--node[above,sloped]{ACK \quad Confirmation}(5,-3.8);
+\end{tikzpicture}
+\column{.47\linewidth}
+\point{Completed}
+The final acknowledgment confirms the connection.
+\point{Unresolved}
+\items{\item No acknowledgment or reset within two seconds.\item Network delay can also explain this.}
+\end{columns}
+\src{\href{https://www.rfc-editor.org/rfc/rfc9293.html}{RFC 9293, Transmission Control Protocol}. The two-second window is a lab design choice.}
+\end{frame}
+\begin{frame}{Four containers share two isolated networks}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\small]
+\node (c) at (0,1){HTTP client};
+\node (a) at (0,-1){Abnormal source};
+\node[sea,font=\bfseries] (m) at (5,0){Monitor};
+\node (s) at (10,0){Web server};
+\draw[<->,thick] (c.east) -| (3,0) -- (m.west);
+\draw[<->,thick] (a.east) -| (3,0) -- (m.west);
+\draw[<->,thick] (m.east)--(s.west);
+\node[muted,font=\scriptsize] at (5,-.55){Routes and observes};
+\end{tikzpicture}
+\par\bigskip\raggedright
+\items{\item The monitor observes both directions.\item The traffic source cannot modify the server or monitor.}
+\point{Individual lab instances}
+\items{\item Labtainers assigns each instance a port and a seed.\item We used port 8057 and seed 41315 to repeat the workload.}
+\end{frame}
+\begin{frame}{Two rules evaluate the same connection attempts}
+Per second, we count starts $N$, completed handshakes $C$ and early resets $X$.
+\[
+\text{Unresolved fraction}=\frac{N-C-X}{N}\qquad(N>0)
+\]
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lll@{}}
+\toprule Rule & Starts per second & Additional condition\\\midrule
+Rate only & At least 200 & None\\
+\textcolor{sea}{Handshake-aware} & At least 50 & At least half unresolved\\\bottomrule
+\end{tabular*}
+\bigskip
+
+\items{\item Retries count once.\item The handshake rule allows two extra seconds for completion.}
+\end{frame}
+\begin{frame}{Ten conditions test ordinary and abnormal traffic}
+\begin{center}
+\begin{tikzpicture}[x=.235cm,font=\small]
+\node[left] at (0,1.5){Steady};
+\node[left] at (0,.1){Bursts};
+\draw[muted,very thick] (0,1.5)--(40,1.5) node[right]{2 requests/s};
+\draw[sea,very thick] (0,0)--(0,.85)--(5,.85)--(5,0)--(20,0)--(20,.85)--(25,.85)--(25,0)--(40,0);
+\node[right,sea] at (25,.85){102 requests/s};
+\foreach \i in {0,5,20,25,40}{\node[below] at (\i,-.05){\i\,s};}
+\end{tikzpicture}
+\end{center}
+\items{\item Both patterns ran at 0, 50, 200 and 500 extra SYNs per second.\item Two benign conditions added delay and packet loss.}
+\point{Separate calibration and evaluation}
+\items{\item 10 calibration trials with a 5\% false-alarm limit.\item 50 evaluation trials with fixed settings, five per condition.}
+\src{Each trial lasted two minutes. We excluded transition intervals from scoring.}
+\end{frame}
+\begin{frame}{Handshake outcomes raised recall to 96.31\%}
+Recall measures the share of attack intervals that triggered an alert.
+\begin{center}
+\begin{tikzpicture}[x=.085cm,y=.95cm,font=\small]
+\foreach \n/\lab/\v/\col in {1/Rate only/66.67/muted,0/Handshake-aware/96.31/sea}{
+\node[anchor=east] at (-2,\n){\lab};
+\fill[\col] (0,\n-.22) rectangle (\v,\n+.22);
+\node[anchor=west,text=\col] at (\v,\n){\bfseries\v\%};}
+\end{tikzpicture}
+\end{center}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule Rule & Detected & Missed & Precision & F1 score\\\midrule
+Rate only & 940 & 470 & 100\% & 80.00\%\\
+Handshake-aware & 1,358 & 52 & 100\% & 98.12\%\\\bottomrule
+\end{tabular*}
+\src{Both rules raised zero false alarms in 3,760 scored benign intervals. The test set contained 1,410 attack intervals.}
+\end{frame}
+\begin{frame}{Handshake recall fell during bursts at 50 SYN/s}
+\begin{center}
+\begin{tikzpicture}[x=.077cm,font=\small]
+\foreach \y/\lab/\v in {2.4/50 SYN per second (steady)/100,1.2/50 SYN per second (bursts)/77.87,0/200 or 500 (both patterns)/100}{
+\node[left] at (0,\y){\lab};
+\fill[ink!10] (0,\y-.19) rectangle (100,\y+.19);
+\fill[sea] (0,\y-.19) rectangle (\v,\y+.19);
+\node[right] at (\v,\y){\v\%};}
+\end{tikzpicture}
+\end{center}
+\items{\item At 50 SYN/s, the rate rule missed every abnormal interval.
+\item Both rules detected every abnormal interval at higher rates.
+\item Legitimate bursts can push the unresolved share below half.}
+\src{All 52 misses occurred at 50 SYN/s with bursts. Recall ranged from 74.47\% to 78.72\% across five runs.}
+\end{frame}
+\begin{frame}{A lower threshold alone caused 457 false alarms}
+We retested both rules at 50 attempts per second.
+\begin{center}
+\begin{tikzpicture}[x=.7cm,font=\small]
+\node[left] at (0,1){Rate only};
+\node[left] at (0,0){Handshake check};
+\fill[rust] (0,.78) rectangle (12.15,1.22);
+\node[right] at (12.15,1){12.15\%};
+\fill[sea] (0,0) circle (3pt) node[right=4pt]{0\%};
+\draw[ink,dashed,thick] (5,-.3)--(5,1.5) node[above]{5\% limit};
+\end{tikzpicture}
+\end{center}
+The rate rule caught all 1,410 abnormal seconds but flagged 457 benign seconds.
+\point{The trade-off}
+The handshake check eliminated false alarms but missed 52 abnormal seconds.
+\src{Exploratory comparison on the same test data. The original calibrated rules remain unchanged.}
+\end{frame}
+\begin{frame}{The handshake rule detected ten more episodes}
+\begin{center}
+\begin{tikzpicture}[x=.30cm,font=\small]
+\foreach \y/\lab/\n in {1/Rate only/20,0/Handshake check/30}{
+\node[left] at (0,\y){\lab};
+\foreach \i in {1,...,30}{
+\ifnum\i>\n \draw[muted] (\i,\y) circle (2.6pt);
+\else \fill[sea] (\i,\y) circle (2.7pt);\fi}
+\node[right] at (31,\y){\n/30};}
+\end{tikzpicture}
+\end{center}
+Each filled dot represents one detected episode.
+\point{An episode can contain missed seconds}
+\items{\item One alert identifies an episode, even if the rule misses some seconds.\item Median extra delay in 20 matched episodes was 1.00 second.\item Across all 30 episodes, median delay was 2.968 seconds.}
+\src{We measured live delay from the first abnormal SYN, including transitions.}
+\end{frame}
+\begin{frame}{The main study recorded no service outage}
+\point{Service measurements}
+\items{\item The client completed 86,993 of 87,000 requests.\item All seven failures occurred during benign bursts with delay and loss.}
+\point{Separate filtering demonstration}
+\items{\item Filtering blocked 838 SYNs in the first run and 811 in the second.\item All 60 ordinary requests succeeded in each run.}
+\point{Interpretation}
+\items{\item The server used SYN cookies throughout the main study.\item Without an outage, we cannot estimate how many failures filtering prevented.}
+\end{frame}
+\begin{frame}{Service recovered in five separate defense trials}
+\begin{center}
+\begin{tikzpicture}[font=\small]
+\foreach \x/\t/\v/\pct/\col in {0/Before disruption/{2,784 of 2,784}/100/sea,4.5/Outage/{0 of 48}/0/rust,9/Recovery/{222 of 222}/100/sea}{
+\node at (\x,2.8){\textbf{\t}};
+\draw[\col,line width=2pt] (\x-1.75,.019*\pct)--(\x+1.75,.019*\pct) node[midway,above]{\pct\%};
+\node at (\x,-.5){\v};}
+\draw[muted,dashed] (1.75,1.9)--(2.75,0) (6.25,0)--(7.25,1.9);
+\end{tikzpicture}
+\end{center}
+Recovery counts start six seconds after filtering began. Abnormal traffic continued.
+\point{The student writes the rule}
+The rule must distinguish legitimate bursts from the source of the disruption.
+\src{Five 40-second trials without SYN cookies, using the reference rule. The counts exclude the transition.}
+\end{frame}
+\begin{frame}{Labtainers verifies five objectives}
+The grader checks instance settings and recalculates scores from saved packets.
+\begin{columns}[onlytextwidth,c]
+\column{.61\linewidth}
+\point{Recorded grading output}
+\begingroup\setlength{\fboxsep}{8pt}
+\colorbox{ink}{\begin{minipage}{.91\linewidth}
+\color{white}\ttfamily\small\raggedright
+reachability\_verified\hfill\textcolor{mint}{true}\\[4pt]attack\_reproduced\hfill\textcolor{mint}{true}\\[4pt]detection\_verified\hfill\textcolor{mint}{true}\\[4pt]benign\_discrimination\hfill\textcolor{mint}{true}\\[4pt]defense\_verified\hfill\textcolor{mint}{true}
+\end{minipage}}\endgroup
+\column{.35\linewidth}
+\point{Without evidence}
+The grader rejected all five objectives.
+\point{With fresh evidence}
+The reference solution passed all five, including service recovery.
+\end{columns}
+\src{Labtainers checkwork results from a fresh-clone build on 22 December 2026, using the reference rule.}
+\end{frame}
+\begin{frame}{Handshake checks improved detection at a cost}
+\point{Detection at 50 SYN/s}
+\items{\item The rate rule missed every attack interval at this rate.
+\item Checking handshakes raised overall recall from 66.67\% to 96.31\%.
+\item Neither calibrated rule flagged any of the 3,760 benign seconds.}
+\point{Timing and traffic bursts}
+\items{\item Alerts took a median of one extra second in 20 matched episodes.
+\item All 52 missed seconds coincided with burst workloads.}
+\point{Service availability}
+\items{\item In five separate trials, all 222 requests succeeded during recovery.}
+\end{frame}
+\end{document}

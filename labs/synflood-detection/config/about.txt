@@ -1,0 +1,1 @@
+Detect TCP SYN floods from handshake outcomes, compare against a rate-only rule under legitimate bursts, and block the source.

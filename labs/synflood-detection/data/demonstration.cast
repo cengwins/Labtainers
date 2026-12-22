@@ -1,0 +1,10 @@
+{"version": 2, "width": 110, "height": 30, "timestamp": 1797083799, "title": "Actual scripted SYN flood laboratory demonstration", "env": {"TERM": "xterm-256color"}}
+[0, "o", "Recorded controller events from an actual isolated lab run.\r\n"]
+[0.0, "o", "benign workload started\r\n{}\r\n"]
+[3.009, "o", "attack process started\r\n{\r\n  \"rate\": 200\r\n}\r\n"]
+[6.218, "o", "handshake alert observed\r\n{\r\n  \"evidence\": {\r\n    \"rule\": \"handshake\",\r\n    \"cohort\": 1797083802,\r\n    \"alert\": true,\r\n    \"N\": 149,\r\n    \"C\": 2,\r\n    \"X\": 0,\r\n    \"unresolved_fraction\": 0.9865771812080537,\r\n    \"available_at\": 1797083805,\r\n    \"emitted_at\": 1797083805.2516441\r\n  }\r\n}\r\n"]
+[6.43, "o", "operator selected source block applied\r\n{\r\n  \"evidence\": {\r\n    \"action\": \"apply\",\r\n    \"source\": \"10.77.1.10\",\r\n    \"target\": \"10.77.2.10\",\r\n    \"port\": 8057,\r\n    \"rules\": \"Chain SYNFLOOD-MITIGATION (1 references)\\n    pkts      bytes target     prot opt in     out     source               destination         \\n       0        0 DROP       6    --  *      *       10.77.1.10           10.77.2.10           tcp dpt:8057 flags:0x16/0x02\\n\",\r\n    \"chain_exists\": true\r\n  }\r\n}\r\n"]
+[10.616, "o", "block counter sampled\r\n{\r\n  \"blocked_syn_packets\": 838\r\n}\r\n"]
+[38.491, "o", "mitigation removed\r\n{\r\n  \"returncode\": 0,\r\n  \"evidence\": \"{\\n  \\\"action\\\": \\\"remove\\\",\\n  \\\"source\\\": \\\"10.77.1.10\\\",\\n  \\\"target\\\": \\\"10.77.2.10\\\",\\n  \\\"port\\\": 8057,\\n  \\\"rules\\\": \\\"\\\",\\n  \\\"chain_exists\\\": false\\n}\\n\"\r\n}\r\n"]
+[39.281, "o", "cleanup verified\r\n{\r\n  \"mitigation_chain_absent\": true,\r\n  \"http_reachable\": true\r\n}\r\n"]
+[39.481, "o", "Measured result: 838 blocked SYNs; 60/60 HTTP successes; cleanup verified.\r\n"]

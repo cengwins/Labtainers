@@ -1,0 +1,60 @@
+\input{preamble}
+\hypersetup{pdftitle={A Reproducible SYN Flood Detection Prototype}}
+\begin{document}\singlespacing\pagestyle{plain}
+\labreporttitle{A Reproducible SYN Flood Detection Prototype}{Architecture, packet evidence and development progression}
+\section{Prototype objective and implementation}
+The first working version of \labname\ established a reproducible TCP experiment with legitimate HTTP traffic, a controlled source of incomplete handshakes and a custom detector. It extended the initial architecture into a runnable Labtainers laboratory.
+Four roles separate the traffic source, legitimate client, monitor/router and protected service. Both directions traverse the monitor. Docker's bridge gateways and the laboratory router use different addresses, and per-boot services restore the intended routes.
+\input{topology}
+The prototype HTTP target used port 8080 and a concurrent Python service running as an unprivileged account. The response included the peer address, supporting source-preservation checks. Twenty concurrent client requests, forward/reverse packet counters and a temporary forwarding-disruption test verified the path. Connectivity survived both container restarts and normal Labtainers stop/start.
+\section{Build and operational workflow}
+On a prepared Linux Labtainers host, obtain the project branch and use the framework's rebuild workflow. The local-build flag avoids unnecessary attempts to pull unpublished project images after the base image has been downloaded.
+\begin{lstlisting}
+export LABTAINER_DIR=/absolute/path/to/Labtainers
+cd "$LABTAINER_DIR/scripts/labtainer-student"
+docker pull labtainers/labtainer.base3
+rebuild synflood-detection -L
+python3 "$LABTAINER_DIR/labs/synflood-detection/tests/verify_runtime.py"
+\end{lstlisting}
+The current source also supports the later individualized endpoint. Read \path{/etc/synflood-lab.json} inside a role rather than assuming that the evaluated service still uses the prototype port.
+The laboratory disables automatic terminal windows for unattended operation. An interactive role shell remains available through \texttt{docker exec -it} and \texttt{su - ubuntu}. Host-side Python scripts orchestrate the complete experiment and preserve evidence.
+\newpage
+\section{Reproducible abnormal traffic}
+The original SYN generator sends bounded, unspoofed requests only to the protected laboratory endpoint. Distinct source ports and seeded sequence numbers identify attempts. It omits the final ACK. A temporary source-side rule suppresses automatic kernel resets so that SYN-ACK replies do not immediately cancel the intended unresolved attempts. Cleanup runs on normal completion and interruption.
+The prototype offered steady legitimate traffic, a short legitimate burst and mixed legitimate/SYN traffic. Each legitimate HTTP operation created a fresh connection. The benign workload recorded success, failure and latency, with bounded concurrency and explicit admission skips.
+\section{Basic detector and retained evidence}
+The first detector replayed an Ethernet PCAP taken on the monitor's service-facing interface. It deduplicated SYN retransmissions and matched SYN-ACK/final ACK sequence relationships. Valid resets formed an outcome separate from completion.
+For one-second start cohorts, $N$ counted distinct attempts, $C$ counted completed handshakes and $X$ counted matching resets within two seconds. The unresolved fraction was $U=(N-C-X)/N$ for $N>0$. A common 20-start/s rate threshold supported the initial comparison. The enhanced rule additionally required $U\geq0.8$.
+The retained prototype run produced:
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Condition & HTTP success & $N$ & Rate alerts & Enhanced alerts\\
+\midrule
+Steady legitimate & 24/24 & 24 & 0 & 0\\
+Legitimate burst & 258/258 & 258 & 4 & 0\\
+Mixed with 1200 SYNs & 24/24 & 1224 & 7 & 7\\
+\bottomrule
+\end{tabular}
+\end{center}
+Alert counts refer to one-second cohort decisions. The mixed capture contained 1200 unresolved attempts, 24 completed legitimate attempts and SYN-ACK replies. The server's SYN cookies were enabled; successful HTTP traffic therefore accompanied the detected abnormal traffic. The prototype did not establish an application outage.
+These values come from the saved 9 December prototype checkpoint, not the later calibration/evaluation matrix. Its burst rate and provisional detector settings were subsequently expanded to the full proposal conditions.
+\newpage
+\section{Verification and engineering corrections}
+Twenty-eight protocol, checksum, capture-validation and workload tests passed at the prototype checkpoint. They covered invalid sequence relationships, retransmissions, sequence wraparound, late completion, disjoint reset outcomes, damaged evidence and bounded queues. Saved traces reproduced the same detector results on Linux and Windows.
+The framework initially lacked its upstream terminal logging helper. Compiling that helper and installing required host dependencies removed the initialization error. A later source-provenance check exposed an upstream rewrite that corrupted \texttt{env python3} interpreter lines. Explicit container interpreter paths resolved direct execution. The scenario runner always invoked Python explicitly, so the earlier recorded packet results remained valid.
+Traffic-path and service tests passed after fresh container creation, container restart and normal framework stop/start. Source hashes and machine-readable results distinguish the actual tested implementation from explanatory text.
+\section{Deviations and progression from the proposal}
+The prototype intentionally used a fixed service port and offline replay. Its short scenarios demonstrated feasibility without claiming final recall, FPR or measured live alert latency. The basic detector implemented a bounded passive model, including a finite observation horizon and evidence-quality failures.
+The initial checkpoint defined the remaining progression: shared port/seed parameterization; actual live emission timestamps; at least three native assessment objectives; calibrated thresholds and held-out trials; impairment and resource controls; and separate reusable guides. The final implementation and technical report document those subsequent stages.
+The proposed values were provisional. The expanded workload implements the planned baseline plus periodic 100-connection/s bursts. The full methodology freezes each rule's thresholds under the same benign false-positive ceiling and reports missed episodes together with delay.
+\section{Artifact organization and reproducibility}
+Container definitions, Dockerfiles and boot services reside under \path{labs/synflood-detection/}. Role-specific scripts implement the service, benign traffic, SYN generation and observation. Host-side tests retain PCAPs, manifests, per-request records and detector decisions.
+The project work log preserves the prototype's step summaries and the subsequent corrections. Per-trial manifests and source hashes identify the recorded implementation. The prototype measurements remain separate from the expanded evaluation, preserving their scope and interpretation.
+{\footnotesize
+\labreference{1}{W. Eddy, \emph{TCP SYN Flooding Attacks and Common Mitigations}, RFC 4987. \url{https://www.rfc-editor.org/rfc/rfc4987.html}}
+\labreference{2}{W. Eddy, ed., \emph{Transmission Control Protocol}, RFC 9293. \url{https://www.rfc-editor.org/rfc/rfc9293.html}}
+\labreference{3}{Labtainers, \emph{Lab Designer User Guide}, course base revision \texttt{c257905fd846}.}
+}
+\end{document}
+

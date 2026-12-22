@@ -1,0 +1,22 @@
+{
+  "http.cap": {
+    "sha256": "25a72bdf10339f2c29916920c8b9501d294923108de8f29b19aba7cc001ab60d",
+    "N": 1,
+    "C": 1,
+    "X": 0,
+    "rate_alert": 0,
+    "handshake_alert": 0
+  },
+  "tcp-ecn-sample.pcap": {
+    "sha256": "e6edf98f9e2e8a9711fb41a4e16840ef3942b40c7d2694ca373b7f285c783648",
+    "N": 1,
+    "C": 1,
+    "X": 0,
+    "rate_alert": 0,
+    "handshake_alert": 0
+  },
+  "http_with_jpegs.cap.gz": {
+    "sha256": "3cf628d38292b7a7c641d15133eb3fec27c5af176db01ab397e91f48a6a24030",
+    "excluded": "Fragmented TCP is outside this prototype's model"
+  }
+}

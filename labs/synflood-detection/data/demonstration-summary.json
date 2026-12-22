@@ -1,0 +1,77 @@
+{
+  "instance": {
+    "port": 8057,
+    "workload_seed": 41314
+  },
+  "model": {
+    "rate": 50,
+    "unresolved": 0.5,
+    "baseline_rate": 200
+  },
+  "operator_selected_source": "10.77.1.10",
+  "blocked_syn_packets": 838,
+  "benign": {
+    "target": "10.77.2.10",
+    "port": 8057,
+    "pattern": "steady",
+    "duration_seconds": 30.0,
+    "rate": 2.0,
+    "burst_rate": 80,
+    "burst_start": 2,
+    "burst_duration": 3,
+    "burst_period": 0,
+    "started": 1797083799.290223,
+    "ended": 1797083828.7928798,
+    "requests": 60,
+    "successful": 60,
+    "scheduled_requests": 60,
+    "skipped_due_to_backpressure": 0,
+    "failed": 0,
+    "success_fraction": 1.0,
+    "median_success_ms": 1.458450000029643,
+    "p95_success_ms": 1.6802000000097905,
+    "request_log": "/home/ubuntu/.local/result/demo-d8ccd91a8f/requests.jsonl"
+  },
+  "attack": {
+    "source": "10.77.1.10",
+    "target": "10.77.2.10",
+    "port": 8057,
+    "seed": 53314,
+    "configured_rate": 200,
+    "duration_seconds": 18.0,
+    "started": 1797083802.2632077,
+    "first_syn_sent": 1797083802.2664123,
+    "traffic_ended": 1797083820.2668002,
+    "ended": 1797083825.5163574,
+    "settle_seconds": 5.0,
+    "sent": 3600,
+    "achieved_rate": 199.99570128128659,
+    "reset_drop_counters": "Chain SYNFLOOD-EXPERIMENT-RST (1 references)\n    pkts      bytes target     prot opt in     out     source               destination         \n     670    26800 DROP       0    --  *      *       0.0.0.0/0            0.0.0.0/0           \n",
+    "reset_rule_removed": true
+  },
+  "quality": {
+    "capture_complete": true,
+    "kernel_drops": 0,
+    "captured_packets": 2050,
+    "packet_socket_received": 2050,
+    "source": "Linux AF_PACKET/PACKET_STATISTICS",
+    "started": 1797083798.9958673,
+    "ended": 1797083837.0435684,
+    "error": null
+  },
+  "first_live_handshake_alert": {
+    "rule": "handshake",
+    "cohort": 1797083802,
+    "alert": true,
+    "N": 149,
+    "C": 2,
+    "X": 0,
+    "unresolved_fraction": 0.9865771812080537,
+    "available_at": 1797083805,
+    "emitted_at": 1797083805.2516441
+  },
+  "actual_detection_delay_s": 2.985231876373291,
+  "scope": "Normal kernel forwarding only; this is not an impaired-relay mitigation test.",
+  "cleanup_verified": true,
+  "post_cleanup_http_reachable": true
+}

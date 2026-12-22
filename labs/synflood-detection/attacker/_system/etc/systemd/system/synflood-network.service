@@ -1,0 +1,12 @@
+[Unit]
+Description=SYN flood lab routing and containment
+After=network.target
+Before=synflood-web.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/synflood-network
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

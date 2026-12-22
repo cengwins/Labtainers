@@ -1,0 +1,109 @@
+Traffic, observation and interpretation
+======================================
+
+Reference experiment
+--------------------
+Steady legitimate traffic offers two new HTTP connections per second. Bursty
+traffic adds 100 connections/s for five seconds every twenty seconds, starting
+at second five. A 32-worker pool admits at most 64 outstanding requests.
+Scheduling, admissions, skips, failures and successful latencies are recorded.
+The request timeout is two seconds. Admission skips remain visible.
+
+The raw SYN generator uses its assigned lab source and the configured service
+port. It has no spoofing or arbitrary-target option. Bounds are 1..500 SYN/s,
+1..60 seconds, and a 2..10 second settling interval. Seeded source ports and
+initial sequence numbers distinguish attempts. A separate, scoped firewall
+chain suppresses the kernel resets that would otherwise reject SYN-ACKs.
+Normal completion, SIGINT and SIGTERM remove the rule. SIGKILL cannot execute
+cleanup; stale generator chains cause an explicit refusal on the next run.
+
+The ten study conditions are steady/burst crossed with 0/50/200/500 SYN/s,
+plus two benign-only impaired conditions. Each trial has a 120-second workload;
+attacks occupy seconds 30..90. Ten calibration trials precede fifty held-out
+trials (five independent seeds per condition in randomized order). Both rules
+observe the same PCAP. Six-second transition guards apply equally to labels.
+Actual generator onset/end timestamps supply labels independently of decisions.
+
+The impairment backend is a seeded userspace relay restricted to lab peers.
+It targets 50 ms forwarding delay and 1% packet loss per direction. This was
+used because the development WSL kernel lacked sch_netem. The relay recomputes
+IP/transport checksums and runs a transport health probe before capture.
+Inspect measured impairment.json counts/delays; settings are not measurements.
+The relay restores kernel forwarding on exit. FORWARD-chain mitigation is
+intentionally unavailable while this backend owns forwarding.
+
+Detector
+--------
+An attempt key contains the directional four-tuple and initial client SYN
+sequence. Retransmitted initial SYNs count once. A SYN-ACK must acknowledge
+client_ISN+1 modulo 2^32. Completion needs the corresponding client sequence
+and server acknowledgment; the final ACK may carry data. Matching resets
+before completion form a separate terminal outcome. Invalid/unmatched resets
+cannot resolve an attempt. A bounded set handles changed SYN-ACK sequences.
+
+Initial SYN timestamps define one-second cohorts. N counts distinct starts,
+C completed handshakes and X matching resets within tau seconds per attempt.
+R=N/1 second and U=(N-C-X)/N for N>0. The rate rule requires R>=theta_B.
+The handshake rule requires R>=theta_R and U>=theta_U. Empty cohorts do not
+alert. The outcome horizon tau is 2 s. Choosing thresholds is part of the lab;
+the calibrated values are in the instructor guide.
+
+The live monitor captures only the server-facing interface. SO_TIMESTAMPNS
+timestamps enter a bounded reorder queue with a 250 ms allowance. Baseline
+decisions become available at cohort close; handshake decisions at close+tau.
+Actual emitted_at timestamps measure live delay; offline decision availability
+is a separate quantity. Independent replay must reproduce the live cohorts.
+
+The PCAP parser accepts classic Ethernet PCAP with micro/nanosecond timestamps
+and either byte order. Truncation, malformed headers, fragmented TCP, SYN data,
+backward timestamps, missing quality metadata and capture drops invalidate
+evidence. The observer is bounded to 100,000 distinct attempts per replay and
+one hour. Overflow invalidates processing rather than creating a quiet result.
+TCP checksums are not revalidated in captured packets because virtual-interface
+offload representations can be partial; generated and relayed packets have
+materialized checksums before transmission.
+
+Evidence files
+--------------
+  manifest.json             actual instance, model, seeds, timings, source hashes
+  traffic.pcap              server-facing packet evidence
+  capture-stats.json        completion, timestamps and kernel-drop counters
+  live-events.jsonl         actual rule emissions and cohort observations
+  detector.json             independently replayed state/features/decisions
+  observer-resources.json   observer CPU seconds and peak RSS
+  requests.jsonl            client operations and elapsed times
+  benign-summary.json       requests, admissions, skips, success and latency
+  attack-summary.json       achieved SYN rate, actual onset/end and cleanup
+  server-state-samples.json server SYN_RECV observations, when applicable
+  impairment.json           measured relay loss/forwarding delay, when applicable
+
+Defense trial
+-------------
+tests/run_defense.py runs ~/student_rule.py from the monitor in a 40-second
+trial: four requests/s, a legitimate burst of 100 requests/s in seconds 3..8
+and a 200 SYN/s attack in seconds 14..34. SYN cookies are off on the web
+server for this trial only, so the flood fills its connection queue. defend.py
+passes per-source outcomes to the rule and applies one block. The study trials
+kept SYN cookies on.
+  defense-log.jsonl         outcomes shown to the rule, decisions and errors
+  mitigation-counters.txt   packets dropped by the block
+
+Interpretation
+--------------
+High volume alone is not proof of unresolved handshakes. Low unresolved attack
+volume can be diluted by completed legitimate bursts. Loss or long handshakes
+can look unresolved within a finite horizon. SYN cookies may preserve HTTP
+availability during attack traffic, so an alert does not establish an outage.
+Packet-level unresolved attempts are not server backlog occupancy measurements.
+
+Report confusion counts, undefined denominators, prevalence and per-condition
+results. Live delay distributions must include episode miss counts. Scheduled
+requests skipped by client backpressure must not disappear from service impact.
+The same-host repeated trials are exploratory; adjacent cohorts are dependent.
+Spoofing, NAT, distributed attacks, TCP Fast Open, simultaneous open and TCP
+fragmentation are outside the model. The aggregate detector does not select
+an attacking source automatically. The lab is not a privileged-host boundary.
+
+References: RFC 9293 (TCP), RFC 4987 (SYN flooding), RFC 1071 (checksums),
+RFC 6298 (TCP retransmission timing), Linux IP sysctl and packet_mmap docs,
+and libpcap pcap-savefile documentation. Full citations are in the report.

@@ -1,0 +1,358 @@
+{
+  "model": {
+    "rate": 50,
+    "unresolved": 0.5,
+    "baseline_rate": 200
+  },
+  "grid": [
+    {
+      "model": {
+        "rate": 20,
+        "unresolved": 0.5,
+        "baseline_rate": 20
+      },
+      "rate": {
+        "TP": 282,
+        "FP": 106,
+        "TN": 646,
+        "FN": 0,
+        "precision": 0.7268041237113402,
+        "recall": 1.0,
+        "F1": 0.8417910447761194,
+        "FPR": 0.14095744680851063,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 272,
+        "FP": 0,
+        "TN": 752,
+        "FN": 10,
+        "precision": 1.0,
+        "recall": 0.9645390070921985,
+        "F1": 0.9819494584837545,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 20,
+        "unresolved": 0.8,
+        "baseline_rate": 20
+      },
+      "rate": {
+        "TP": 282,
+        "FP": 106,
+        "TN": 646,
+        "FN": 0,
+        "precision": 0.7268041237113402,
+        "recall": 1.0,
+        "F1": 0.8417910447761194,
+        "FPR": 0.14095744680851063,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 260,
+        "FP": 0,
+        "TN": 752,
+        "FN": 22,
+        "precision": 1.0,
+        "recall": 0.9219858156028369,
+        "F1": 0.959409594095941,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 20,
+        "unresolved": 0.95,
+        "baseline_rate": 20
+      },
+      "rate": {
+        "TP": 282,
+        "FP": 106,
+        "TN": 646,
+        "FN": 0,
+        "precision": 0.7268041237113402,
+        "recall": 1.0,
+        "F1": 0.8417910447761194,
+        "FPR": 0.14095744680851063,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 248,
+        "FP": 0,
+        "TN": 752,
+        "FN": 34,
+        "precision": 1.0,
+        "recall": 0.8794326241134752,
+        "F1": 0.9358490566037736,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 50,
+        "unresolved": 0.5,
+        "baseline_rate": 50
+      },
+      "rate": {
+        "TP": 282,
+        "FP": 90,
+        "TN": 662,
+        "FN": 0,
+        "precision": 0.7580645161290323,
+        "recall": 1.0,
+        "F1": 0.8623853211009175,
+        "FPR": 0.1196808510638298,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 272,
+        "FP": 0,
+        "TN": 752,
+        "FN": 10,
+        "precision": 1.0,
+        "recall": 0.9645390070921985,
+        "F1": 0.9819494584837545,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 50,
+        "unresolved": 0.8,
+        "baseline_rate": 50
+      },
+      "rate": {
+        "TP": 282,
+        "FP": 90,
+        "TN": 662,
+        "FN": 0,
+        "precision": 0.7580645161290323,
+        "recall": 1.0,
+        "F1": 0.8623853211009175,
+        "FPR": 0.1196808510638298,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 260,
+        "FP": 0,
+        "TN": 752,
+        "FN": 22,
+        "precision": 1.0,
+        "recall": 0.9219858156028369,
+        "F1": 0.959409594095941,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 50,
+        "unresolved": 0.95,
+        "baseline_rate": 50
+      },
+      "rate": {
+        "TP": 282,
+        "FP": 90,
+        "TN": 662,
+        "FN": 0,
+        "precision": 0.7580645161290323,
+        "recall": 1.0,
+        "F1": 0.8623853211009175,
+        "FPR": 0.1196808510638298,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 248,
+        "FP": 0,
+        "TN": 752,
+        "FN": 34,
+        "precision": 1.0,
+        "recall": 0.8794326241134752,
+        "F1": 0.9358490566037736,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 100,
+        "unresolved": 0.5,
+        "baseline_rate": 100
+      },
+      "rate": {
+        "TP": 198,
+        "FP": 74,
+        "TN": 678,
+        "FN": 84,
+        "precision": 0.7279411764705882,
+        "recall": 0.7021276595744681,
+        "F1": 0.7148014440433214,
+        "FPR": 0.09840425531914894,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 188,
+        "FP": 0,
+        "TN": 752,
+        "FN": 94,
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "F1": 0.8,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 100,
+        "unresolved": 0.8,
+        "baseline_rate": 100
+      },
+      "rate": {
+        "TP": 198,
+        "FP": 74,
+        "TN": 678,
+        "FN": 84,
+        "precision": 0.7279411764705882,
+        "recall": 0.7021276595744681,
+        "F1": 0.7148014440433214,
+        "FPR": 0.09840425531914894,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 178,
+        "FP": 0,
+        "TN": 752,
+        "FN": 104,
+        "precision": 1.0,
+        "recall": 0.6312056737588653,
+        "F1": 0.7739130434782608,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 100,
+        "unresolved": 0.95,
+        "baseline_rate": 100
+      },
+      "rate": {
+        "TP": 198,
+        "FP": 74,
+        "TN": 678,
+        "FN": 84,
+        "precision": 0.7279411764705882,
+        "recall": 0.7021276595744681,
+        "F1": 0.7148014440433214,
+        "FPR": 0.09840425531914894,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 166,
+        "FP": 0,
+        "TN": 752,
+        "FN": 116,
+        "precision": 1.0,
+        "recall": 0.5886524822695035,
+        "F1": 0.7410714285714286,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 200,
+        "unresolved": 0.5,
+        "baseline_rate": 200
+      },
+      "rate": {
+        "TP": 188,
+        "FP": 0,
+        "TN": 752,
+        "FN": 94,
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "F1": 0.8,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 188,
+        "FP": 0,
+        "TN": 752,
+        "FN": 94,
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "F1": 0.8,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 200,
+        "unresolved": 0.8,
+        "baseline_rate": 200
+      },
+      "rate": {
+        "TP": 188,
+        "FP": 0,
+        "TN": 752,
+        "FN": 94,
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "F1": 0.8,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 178,
+        "FP": 0,
+        "TN": 752,
+        "FN": 104,
+        "precision": 1.0,
+        "recall": 0.6312056737588653,
+        "F1": 0.7739130434782608,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    },
+    {
+      "model": {
+        "rate": 200,
+        "unresolved": 0.95,
+        "baseline_rate": 200
+      },
+      "rate": {
+        "TP": 188,
+        "FP": 0,
+        "TN": 752,
+        "FN": 94,
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "F1": 0.8,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      },
+      "handshake": {
+        "TP": 166,
+        "FP": 0,
+        "TN": 752,
+        "FN": 116,
+        "precision": 1.0,
+        "recall": 0.5886524822695035,
+        "F1": 0.7410714285714286,
+        "FPR": 0.0,
+        "attack_prevalence": 0.2727272727272727
+      }
+    }
+  ],
+  "criterion": "Max recall under FPR<=0.05; conservative thresholds break ties"
+}

@@ -1,0 +1,48 @@
+__pycache__/
+*.pyc
+*.aux
+*.log
+*.out
+*.toc
+*.thm
+*.ist
+*.glo
+*.glg
+*.gls
+*.synctex.gz
+.build/
+node_modules/
+*.pcap
+!data/example.pcap
+
+# Python temporary files
+*.pyo
+.pytest_cache/
+.venv/
+
+# Additional LaTeX and Beamer artifacts
+*.nav
+*.snm
+*.fls
+*.fdb_latexmk
+*.vrb
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor settings and temporary files
+.vscode/
+.idea/
+*.swp
+*~
+
+# Private files
+.env
+.env.*
+*.pem
+*.key
+speaker-script.*
+speaking-script.*
+/docs/WORK_LOG.txt

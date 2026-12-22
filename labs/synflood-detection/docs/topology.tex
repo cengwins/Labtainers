@@ -1,0 +1,14 @@
+\begin{center}
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[font=\small,box/.style={draw,align=center,minimum height=10mm,minimum width=30mm},>=Latex]
+\node[box] (a) at (0,.65) {SYN source\\10.77.1.10};
+\node[box] (c) at (0,-.75) {HTTP client\\10.77.1.20};
+\node[box,minimum width=43mm] (m) at (6,-.05) {Monitor and router\\10.77.1.1 / 10.77.2.1};
+\node[box] (s) at (11.4,-.05) {HTTP service\\10.77.2.10:$p$};
+\draw[<->] (a.east)--(2.4,.65)--(2.4,-.05)--(m.west);
+\draw[<->] (c.east)--(2.4,-.75)--(2.4,-.05);
+\draw[<->] (m.east)--(s.west);
+\node[font=\footnotesize] at (3.0,1.25) {10.77.1.0/24};
+\node[font=\footnotesize] at (8.8,.85) {10.77.2.0/24};
+\end{tikzpicture}}
+\end{center}
+

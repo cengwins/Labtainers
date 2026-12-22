@@ -210,11 +210,15 @@ def main():
     parser.add_argument("--syn-rate", type=int, default=0)
     parser.add_argument("--impaired", action="store_true")
     parser.add_argument("--no-live", action="store_true")
+    parser.add_argument("--rate-threshold", type=float, default=20)
+    parser.add_argument("--unresolved-threshold", type=float, default=.8)
+    parser.add_argument("--baseline-rate-threshold", type=float, default=20)
     args = parser.parse_args()
     instance = config()
     manifest = run_trial(args.output, duration=args.duration, pattern=args.pattern,
         syn_rate=args.syn_rate, impaired=args.impaired, live=not args.no_live,
-        model=json.loads((LAB / "instr_config/assessment-model.json").read_text()),
+        model={"rate": args.rate_threshold, "unresolved": args.unresolved_threshold,
+               "baseline_rate": args.baseline_rate_threshold},
         seed=instance["workload_seed"], attack_start=3 if args.duration < 60 else 30,
         attack_duration=6 if args.duration < 60 else 60)
     print(json.dumps(manifest, indent=2))

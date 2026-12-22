@@ -16,7 +16,8 @@ spec = importlib.util.spec_from_file_location("reference_core", HERE / "referenc
 core = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = core
 spec.loader.exec_module(core)
-OBJECTIVES = ("REACHABILITY", "ATTACK", "DETECTION", "DISCRIMINATION")
+OBJECTIVES = ("REACHABILITY", "ATTACK", "DETECTION", "DISCRIMINATION", "DEFENSE")
+SETTLE = 6
 
 
 def load_case(folder, policy, expected_port=None, expected_seed=None):
@@ -51,6 +52,27 @@ def load_case(folder, policy, expected_port=None, expected_seed=None):
     requests = [json.loads(line) for line in (folder / "requests.jsonl").read_text().splitlines()]
     events = [json.loads(line) for line in (folder / "live-events.jsonl").read_text().splitlines()]
     return manifest, whole["cohorts"], attacked["cohorts"], requests, events
+
+
+def defense_checks(manifest, requests, attack_syns, legitimate_burst):
+    """Judge outage and recovery around the last attack SYN that reached the server side."""
+    onset, end = manifest["attack_started"], manifest["attack_ended"]
+    if not attack_syns:
+        raise ValueError("No attack SYN reached the server-side network")
+    last = max(attack_syns)
+
+    def served(begin, stop):
+        rows = [bool(r["success"]) for r in requests if begin <= r["started"] < stop]
+        return len(rows), (sum(rows) / len(rows) if rows else 0)
+    # The queue fills within half a second. After a block it needs a few seconds to drain.
+    normal, outage, recovery = served(0, onset), served(onset + .5, last), served(last + SETTLE, end)
+    checks = {
+        "legitimate_burst_served": bool(legitimate_burst) and normal[0] >= 100 and normal[1] >= .95,
+        "outage_observed": outage[0] >= 4 and outage[1] <= .5,
+        "attack_stopped_reaching_server": last <= onset + 10 and end - last >= 10,
+        "attack_packets_dropped": manifest["blocked_syn_packets"] >= 100,
+        "service_recovered_during_attack": recovery[0] >= 10 and recovery[1] >= .95}
+    return checks, {"normal": normal, "outage": outage, "recovery": recovery, "block_delay_s": last - onset}
 
 
 def assess(root, expected_port=None, expected_seed=None):
@@ -107,6 +129,27 @@ def assess(root, expected_port=None, expected_seed=None):
                                      "FPR": fpr, "completed_high_volume_cohort": high_volume}
     except Exception as error:
         details["burst_error"] = str(error)
+    try:
+        folder = root / "defense"
+        m, rows, _, requests, _ = load_case(folder, policy, expected_port, expected_seed)
+        if m.get("case") != "defense" or m["kernel_settings"].get("net.ipv4.tcp_syncookies") != "0":
+            raise ValueError("Defense case must use the defense trial with SYN cookies off")
+        attack_syns, client_acks = [], []
+        for packet in core.read_pcap(folder / "traffic.pcap"):
+            if packet.src == "10.77.1.10" and packet.flags & (core.SYN | core.ACK) == core.SYN:
+                attack_syns.append(packet.time)
+            elif packet.src == "10.77.1.20" and packet.payload:
+                client_acks.append(packet.time)
+        burst = any(r["N"] >= policy["rate"] and r["C"] >= .9 * r["N"]
+                    and r["start"] + 1 <= m["attack_started"] for r in rows)
+        checks, measured = defense_checks(m, requests, attack_syns, burst)
+        # Claimed recovery must also appear as client data on the server-side wire.
+        checks["recovery_on_wire"] = sum(
+            max(attack_syns) + SETTLE <= t < m["attack_ended"] for t in client_acks) >= 10
+        outcomes["DEFENSE"] = all(checks.values())
+        details["defense"] = {"checks": checks, **measured}
+    except Exception as error:
+        details["defense_error"] = str(error)
     return outcomes, details
 
 

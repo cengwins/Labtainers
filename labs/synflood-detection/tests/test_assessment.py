@@ -32,7 +32,7 @@ class AssessmentTests(unittest.TestCase):
             completed = subprocess.run(["sh",str(LAB / "instr_config/pregrade.sh"),str(base),destination],
                 capture_output=True,text=True,timeout=10)
             self.assertEqual(completed.returncode,0,completed.stderr)
-            self.assertEqual((result / "assessment.out").read_text().count("FAIL"),4)
+            self.assertEqual((result / "assessment.out").read_text().count("FAIL"),5)
             self.assertNotIn("PASS",(result / "assessment.out").read_text())
 
     def test_trusted_reference_is_the_validated_protocol_core(self):
@@ -43,7 +43,7 @@ class AssessmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             outcomes, details = validator.assess(Path(folder))
             self.assertFalse(any(outcomes.values()))
-            self.assertEqual(len(details), 3)
+            self.assertEqual(len(details), 4)
 
     def test_pregrade_overwrites_a_forged_pass_report(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -54,7 +54,7 @@ class AssessmentTests(unittest.TestCase):
             with patch("sys.argv", ["validate_evidence.py", str(home)]), redirect_stdout(io.StringIO()):
                 validator.main()
             self.assertNotIn("PASS", (result / "assessment.out").read_text())
-            self.assertEqual((result / "assessment.out").read_text().count("FAIL"), 4)
+            self.assertEqual((result / "assessment.out").read_text().count("FAIL"), 5)
 
     def test_wrong_individualized_port_rejected(self):
         with tempfile.TemporaryDirectory() as folder:

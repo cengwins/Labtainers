@@ -11,7 +11,8 @@ import subprocess
 import sys
 
 LAB = Path(__file__).resolve().parents[1]
-GOALS = ("reachability_verified", "attack_reproduced", "detection_verified", "benign_discrimination")
+GOALS = ("reachability_verified", "attack_reproduced", "detection_verified", "benign_discrimination",
+         "defense_verified")
 
 
 def main():
@@ -45,7 +46,7 @@ def main():
     records = [r for r in json.loads(raw.read_text()).values()
                if all(k in r.get("grades", {}) for k in GOALS)]
     if len(records) != 1 or any(type(records[0]["grades"][k]) is not bool for k in GOALS):
-        raise RuntimeError("Native result does not contain exactly one complete four-goal record")
+        raise RuntimeError("Native result does not contain exactly one complete five-goal record")
     record = records[0]
     # Native checkwork disables watermark enforcement and leaves both fields {}.
     # Apply its real identity rules; do not claim that an omitted watermark was checked.

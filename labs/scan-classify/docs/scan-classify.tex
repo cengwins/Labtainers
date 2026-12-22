@@ -1,0 +1,225 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{times}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{fancyvrb}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage[htt]{hyphenat}
+\emergencystretch=3em
+\hypersetup{pdfborder={0 0 0}, colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black}
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newenvironment{question}{\par\smallskip\noindent\textbf{Question.}\ }{\par}
+
+\begin{document}
+\begin{center}
+{\LARGE Horizontal vs.\ Vertical Port-Scan Detection and Classification}\\[0.4em]
+{\large Labtainers lab \texttt{scan-classify} --- Student Guide}\\[0.3em]
+{\small Developed by Mirac Kaan Arslan and Havvanur Din\c{c}er for CENG~519 Network Security, METU}
+\end{center}
+
+\section{Overview}
+Port scanning is usually the first step of an attack: the attacker learns which hosts are
+alive and which services they offer. Scans come in different \emph{shapes}:
+
+\begin{itemize}[nosep]
+\item a \textbf{vertical} scan probes many ports on \emph{one} host --- typical of an attacker
+      who has already chosen a target;
+\item a \textbf{horizontal} scan probes \emph{one} port on many hosts --- typical of worms and of
+      attackers looking for one vulnerable service;
+\item a \textbf{mixed} scan probes many ports on many hosts.
+\end{itemize}
+
+The shape matters to the defender: a vertical scan means one host is in danger, a horizontal
+scan means one service must be protected everywhere. Most simple IDS rules only report that
+``a scan happened''. In this lab you write the core of a detector that finds scans in live
+traffic, labels their shape, ignores legitimate traffic and blocks the scanner at the gateway.
+
+\subsection*{Learning objectives}
+After this lab you should be able to
+\begin{enumerate}[nosep]
+\item explain how horizontal, vertical and mixed scans look on the wire;
+\item describe scans with simple per-source features (distinct ports per host, distinct hosts per
+      port, share of failed connection attempts) computed over a time window;
+\item implement and tune a threshold-based detector and reason about its false positives and
+      false negatives;
+\item connect detection to a response (blocking) without locking out legitimate users;
+\item evaluate how scan speed and probe order affect detection.
+\end{enumerate}
+
+\section{Background}
+A TCP connection starts with a \texttt{SYN}. An open port answers with \texttt{SYN/ACK}, a closed
+port with \texttt{RST}, and an address without a host does not answer at all. A scanner therefore
+produces many \texttt{SYN}s and few \texttt{SYN/ACK}s, whereas a normal user mostly connects to
+services that exist. For each source address, within a sliding time window of $W$ seconds, the
+detector in this lab looks at:
+
+\begin{itemize}[nosep]
+\item for every destination host: the number of \emph{different ports} the source tried;
+\item for every destination port: the number of \emph{different hosts} the source tried;
+\item the \emph{failure ratio}: the share of the source's attempts that never got a \texttt{SYN/ACK}.
+\end{itemize}
+
+Many ports on one host suggest a vertical scan, many hosts on one port a horizontal scan.
+The failure ratio separates scans from busy but legitimate clients. A slow scanner can try to
+stay below the thresholds inside any one window; a longer second window is one counter-measure.
+
+\section{Lab environment}
+Start the lab from your \texttt{labtainer-student} directory:
+\begin{verbatim}
+    labtainer scan-classify
+\end{verbatim}
+You get a terminal on the \textbf{attacker}, one on the \textbf{gateway} and two on the
+\textbf{monitor}. The other computers run automatically.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\textwidth]{topology.pdf}
+\caption{Lab topology: eight computers on four networks.}
+\label{fig:topology}
+\end{figure}
+
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+Computer & Address & Role\\
+\midrule
+attacker   & 203.0.113.66 & outside attacker: \cmd{scanner.py}, \cmd{run\_campaign.sh}, \cmd{nmap}\\
+client     & 203.0.113.20 & legitimate outside user: web browsing, SSH logins, occasional typos\\
+gateway    & .1 on every network & router; mirrors all traffic to the monitor; applies block rules\\
+web        & 192.168.1.10 & web server (80, 443, 22, \ldots)\\
+fileserver & 192.168.1.20 & file server (21, 22, 139, 445, 2049, \ldots)\\
+dbserver   & 192.168.1.30 & database server (3306, 5432, 6379, \ldots)\\
+mgmt       & 192.168.2.10 & internal monitoring host: checks one port on every server every 10\,s\\
+monitor    & 10.0.0.2     & IDS: receives a copy of all traffic; \cmd{detector.py}, \cmd{blocker.py}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Some values are generated from your e-mail address and differ between students: the host you
+scan vertically, the port you sweep horizontally, one extra open port on each server, and the
+offline capture you analyse in Task~6. Your values are in \cmd{\~{}/mission.txt} on the attacker.
+
+\section{Tasks}
+
+\subsection{Task 1 --- Look at normal traffic}
+On a monitor terminal, watch the connection attempts that the gateway mirrors to the monitor:
+\begin{verbatim}
+    sudo tcpdump -ni eth0 'tcp[tcpflags] & tcp-syn != 0'
+\end{verbatim}
+Identify the client's traffic and the mgmt host's health checks.
+
+\begin{question}
+Which ports does the client use, and which of its attempts fail? Which hosts and ports does
+the mgmt host check, and why do some of its checks fail? In what way does the mgmt traffic
+resemble a horizontal scan?
+\end{question}
+
+\subsection{Task 2 --- Run and observe scans}
+On the attacker, read \cmd{mission.txt} and the help of the scanner (\cmd{./scanner.py -h}).
+While \cmd{tcpdump} is running on the monitor, run a short vertical scan of your target and a
+horizontal sweep of your port, for example:
+\begin{verbatim}
+    ./scanner.py vertical   --target <your target> --ports 1-200
+    ./scanner.py horizontal --hosts 192.168.1.1-100 --port <your port>
+\end{verbatim}
+You may also try \cmd{sudo nmap -sS}. Every probe of \cmd{scanner.py} is logged in
+\cmd{\~{}/scan\_log.csv} and every run in \cmd{\~{}/scan\_runs.csv}.
+
+\begin{question}
+How do the answers of an open port, a closed port and a non-existent host differ in the
+capture? Which open ports did you find on your target, including its extra port?
+\end{question}
+
+\subsection{Task 3 --- Complete the detector}
+On the monitor, open \cmd{detector.py}. Packet capture, the sliding windows, alert output and the
+offline mode are already implemented. Complete the three functions marked \texttt{TODO}:
+\begin{enumerate}[nosep]
+\item \cmd{build\_stats()} --- summarise the probes of one source in one window;
+\item \cmd{fail\_ratio()} --- the share of failed attempts;
+\item \cmd{classify()} --- decide whether the window shows a scan and return alerts of type
+      \texttt{VERTICAL}, \texttt{HORIZONTAL} or \texttt{MIXED}.
+\end{enumerate}
+The default parameters are $W=30$\,s, 15 distinct ports per host, 10 distinct hosts per port
+and a minimum failure ratio of 0.6; all can be changed on the command line
+(\cmd{python3 detector.py -h}). Alerts must keep this format, which the grading relies on:
+\begin{verbatim}
+    ALERT <time> <TYPE> src=<ip> dst=<ip|*> port=<port|*> n=<count>
+\end{verbatim}
+Test your code first in offline mode (Task 6) --- it is fast and repeatable.
+
+\subsection{Task 4 --- Live detection}
+On a monitor terminal start the detector:
+\begin{verbatim}
+    sudo python3 detector.py
+\end{verbatim}
+Alerts are printed and appended to \cmd{\~{}/alerts.log}. On the attacker run
+\begin{verbatim}
+    ./run_campaign.sh basic   # vertical scan of your target, then
+                              # horizontal sweep of your port
+\end{verbatim}
+and later \cmd{./run\_campaign.sh full}, which adds a mixed, a shuffled and a slow scan.
+Leave the detector running for several minutes so that it also sees plenty of normal traffic.
+
+\begin{question}
+How long after the first probe did each alert appear? Which scans of the full campaign were
+detected and labelled correctly? Did the client or the mgmt host ever cause an alert?
+\end{question}
+
+\subsection{Task 5 --- Block the attacker}
+On the second monitor terminal run
+\begin{verbatim}
+    python3 blocker.py
+\end{verbatim}
+It follows \cmd{alerts.log} and asks the gateway to drop every source that caused an alert.
+The gateway refuses to block addresses on its allow-list (the client and the mgmt host) --- such a
+refusal means your detector raised a false alarm. On the gateway, inspect the block rules with
+\cmd{sudo iptables -S SCAN\_BLOCK} and the decisions in \cmd{/var/log/scanlab/blocks.log}.
+To start an experiment again, remove all blocks with \cmd{sudo unblock\_all.sh} on the gateway.
+
+\begin{question}
+Run another scan after the attacker has been blocked. Does the detector still see it, and why?
+What is the risk of an allow-list, and what would happen without one?
+\end{question}
+
+\subsection{Task 6 --- Offline analysis}
+The monitor holds a capture made for you, \cmd{\~{}/offline/traffic.pcap}: about 15 minutes of
+connection attempts from many sources, among them an unknown number of scanners. Analyse it with
+\begin{verbatim}
+    python3 detector.py --pcap offline/traffic.pcap
+\end{verbatim}
+The detector prints one line per scanner and \texttt{OFFLINE\_SCANNERS=<n>}. Offline alerts go to
+\cmd{\~{}/offline\_alerts.log} and do not mix with your live alerts.
+
+\begin{question}
+How many scanners are in your capture and what kind of scan did each perform? Which benign
+sources in the capture come closest to your thresholds?
+\end{question}
+
+\subsection{Task 7 --- Experiments}
+Use the offline capture and the live lab to answer:
+\begin{enumerate}[nosep]
+\item How do the window length and the two thresholds change detection and false alarms? Find a
+      setting that raises a false alarm on legitimate traffic, and explain it.
+\item Is the failure ratio necessary? Run with \cmd{--fail 0} and compare.
+\item Run the slow scan of the full campaign with \cmd{--long-window 0}. Is it detected?
+      How slow must a scan be to escape your detector, and what does that cost the attacker?
+\item Does shuffling the probe order (\cmd{--shuffle}) help the attacker?
+\end{enumerate}
+
+\section{Checking your work and submission}
+Run \cmd{checkwork} in the \texttt{labtainer-student} directory at any time; it shows which goals
+you have met. The automatically assessed goals are: both scan types were run; a vertical alert
+names your target; a horizontal alert names your port; no alert on the client or mgmt host;
+the attacker is blocked while the client can still reach the web server; and the right number
+of scanners was found in your offline capture. Note that the blocking goal reflects the state
+of the gateway when you run \cmd{checkwork} or \cmd{stoplab}.
+
+When you are done, run \cmd{stoplab} and submit the archive it names together with your answers
+to the questions above.
+\end{document}

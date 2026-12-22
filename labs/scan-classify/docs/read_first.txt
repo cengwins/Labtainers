@@ -1,0 +1,6 @@
+The lab manual is at
+   file://LAB_DOCS/scan-classify.pdf
+
+You may open it by right clicking and selecting "Open Link".
+
+Your individual attack parameters are in ~/mission.txt on the attacker.

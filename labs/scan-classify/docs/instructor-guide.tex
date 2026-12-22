@@ -1,0 +1,265 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{times}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{fancyvrb}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage[htt]{hyphenat}
+\emergencystretch=3em
+\hypersetup{pdfborder={0 0 0}, colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black}
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\newcommand{\cmd}[1]{\texttt{#1}}
+
+\begin{document}
+\begin{center}
+{\LARGE \texttt{scan-classify} --- Instructor and Solution Guide}\\[0.4em]
+{\small Mirac Kaan Arslan, Havvanur Din\c{c}er --- CENG~519 Network Security, METU}\\[0.2em]
+{\small\color{red!60!black} Do not distribute to students: this guide contains the reference solution.}
+\end{center}
+
+\section{Summary}
+Students complete a port-scan detector that runs on a monitor fed with a mirrored copy of all
+traffic passing a gateway. The detector must find scans among realistic legitimate traffic,
+label them \texttt{VERTICAL}, \texttt{HORIZONTAL} or \texttt{MIXED}, and drive a blocking
+mechanism on the gateway without locking out legitimate hosts. Each student gets an individual
+target, port and offline capture. Six goals are assessed automatically.
+
+\section{Architecture}
+\begin{center}\includegraphics[width=0.85\textwidth]{topology.pdf}\end{center}
+
+\textbf{Networks.} EXT 203.0.113.0/24 (attacker, client), INT 192.168.1.0/24 (three servers),
+MGMT 192.168.2.0/24 (mgmt host), MON 10.0.0.0/29 (monitor). The gateway has an address
+ending in .1 on every network (10.0.0.1 on MON) and routes between EXT, INT and MGMT; MON is not
+routed. The mgmt host sits on its own network so that its health checks cross the gateway and
+are visible to the monitor (traffic inside one subnet would bypass the gateway).
+
+\textbf{Mirroring.} \cmd{gw\_setup.sh} (service \cmd{gwsetup}) adds
+\cmd{iptables -t mangle -A PREROUTING -i <if> -j TEE --gateway 10.0.0.2} for the EXT, INT and MGMT
+interfaces, so every packet entering the gateway is copied to the monitor before filtering.
+The monitor disables IP forwarding (\cmd{monsetup} service) so copies are never re-routed.
+
+\textbf{Blocking.} The gateway's \cmd{FORWARD} chain jumps first to \cmd{SCAN\_BLOCK}.
+\cmd{block\_agent.py} (service \cmd{blockagent}) listens on 10.0.0.1:7070, accepts
+\texttt{BLOCK/UNBLOCK/LIST} only from 10.0.0.2, refuses addresses in
+\cmd{/etc/scanlab/allowlist} (client, mgmt, internal and monitor networks) and logs every decision
+to \cmd{/var/log/scanlab/blocks.log}. Because mirroring happens in \texttt{PREROUTING}, a blocked
+scanner remains visible to the IDS.
+
+{\sloppy\textbf{Services and benign traffic.} \cmd{portd.py} emulates the open ports of each server from
+\cmd{/etc/scanlab/ports.conf} (HTTP on 80, banners elsewhere); \cmd{sshd} runs on web and
+fileserver. \cmd{benign\_client.py} on the client browses the web server, logs in to the file
+server with SSH (\cmd{sshpass}) and occasionally connects to a wrong port.
+\cmd{health\_check.py} on mgmt checks the agent port and port 22 on all servers plus a
+decommissioned address (192.168.1.50) every 10\,s. Both log every attempt to
+the files \cmd{client.log} and \cmd{mgmt.log} in \cmd{/var/log/scanlab/}, which serve as
+ground truth for evaluation.\par}
+
+\textbf{Docker $\geq$ 28.} Recent Docker versions drop packets addressed to a Docker-assigned
+container IP that arrive from a different Docker bridge (``direct routing'' protection, raw-table
+rules on the host). This breaks routing through a gateway container. The lab therefore assigns the
+end hosts helper addresses (.1xx/.2xx in \cmd{start.config}); at boot \cmd{lab\_ip.sh}
+(service \cmd{labip}) moves each host to its real lab address, which Docker does not protect.
+This works with old and new Docker versions and needs no host configuration.
+
+\textbf{Files.}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+\cmd{config/} & \cmd{start.config}, \cmd{parameter.config}, \cmd{about.txt}, \cmd{keywords.txt}\\
+\cmd{attacker/} & \cmd{scanner.py}, \cmd{run\_campaign.sh}, \cmd{mission.txt}\\
+\cmd{monitor/} & student \cmd{detector.py} (with TODOs), \cmd{blocker.py}, offline generator\\
+\cmd{gateway/} & \cmd{gw\_setup.sh}, \cmd{block\_agent.py}, \cmd{unblock\_all.sh}, allow-list, \cmd{prestop}\\
+\cmd{web/ fileserver/ dbserver/} & \cmd{portd.py}, \cmd{ports.conf}\\
+\cmd{client/ mgmt/} & benign traffic generators; client \cmd{prestop}\\
+\cmd{instr\_config/} & \cmd{results.config}, \cmd{goals.config}\\
+\cmd{solution/detector.py} & reference solution (not copied into any container)\\
+\cmd{tests/reference\_test.sh} & end-to-end automated test with the reference solution\\
+\cmd{eval/evaluate.py} & experimental evaluation and parameter sweep\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Threat model}
+\begin{itemize}[nosep]
+\item \textbf{Protected system:} a small company network (web, file and database servers, a
+      management host) behind a gateway.
+\item \textbf{Attacker:} an external host (203.0.113.66) without any account. It can send arbitrary
+      TCP connection attempts through the gateway with \cmd{scanner.py} or \cmd{nmap}, and choose
+      rate, order and target set.
+\item \textbf{Objective:} reconnaissance --- live hosts and open services (confidentiality of the
+      network layout and service inventory).
+\item \textbf{Assumptions:} one scanner per source address, no address spoofing, no distributed
+      scans; the gateway and monitor are trusted; the monitor sees all traffic crossing the gateway.
+\item \textbf{Defender:} the IDS on the monitor detects and labels scans, avoids false alarms on
+      legitimate users and has the attacker blocked at the gateway.
+\end{itemize}
+
+\section{Expected attack behaviour}
+\cmd{scanner.py} performs TCP \texttt{connect()} probes from a thread pool at a fixed rate
+(\cmd{--rate}) or with a fixed delay (\cmd{--delay}), optionally in random order
+(\cmd{--shuffle}). Closed ports answer with \texttt{RST}; non-existent INT addresses do not answer
+(the gateway's ARP fails). \cmd{run\_campaign.sh basic} scans ports 1--5000 of the student's
+target at 300 probes/s (about 17\,s) and, 45\,s later, sweeps 192.168.1.1--100 on the student's
+port. \cmd{full} adds a mixed scan (40 hosts $\times$ 101 ports), a shuffled vertical scan and a
+slow vertical scan (60 ports, one probe every 4\,s). Every probe is logged in
+\cmd{\~{}/scan\_log.csv}, every run in \cmd{\~{}/scan\_runs.csv}.
+
+\section{Reference solution}
+\cmd{solution/detector.py} is the student file with the three functions completed:
+\begin{Verbatim}[fontsize=\small]
+build_stats: for each probe (dst, port):
+                 ports_per_host[dst].add(port); hosts_per_port[port].add(dst)
+                 total += 1; failed += 1 if (dst, port) never got a SYN/ACK
+             fail_ratio = failed / total
+classify:    no alert if fail_ratio < min_fail
+             v_hosts = hosts with >= v_thresh ports
+             h_ports = ports with >= h_thresh hosts
+             MIXED if len(v_hosts) >= 2, else
+             VERTICAL for each v_host and HORIZONTAL for each h_port
+\end{Verbatim}
+Students commonly label a vertical and a later horizontal scan that share a window as MIXED;
+the reference reports them separately and reserves MIXED for vertical evidence on several hosts.
+The framework part evaluates each source at most once per second (plus a flush of pending
+sources), restarts an \emph{episode} when a source was silent for a whole window, and uses a
+second 300\,s window against slow scans.
+
+\textbf{Installing the solution} (e.g.\ to demonstrate or grade): with the lab running,
+\begin{verbatim}
+  docker cp solution/detector.py \
+      scan-classify.monitor.student:/home/ubuntu/detector.py
+\end{verbatim}
+\textbf{Automated end-to-end test:} \cmd{tests/reference\_test.sh} installs the solution, types the
+student commands into real lab terminals (so artifacts are recorded), runs the basic campaign,
+the blocker and the offline analysis, and calls \cmd{checkwork}. Expected: six times \texttt{Y}.
+
+\textbf{Answers in brief.} Task 1: the client uses 80/443 (web), 22 (file server) and fails on
+typo ports; mgmt checks the agent port and 22 on four hosts, failing on dbserver:22 and on the
+non-existent 192.168.1.50 --- one port on several hosts, like a small horizontal scan. Task 2:
+open ports answer \texttt{SYN/ACK}, closed ports \texttt{RST}, absent hosts nothing (the
+attacker sees a timeout). Task 5: blocked scans are still mirrored and detected, but all probes
+fail. Task 7: see Section~\ref{sec:results}.
+
+\section{Automated assessment}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+Goal & Condition (artifact)\\
+\midrule
+\cmd{attack\_generated} & \texttt{SCAN\_DONE} lines for a vertical ($\geq$100 probes) and a horizontal run in the attacker's stdout artifacts\\
+\cmd{vertical\_detected} & first VERTICAL alert of 203.0.113.66 in \cmd{monitor:alerts.log} names the student's target (\cmd{parameter.vtarget})\\
+\cmd{horizontal\_detected} & first HORIZONTAL alert of 203.0.113.66 names the student's port (\cmd{parameter.hport})\\
+\cmd{no\_false\_alarms} & \cmd{alerts.log} has an alert for the attacker and none for 203.0.113.20 or 192.168.2.10 (one anchored regular expression)\\
+\cmd{attacker\_blocked} & gateway \cmd{prestop} shows \texttt{-A SCAN\_BLOCK -s 203.0.113.66/32 -j DROP} and, at the same time, the client \cmd{prestop} reaches the web server\\
+\cmd{offline\_scanners} & \texttt{OFFLINE\_SCANNERS=<n>} in the detector's stdout equals \cmd{parameter.nscanners}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Sample \cmd{checkwork} output with the reference solution:
+\begin{Verbatim}[fontsize=\small]
+Student: student1_at_metu.edu.tr
+ Y -  attack_generated
+ Y -  vertical_detected
+ Y -  horizontal_detected
+ Y -  attacker_blocked
+ Y -  offline_scanners
+ Y -  no_false_alarms
+\end{Verbatim}
+With the unmodified student file every detection goal is \texttt{N}; a single alert on the mgmt
+host turns \cmd{no\_false\_alarms} to \texttt{N} (both verified).
+
+\section{Parameterization}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{llX}
+\toprule
+Parameter & Range & Used in\\
+\midrule
+\cmd{hport} & 8100--9000 & horizontal-sweep port; agent port on all servers; mgmt health checks; \cmd{mission.txt}\\
+\cmd{vtarget} & 1--3 & vertical target 192.168.1.10/20/30 (files contain \texttt{SCANLAB\_VTARGET0})\\
+\cmd{extra\_web/file/db} & 1100--2000 & one extra open port per server (found by the vertical scan)\\
+\cmd{nscanners} & 2--7 & number of scanners in \cmd{\~{}/offline/traffic.pcap}\\
+\cmd{offseed} & 1000--999999 & seed of the offline capture (addresses, shapes, timing, benign mix)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+The offline capture is generated at first start by \cmd{gen\_offline.py}; its configuration file
+is deleted afterwards so the answer cannot be read in the container. To recreate a student's
+capture and answer key: \cmd{gen\_offline.py --nscanners N --seed S --out x.pcap --key x.key}.
+
+\section{Expected experimental results}\label{sec:results}
+All numbers come from the reference solution with default parameters ($W=30$\,s, long window
+300\,s, $V=15$, $H=10$, fail $\geq 0.6$); scripts and data are in \cmd{eval/}.
+
+\textbf{Live lab (experiment A).} 15 labelled scans over 22 minutes with the normal benign
+traffic running: 11 fast or medium scans (vertical, horizontal, mixed, shuffled, two \cmd{nmap -sS}
+scans) and 4 slow scans (one probe every 2--8\,s). Result: 15/15 detected, all correctly labelled,
+0 alerts in 90 benign 30-second windows of the client and the mgmt host. Fast scans are reported
+about 1\,s after the first probe; slow scans after roughly (threshold $-$ 1) $\times$ the
+probe interval (28--112\,s).
+
+\textbf{Offline captures (experiment B).} 20 generated captures (80 scanners, including small and
+slow ones; 5\,277 benign windows from web users, an office NAT, an FTP client using passive data
+ports, an administrator on several services, a backup job and two monitoring systems): precision,
+recall and F1 = 1.00 with the defaults. Changing one parameter at a time:
+\begin{center}\small
+\begin{tabular}{lrrr}
+\toprule
+Setting & FP & FN & F1\\
+\midrule
+defaults & 0 & 0 & 1.00\\
+no long window & 0 & 12 & 0.92\\
+$V=5$ & 35 & 0 & 0.82\\
+$V=30$ & 0 & 9 & 0.94\\
+$H=20$ & 0 & 10 & 0.93\\
+fail ratio ignored (0) & 85 & 0 & 0.65\\
+\bottomrule
+\end{tabular}
+\end{center}
+Without the failure ratio the FTP client and the second monitoring system cause false alarms;
+low thresholds hit the administrator; high thresholds and no long window miss small or slow scans.
+In the live capture, windows of 60--120\,s merge consecutive scans of the attacker into one
+episode, so later scans are labelled MIXED or not re-reported (type accuracy 0.6--0.67).
+
+\textbf{Blocking (experiment C).} With \cmd{blocker.py} running, the attacker was blocked about
+1\,s after the first probe of a 5\,000-port scan: 356 probes passed, 4\,644 (93\,\%) were dropped,
+and the attacker learned no open port; a later horizontal sweep was dropped completely and still
+detected. All 61 legitimate client connections in the same period succeeded. The detector used
+about 2\,s of CPU in 3 minutes including the scan.
+
+\section{Known limitations}
+\begin{itemize}[nosep]
+\item Only TCP \texttt{SYN}-based probing is analysed; UDP, ICMP sweeps and stealth scans
+      (FIN/NULL/Xmas, ACK) are not detected.
+\item One source address = one actor. Distributed scans, spoofed sources or scans hidden behind a
+      shared NAT address are out of scope; a NAT shared with legitimate users would be blocked as a
+      whole.
+\item Very slow scans (one probe per tens of seconds) evade both windows; longer windows cost memory
+      and raise the false-positive risk.
+\item The allow-list protects legitimate hosts but would also protect an attacker that uses or
+      spoofs an allow-listed address.
+\item \cmd{vertical\_detected} and \cmd{horizontal\_detected} check the first matching alert in
+      \cmd{alerts.log}; students who experiment heavily before the campaign can delete the file
+      and run the campaign again.
+\item The Python detector handles the lab's rates (several hundred probes/s) but is not a
+      high-throughput IDS.
+\end{itemize}
+
+\section{Troubleshooting}
+\begin{itemize}[nosep]
+\item \textbf{No traffic reaches the servers / monitor sees nothing.} Check
+      \cmd{/var/log/scanlab/gw\_setup.log} on the gateway and \cmd{systemctl status labip} on the
+      end hosts; each end host must show its lab address (e.g.\ 192.168.1.10) on \cmd{eth0}.
+\item \textbf{Changes to lab files do not appear after \cmd{rebuild}.} \cmd{rebuild} compares Git
+      modification dates; use \cmd{rebuild scan-classify -f} after editing.
+\item \textbf{Every later scan fails.} The attacker is still blocked: \cmd{sudo unblock\_all.sh} on
+      the gateway.
+\item \textbf{scapy: ``tcpdump is not available''.} The monitor image links
+      \cmd{/usr/sbin/tcpdump}; the detector also falls back to filtering in Python.
+\item \textbf{\cmd{attacker\_blocked} is N although the attacker was blocked.} The goal reads the
+      gateway state when \cmd{checkwork}/\cmd{stoplab} runs; do not unblock before checking.
+\end{itemize}
+\end{document}

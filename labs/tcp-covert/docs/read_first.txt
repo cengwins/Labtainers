@@ -1,0 +1,17 @@
+The student lab manual is at
+   file://LAB_DOCS/tcp-covert.pdf
+
+You may open the manual by right-clicking the link above and selecting
+"Open Link", or open docs/tcp-covert.pdf directly.
+
+Quick orientation (full detail in the manual):
+  attacker  (172.25.10.<x>) : hides a secret in TCP window-size LSBs and sends it
+  benign    (172.25.10.30)  : ordinary web traffic, the baseline
+  gateway   (172.25.10.10 / 203.0.113.10) : router + statistical/RL covert-channel detector
+  target    (203.0.113.<y>) : web server + covert receiver
+
+Start here:
+  gateway > ./test_covert.py          # offline self-check of the lab code
+  gateway > ./rl_env.py               # train optional RL defender policy
+  gateway > sudo ./detector.py        # watch the traffic
+  attacker> sudo ./covert_send.py     # exfiltrate the secret

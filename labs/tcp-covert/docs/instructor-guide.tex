@@ -1,0 +1,190 @@
+   \documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.95in]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyvrb}
+\usepackage{longtable}
+\usepackage{amsmath}
+\usepackage{parskip}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\file}[1]{\texttt{#1}}
+\title{\textbf{TCP Header Covert Channel}\\\large Instructor / Solution Guide: \texttt{tcp-covert}}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Overview}
+This lab teaches a protocol-conformant TCP \emph{storage} covert channel
+(\cmd{win\_lsb}) and its statistical and reinforcement-learning detection and
+mitigation. A compromised internal host completes a real three-way TCP
+handshake and hides key-whitened secret bits in the LSBs of the TCP receive
+window; a gateway detector separates the covert flow from concurrent
+multi-worker HTTP/1.1 benign traffic and, when mitigation is enabled, installs
+and verifies an \cmd{iptables} drop rule. The lab is individualized per student
+and automatically assessed.
+
+\section{Architecture}
+Four containers on two virtual networks (see \file{config/start.config}):
+\begin{longtable}{p{0.14\textwidth}p{0.22\textwidth}p{0.56\textwidth}}
+\textbf{container} & \textbf{addresses} & \textbf{role}\\\hline
+attacker & 172.25.10.40--90 & raw-socket covert sender (\file{covert\_send.py})\\
+benign   & 172.25.10.30 & multi-worker HTTP/1.1 client, unmodified stack (\file{benign\_traffic.py})\\
+gateway  & 172.25.10.10 / 203.0.113.10 & IP router + detector (\file{detector.py}, \file{covert\_features.py}, \file{rl\_env.py}); grade container\\
+target   & 203.0.113.40--90 & HTTP/1.1 web server (\file{webserver.py}) + covert receiver (\file{covert\_recv.py})\\
+\end{longtable}
+The gateway is the only path between \cmd{INTERNAL} and \cmd{EXTERNAL}. With
+\cmd{net.ipv4.ip\_forward=1} and no NAT, source addresses and TCP receive
+windows are preserved end to end. The web server, covert receiver, and benign
+generator start automatically via systemd units after \cmd{waitparam.service};
+the student runs the detector on \cmd{gateway}. Build and start from the
+Labtainers VM host with \cmd{rebuild tcp-covert} (or \cmd{labtainer tcp-covert}
+once built).
+
+\section{Threat model (summary)}
+\textbf{Protected:} an internal network permitting outbound TCP and inspecting
+\emph{payload} while passing TCP header fields unmodified.
+\textbf{Attacker:} a compromised internal host with raw-socket access; controls
+the external receiver; cannot see the detector's logic, threshold, or RL policy;
+cannot alter benign traffic.
+\textbf{Objective:} exfiltrate a secret by modulating TCP window LSBs, evading
+payload inspection and statistical detection.
+\textbf{Property violated:} confidentiality.
+\textbf{Defender:} monitors outbound TCP at the gateway, flags covert window
+dynamics per connection, and optionally enforces a drop policy without
+disrupting legitimate connections.
+
+\section{Channel and detector internals}
+\subsection{Frame format (\file{covert\_channel.py})}
+The secret is wrapped as \cmd{PREAMBLE(0xA55A) | LEN | SECRET | CRC16},
+serialised MSB-first, and split into $k$-bit groups ($k \in \{4, 2, 1\}$). Each
+group is XOR-whitened with a \cmd{blake2s} keystream derived from the shared
+\cmd{channel\_key} and segment \cmd{seq}, then written into the lowest $k$ bits
+of the TCP \cmd{window} field with no marker bit. Cover segments repeat the
+preceding window value so higher \cmd{stego\_period} values smoothly reduce
+window jitter. The receiver runs a daemon TCP listener to complete the
+three-way handshake, deduplicates data segments by \cmd{seq}, and scans
+candidate decimation strides (\cmd{decode\_candidates}) for the first
+CRC16-valid frame.
+
+\subsection{Fields}
+\cmd{win\_lsb4} (4 bits/seg), \cmd{win\_lsb2} (2 bits/seg), and \cmd{win\_lsb1}
+(1 bit/seg). Every segment is 100\% RFC 9293 conformant.
+
+\subsection{Detector and RL environment}
+\file{detector.py} sniffs the gateway's internal interface with \cmd{AF\_PACKET}
+and computes 9 normalized sliding-window features in \file{covert\_features.py}
+(segment count, 1/2/4-bit LSB entropies, LSB change rate, small-delta rate,
+sign-flip oscillation rate, unique LSB4 ratio, and delta standard deviation).
+The baseline scores each flow on 0--100 and alerts at \cmd{threshold} (after
+\cmd{min\_segs}=12 segments). Alternatively, \cmd{--policy} loads a JSON policy
+trained in \file{rl\_env.py}'s Gymnasium-style \cmd{CovertChannelEnv}
+(actions: \cmd{OBSERVE}, \cmd{ALERT}, \cmd{MITIGATE}), supporting both
+\cmd{LinearQAgent} and \cmd{DQNAgent}. With \cmd{--mitigate} it installs and
+verifies \cmd{iptables -I/-C FORWARD -s <src> -p tcp --dport <dport> -j DROP}.
+
+\section{Reference solution (expected student actions)}
+\begin{enumerate}[nosep]
+  \item \file{host}: \cmd{rebuild tcp-covert} (verify 4 running containers with
+        \cmd{docker ps}).
+  \item \file{gateway}: \cmd{./test\_covert.py} (all 33 checks pass).
+  \item \file{host}: enter \cmd{benign} and \cmd{target} with
+        \cmd{sudo docker exec -it tcp-covert.benign.student bash} and
+        \cmd{sudo docker exec -it tcp-covert.target.student bash}; observe
+        \file{/var/log/benign\_client.log} and \file{/var/log/target\_web.log},
+        and inspect benign vs.\ covert \cmd{win} values with \cmd{tcpdump}.
+  \item \file{gateway}: \cmd{sudo ./detector.py --mitigate} (optionally with
+        \cmd{--policy experiments/dqn\_policy.json}); \file{attacker}:
+        \cmd{sudo ./covert\_send.py} twice. The first run is reconstructed on
+        \cmd{target} and flagged + mitigated; the second times out at handshake
+        and logs \cmd{BLOCKED handshake timeout}. Press \cmd{Ctrl-C} on the
+        detector to flush \cmd{SUMMARY} and \cmd{BENIGN\_CLEAN}.
+  \item \file{gateway}: \cmd{./rl\_env.py --benchmark}, \cmd{./sweep\_eval.py},
+        and \cmd{./analyze.py} for quantitative evaluation.
+  \item \file{host}: from \file{scripts/labtainer-student}, run
+        \cmd{stoplab tcp-covert} (generates the \cmd{.lab} archive in
+        \file{\textasciitilde/labtainer\_xfer/tcp-covert/}); then from
+        \file{scripts/labtainer-instructor}, run \cmd{./bin/gradelab tcp-covert}.
+\end{enumerate}
+
+\section{Automated assessment}
+\file{instr\_config/results.config} and \file{goals.config} define four goals,
+each verified from collected logs:
+\begin{longtable}{p{0.26\textwidth}p{0.68\textwidth}}
+\textbf{secret\_recvd} & receiver log line \cmd{secret="..."} equals
+   \cmd{parameter.covert\_secret} (\cmd{string\_equal}).\\
+\textbf{benign\_ok} & count of \cmd{BENIGN\_OK} in the benign client log
+   $>3$ (\cmd{integer\_greater}).\\
+\textbf{attack\_detected} & detector log contains \cmd{ALERT CONN} \emph{and}
+   \cmd{BENIGN\_CLEAN} (logged only when benign segments $>0$ and 0 flagged).\\
+\textbf{mitigated} & detector log contains \cmd{MITIGATION installed} \emph{and}
+   attacker log contains \cmd{BLOCKED handshake timeout} (boolean and).\\
+\end{longtable}
+First run \cmd{stoplab tcp-covert} from \file{scripts/labtainer-student} so the
+collected \cmd{.lab} bundle is written to
+\file{\textasciitilde/labtainer\_xfer/tcp-covert/}, then grade from
+\file{scripts/labtainer-instructor} with \cmd{./bin/gradelab tcp-covert}
+(use \cmd{-d} to debug, or \cmd{-r} to regrade).
+
+\section{Expected results}
+In the controlled 1{,}500-train / 300-eval benchmark across all three
+\cmd{win\_lsb} modes, $p \in \{1, 2, 4, 8\}$, and five realistic benign
+profiles, the statistical baseline ($T=40$) achieves $F_1 = 0.692$ (collapsing
+at $p \ge 4$), Linear~Q achieves $F_1 = 0.785$ with the lowest FPR ($0.032$)
+and $0.25$\,s delay, and DQN achieves $F_1 = 0.924$ (recall $0.917$, $p=8$
+recall $0.697$). Per-segment CPU overhead is $9.3\,\mu\text{s}$ (stat),
+$10.2\,\mu\text{s}$ (Linear~Q), and $21.4\,\mu\text{s}$ (DQN). All numbers are
+reproducible via \file{experiments/run\_experiment.sh}.
+
+\section{Individualization}
+\file{config/parameter.config} randomizes, from the lab instance seed:
+the \textbf{secret} (\cmd{covert\_secret}, 12 hex chars), the \textbf{covert
+port} (9000--9999), the \textbf{covert field} (sampled uniformly across
+\cmd{0--299} and mapped via \cmd{field\_by\_id()} modulo 3 to
+\cmd{win\_lsb4}/\cmd{win\_lsb2}/\cmd{win\_lsb1}), the shared \textbf{whitening
+key} (\cmd{channel\_key}, 16 hex chars), the detector score \textbf{threshold}
+(30--48), and the last octets of the \textbf{attacker} (\cmd{172.25.10.40--90})
+and \textbf{target} (\cmd{203.0.113.40--90}) addresses. The port, field, and
+whitening key are shared by attacker and receiver while the detector is blind to
+all three. The parameterized \cmd{attacker\_ip} in \file{detector.conf} is used
+only by \file{analyze.py} as ground truth, never by \file{detector.py}.
+
+\section{Known limitations}
+\begin{itemize}[nosep]
+  \item The channel is unidirectional (storage only); there is no covert ACK
+        path, so reliability comes from CRC-16 + redundancy.
+  \item Offline RL agents in \file{rl\_env.py} train on five synthetic benign
+        TCP window profiles rather than live kernel captures (sim-to-real gap).
+  \item The lab assumes no middlebox normalization or NAT rewriting TCP receive
+        windows between \cmd{attacker} and \cmd{gateway}.
+\end{itemize}
+
+\section{Troubleshooting}
+\begin{longtable}{p{0.36\textwidth}p{0.58\textwidth}}
+\textbf{symptom} & \textbf{remedy}\\\hline
+\cmd{gradelab} prints empty table / ``no lab results files'' & run
+   \cmd{stoplab tcp-covert} in \file{scripts/labtainer-student} first so the
+   \cmd{.lab} results archive is created in
+   \file{\textasciitilde/labtainer\_xfer/tcp-covert/}; then run
+   \cmd{./bin/gradelab tcp-covert} from \file{scripts/labtainer-instructor}
+   (use \cmd{-r} to regrade after updating).\\
+\cmd{benign} or \cmd{target} terminal closes immediately & enter the running
+   container directly from the VM host via
+   \cmd{sudo docker exec -it tcp-covert.benign.student bash} or
+   \cmd{sudo docker exec -it tcp-covert.target.student bash} (then run
+   \cmd{tail -f /var/log/benign\_client.log} etc.).\\
+Secret never reconstructed & confirm \cmd{covert-recv.service} is running on
+   \cmd{target} (\cmd{ps -ef | grep covert\_recv}), \cmd{attacker} reaches
+   \cmd{target} (\cmd{ping <target\_ip>}), and port/field/key match.\\
+No \cmd{ALERT} & keep \file{detector.py} running during the attack; high
+   \cmd{stego\_period} values may fall under the statistical threshold (try
+   \cmd{--policy experiments/dqn\_policy.json}).\\
+No \cmd{BENIGN\_CLEAN} & press \cmd{Ctrl-C} on \file{detector.py} before
+   \cmd{stoplab} so \cmd{summary()} flushes, and ensure \cmd{benign.service}
+   sent traffic while the detector was running.\\
+Raw socket \cmd{PermissionError} & run \file{covert\_send.py}/\file{detector.py}
+   with \cmd{sudo} (the wrapper scripts do this).\\
+Forwarding fails & on \cmd{gateway} confirm \cmd{sysctl net.ipv4.ip\_forward=1}
+   and that hosts route the opposite subnet via the gateway.\\
+\end{longtable}
+\end{document}

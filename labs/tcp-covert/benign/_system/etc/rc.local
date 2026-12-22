@@ -1,0 +1,5 @@
+#!/bin/bash
+/usr/bin/set_default_gw.sh 172.25.10.10
+route del -host 172.17.0.1 2>/dev/null
+exit 0
+

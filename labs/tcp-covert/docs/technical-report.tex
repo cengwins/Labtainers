@@ -1,0 +1,879 @@
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{parskip}
+\setlength{\parskip}{4pt}
+\emergencystretch=2em
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{placeins}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\file}[1]{\texttt{#1}}
+
+\title{\textbf{TCP Header Covert Channel: Attack, Statistical and Reinforcement-Learning Detection, and Mitigation}\\[0.35em]
+\large CENG519 Network Security Term Project: Technical Report (\texttt{tcp-covert})}
+\author{Erencan Ceyhan (e2521342) \and Ozan Yan\i k (e2581163)}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We design, implement, evaluate, and package \cmd{tcp-covert}, a reusable,
+individualized, and automatically assessed Labtainers laboratory demonstrating
+confidentiality loss via a protocol-conformant TCP header-field storage covert
+channel and its defense at a network gateway. Unlike trivial header-field
+channels that violate RFC~9293 conformance on every packet (such as non-zero
+urgent pointers with $\text{URG}=0$ or non-zero reserved bits), our sender
+completes a real three-way TCP handshake and hides key-whitened, CRC-16 framed
+data in the least-significant bits of the 16-bit TCP receive window
+(\cmd{win\_lsb4}, \cmd{win\_lsb2}, \cmd{win\_lsb1}) with no marker bit on the
+wire. Because every individual segment is protocol-valid, payload filters and
+single-packet conformance rules fail to detect the channel. On the gateway, a
+decoupled feature module extracts nine normalized sliding-window statistical
+features over each connection's TCP window dynamics, supporting both an
+auditable threshold scorer and reinforcement-learning (RL) defenders trained in
+a Gymnasium-style environment (\cmd{CovertChannelEnv}). We benchmark a fixed
+statistical threshold against pure-stdlib Linear Q-learning and Deep Q-Network
+(DQN) agents over five realistic benign traffic profiles alongside multi-worker
+live HTTP/1.1 traffic. On held-out evaluation across stealth periods
+$p \in \{1,2,4,8\}$, the fixed threshold achieves $F_1 = 0.692$, Linear~Q
+reaches $F_1 = 0.785$ with the lowest false-positive rate ($0.032$), and DQN
+achieves $F_1 = 0.924$ (recall $0.917$) while processing segments in
+$21.4\,\mu\text{s}$ in pure Python. Four automated assessment objectives verify
+secret delivery, benign continuity, detection, and verified firewall mitigation
+without relying on screenshots.
+\end{abstract}
+
+\section{Introduction}
+Network perimeter defenses routinely inspect the application payload of
+permitted outbound connections (such as scanning HTTP requests or filtering file
+uploads) while forwarding transport-layer header fields unmodified end to end.
+Even when a middlebox validates basic protocol conformance (for instance,
+checking TCP checksums, flag combinations, and reserved bits), several active
+header fields legitimately vary from segment to segment during ordinary TCP
+operation. An attacker who already controls an internal host can modulate the
+least-significant bits (LSBs) of such a field to construct a \emph{storage
+covert channel}, smuggling sensitive data out of an internal network inside an
+otherwise ordinary, permitted TCP connection~\cite{lampson1973,rowland1997}.
+
+The objective of this term project is not merely to demonstrate an attack
+script, but to build a complete, reproducible, open-source educational
+laboratory for the Labtainers framework~\cite{irvine2017} following the
+end-to-end workflow:
+\[
+  \text{Benign Operation} \rightarrow \text{Attack} \rightarrow
+  \text{Observation} \rightarrow \text{Detection} \rightarrow
+  \text{Defense} \rightarrow \text{Verification}.
+\]
+Before designing \cmd{tcp-covert}, we audited all 89 existing exercises under
+\file{labs/} in the course Labtainers repository to verify originality:
+\begin{itemize}[nosep]
+  \item \cmd{tcpip} addresses availability and integrity failures (SYN
+        flooding, RST injection, session hijacking) rather than confidentiality
+        loss via header-field data hiding.
+  \item \cmd{packet-introspection}, \cmd{netflow}, \cmd{pcap-lib}, and
+        \cmd{pcapanalysis} focus on passive inspection of pre-captured traffic
+        using Wireshark, \cmd{tshark}, or SiLK, without crafting an attack or
+        implementing a detector or mitigation.
+  \item \cmd{ssh-tunnel} and \cmd{dhcp-test} examine SSH port forwarding and
+        DHCP operation rather than covert TCP header modulation or sequential
+        anomaly detection.
+\end{itemize}
+No existing Labtainers exercise combines a protocol-conformant TCP header
+covert channel, concurrent multi-profile benign HTTP/1.1 traffic from an
+unmodified kernel stack, student-authored statistical and RL detectors, live
+firewall mitigation, per-student parameterization, and automated grading.
+
+\subsection{Design Evolution from the Milestone~1 Proposal}
+Our Milestone~1 proposal specified that both the covert header field(s) and the
+detector's feature set should be clean configuration points rather than
+hardcoded choices. An initial prototype used non-zero urgent pointers (with
+$\text{URG}=0$) and TCP reserved bits; while functional, both violate RFC~9293
+on every covert segment and are trivially caught by a single-packet rule with
+zero false positives. To create a realistic security problem that justifies
+statistical and RL-based detection, we upgraded the channel to
+\textbf{TCP window-size LSB modulation} (\cmd{win\_lsb4}, \cmd{win\_lsb2},
+\cmd{win\_lsb1}) with \cmd{blake2s} keystream whitening, CRC-16 framing, a real
+three-way TCP handshake, realistic multi-worker benign HTTP/1.1 traffic, and a
+Gymnasium-style RL environment benchmarking Linear~Q and DQN defenders.
+
+\section{Security Problem}
+Organizations commonly allow internal workstations to initiate outbound TCP
+connections (such as HTTP/HTTPS) to external servers, relying on
+payload-oriented proxies or content filters to prevent data exfiltration. This
+defense fails when information leaves the network inside TCP header fields that
+payload filters ignore.
+
+A stronger boundary defense may additionally enforce \emph{stateless
+protocol-conformance checks}, such as dropping segments with non-zero reserved bits or
+an urgent pointer when $\text{URG}=0$. However, the 16-bit TCP receive window
+(\cmd{window}) is legitimately non-zero and varies dynamically during normal
+connections as receive buffers drain, refill, and auto-tune~\cite{rfc9293}.
+Encoding data into the lowest 1--4 bits of \cmd{window} produces segments that
+are 100\% RFC-compliant on a per-packet basis:
+\begin{enumerate}[nosep]
+  \item Payload inspection sees only innocuous HTTP headers and body bytes.
+  \item Stateless header-conformance validators see valid checksums, valid
+        sequence/acknowledgement numbers, zero reserved bits, $\text{URG}=0$
+        with \cmd{urg\_ptr=0}, and a plausible receive window (around
+        64{,}240 bytes).
+  \item Without a marker bit, and with LSBs whitened by a shared keystream, an
+        observer cannot distinguish a single covert segment from a legitimate
+        segment.
+\end{enumerate}
+Consequently, the defender must monitor \emph{per-connection temporal and
+distributional dynamics} across multiple segments (LSB entropy, micro-delta
+frequency, and oscillation behavior) while operating alongside realistic benign
+traffic (keep-alive sessions, bulk uploads, and transient congestion) that can
+itself exhibit window adjustments. This introduces a genuine precision--recall
+and detection-delay trade-off that motivates both statistical scoring and
+sequential RL policies.
+
+\section{Threat Model}
+Table~\ref{tab:threat} formalizes the threat model in accordance with the term
+project requirements and Milestone~1 proposal.
+
+\begin{table}[htbp]\centering
+\small
+\renewcommand{\arraystretch}{1.12}
+\caption{Formal threat model for the \cmd{tcp-covert} laboratory.}
+\label{tab:threat}
+\begin{tabular}{@{}p{0.21\textwidth}>{\raggedright\arraybackslash}p{0.75\textwidth}@{}}
+\toprule
+\textbf{Element} & \textbf{Definition}\\
+\midrule
+\textbf{Protected system} &
+An internal enterprise subnet (\cmd{172.25.10.0/24}) permitting outbound TCP
+connections to external hosts through a single monitoring gateway, where
+standard TCP header fields are forwarded end to end without NAT or header
+normalization.\\
+\textbf{Attacker} &
+A malicious process running on an already-compromised internal host (the
+\cmd{attacker} container) with raw-socket privileges (\cmd{CAP\_NET\_RAW} /
+root). Initial compromise is out of scope; the lab begins at the exfiltration
+stage.\\
+\textbf{Attacker capabilities} &
+Can initiate and complete standard three-way TCP handshakes to an external host
+it controls (\cmd{target}), craft arbitrary RFC-conformant TCP/IPv4 headers,
+choose bit-width and stealth spacing (\cmd{stego\_period}), and share a
+whitening key with \cmd{target}. Cannot inspect or modify the gateway's
+detector logic, threshold, or RL policy, and cannot tamper with \cmd{benign}'s
+traffic.\\
+\textbf{Attacker objective} &
+Exfiltrate a unique per-instance secret token from the internal network to
+\cmd{target} inside TCP header fields, evading payload inspection and staying
+below the gateway detector's decision boundary within a bounded transfer time.\\
+\textbf{Assumptions} &
+Outbound TCP is permitted by policy; no NAT or middlebox normalizer rewrites
+the TCP receive window between \cmd{attacker} and \cmd{gateway}; the defender
+is blind to the attacker's covert port, bit-width, and whitening key.\\
+\textbf{Security property} &
+\textbf{Confidentiality.} Unauthorized sensitive data leaves the protected
+network over an otherwise permitted connection.\\
+\textbf{Defender's role} &
+Inspect every outbound TCP segment at \cmd{gateway}, maintain per-connection
+window state, separate covert flows from concurrent benign traffic without
+disrupting legitimate sessions, and optionally enforce an \cmd{iptables} drop
+policy upon detection.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Laboratory Architecture}
+\subsection{Network Topology and Container Roles}
+The laboratory comprises four Ubuntu~24.04~LTS (\cmd{labtainer.network2}) containers
+connected across two isolated virtual networks (\cmd{INTERNAL 172.25.10.0/24}
+and \cmd{EXTERNAL 203.0.113.0/24}), declared in \file{config/start.config}.
+Figure~\ref{fig:topo} illustrates the topology.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[
+  scale=0.92, every node/.style={transform shape},
+  box/.style={draw, rounded corners=3pt, minimum width=2.7cm, minimum height=1.1cm,
+              align=center, font=\footnotesize, fill=white, thick},
+  net/.style={draw, dashed, rounded corners=4pt, inner sep=6pt, fill=gray!6},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}
+]
+  \node[box, draw=red!70!black] (att) {\textbf{attacker}\\ \cmd{172.25.10.<x>}\\ \scriptsize\file{covert\_send.py}};
+  \node[box, draw=green!50!black, below=0.6cm of att] (ben) {\textbf{benign}\\ \cmd{172.25.10.30}\\ \scriptsize\file{benign\_traffic.py}};
+  \node[box, draw=blue!70!black, minimum width=3.3cm, minimum height=2.1cm,
+        right=2.3cm of att, yshift=-0.88cm] (gw)
+        {\textbf{gateway}\\ \cmd{172.25.10.10 / 203.0.113.10}\\ \scriptsize Router + \file{detector.py}\\ \scriptsize\file{covert\_features.py}, \file{rl\_env.py}};
+  \node[box, draw=black, minimum width=2.8cm, minimum height=2.1cm,
+        right=2.1cm of gw] (tgt)
+        {\textbf{target}\\ \cmd{203.0.113.<y>}\\ \scriptsize\file{webserver.py} (TCP/80)\\ \scriptsize\file{covert\_recv.py} (TCP/\cmd{<p>})};
+
+  \begin{scope}[on background layer]
+    \node[net, fit=(att)(ben), label={[font=\scriptsize\bfseries]above:INTERNAL 172.25.10.0/24}] (inet) {};
+    \node[net, fit=(tgt), label={[font=\scriptsize\bfseries]above:EXTERNAL 203.0.113.0/24}] (enet) {};
+  \end{scope}
+
+  \draw[arr, red!70!black] (att.east) -- node[above, font=\scriptsize, sloped, pos=0.55] {\cmd{win\_lsb}} (gw.162);
+  \draw[arr, green!50!black] (ben.east) -- node[below, font=\scriptsize, sloped, pos=0.55] {HTTP/1.1} (gw.198);
+  \draw[arr] (gw.east) -- node[above, font=\scriptsize, pos=0.45] {fwd / DROP} (tgt.west);
+\end{tikzpicture}
+\caption{Four-container topology of \cmd{tcp-covert}. The \cmd{gateway} is the
+sole routed path between \cmd{INTERNAL} and \cmd{EXTERNAL}, using plain IP
+forwarding (no NAT) so source addresses and TCP window fields remain intact.}
+\label{fig:topo}
+\end{figure}
+
+Each container runs exclusively on the Python~3 standard library (no Scapy,
+PyTorch, or external packages are required):
+\begin{itemize}[nosep]
+  \item \textbf{\cmd{attacker}} (\cmd{172.25.10.<x>}): routes external traffic
+        through \cmd{172.25.10.10} via \file{/etc/rc.local}, suppresses kernel
+        outbound \cmd{RST} segments toward the parameterized covert port, and
+        hosts \file{covert\_send.py}.
+  \item \textbf{\cmd{benign}} (\cmd{172.25.10.30}): starts
+        \cmd{benign.service} automatically via systemd after
+        \cmd{waitparam.service} and \cmd{rc-local.service}, continuously
+        generating multi-worker HTTP/1.1 traffic from an unmodified kernel
+        stack.
+  \item \textbf{\cmd{gateway}} (\cmd{172.25.10.10} / \cmd{203.0.113.10};
+        \cmd{GRADE\_CONTAINER}): enables \cmd{net.ipv4.ip\_forward=1}, disables
+        strict reverse-path filtering defensively, and hosts \file{detector.py},
+        \file{covert\_features.py}, \file{rl\_env.py}, \file{analyze.py},
+        \file{sweep\_eval.py}, and \file{test\_covert.py}.
+  \item \textbf{\cmd{target}} (\cmd{203.0.113.<y>}): routes internal return
+        traffic via \cmd{203.0.113.10} and automatically launches
+        \cmd{webserver.service} (port~80) and \cmd{covert-recv.service}
+        (parameterized covert port) via systemd after \cmd{waitparam.service}.
+\end{itemize}
+All configuration files use INI sections (\cmd{[attacker]}, \cmd{[benign]},
+\cmd{[detector]}, \cmd{[target]}) parsed via Python~3.8-compatible
+\cmd{configparser.ConfigParser()}. Because all routing, services, Dockerfiles,
+and startup hooks are declared inside \file{labs/tcp-covert/}, running
+\cmd{rebuild tcp-covert} produces a ready-to-use environment with zero manual
+post-boot setup.
+
+\subsection{Individualization (Parameterization)}
+To prevent memorized solutions across students, \file{config/parameter.config}
+derives seven per-instance parameters from \cmd{LAB\_MASTER\_SEED}
+(Table~\ref{tab:params}). Crucially, the attacker and receiver share the covert
+port, bit-width, and whitening key via joint
+\cmd{RAND\_REPLACE}/\cmd{HASH\_REPLACE} lines, while the gateway detector is
+blind to all three. To avoid bias from Labtainers' \cmd{compatRandInt}
+upper-bound offset on Python~3, \cmd{covert\_field} is sampled across
+\cmd{0--299} and mapped via \cmd{field\_by\_id()} modulo~3, yielding uniform
+selection ($\approx 33.3\%$ each) regardless of framework rounding.
+\cmd{attacker\_ip} in \file{detector.conf} is consumed exclusively by
+\file{analyze.py} as experimental ground truth and is never read by
+\file{detector.py}.
+
+\begin{table}[htbp]\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\caption{Per-student parameterization defined in \file{config/parameter.config}.}
+\label{tab:params}
+\begin{tabular}{@{}lll>{\raggedright\arraybackslash}p{0.39\textwidth}@{}}
+\toprule
+\textbf{Parameter} & \textbf{Operator} & \textbf{Range / Len} & \textbf{Target files}\\
+\midrule
+\cmd{covert\_secret} & \cmd{HASH\_REPLACE} & 12 hex chars & \file{attacker/secret.txt}\\
+\cmd{covert\_port} & \cmd{RAND\_REPLACE} & 9000--9999 & \file{attacker.conf}, \file{target.conf}\\
+\cmd{covert\_field} & \cmd{RAND\_REPLACE} & 0--299 ($\bmod 3$) & \file{attacker.conf}, \file{target.conf}\\
+\cmd{channel\_key} & \cmd{HASH\_REPLACE} & 16 hex chars & \file{attacker.conf}, \file{target.conf}\\
+\cmd{alert\_threshold} & \cmd{RAND\_REPLACE} & 30--48 & \file{gateway/detector.conf}\\
+\cmd{attacker\_octet} & \cmd{RAND\_REPLACE} & 40--90 & \file{start.config}, \file{target.conf}, \file{detector.conf}\\
+\cmd{target\_octet} & \cmd{RAND\_REPLACE} & 40--90 & \file{start.config}, \file{attacker.conf}, \file{benign.conf}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Automated Assessment}
+\file{instr\_config/results.config} and \file{instr\_config/goals.config}
+verify four objectives automatically from collected log files
+(Table~\ref{tab:goals}), exceeding the project minimum of three without relying
+on screenshots.
+
+\begin{table}[htbp]\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Automated grading objectives verified by \cmd{gradelab tcp-covert}.}
+\label{tab:goals}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.35\textwidth}>{\raggedright\arraybackslash}p{0.44\textwidth}@{}}
+\toprule
+\textbf{Goal} & \textbf{Artifact(s)} & \textbf{Verification condition}\\
+\midrule
+\cmd{secret\_recvd} & \file{target:/var/log/covert\_recv.log} & Extracted \cmd{secret="..."} on a \cmd{RECONSTRUCTED} line equals \cmd{parameter.covert\_secret} (\cmd{string\_equal}).\\
+\cmd{benign\_ok} & \file{benign:/var/log/benign\_client.log} & Count of \cmd{BENIGN\_OK} lines $> 3$ (\cmd{integer\_greater}).\\
+\cmd{attack\_detected} & \file{gateway:/var/log/covert\_detector.log} & Contains \cmd{ALERT CONN} and \cmd{BENIGN\_CLEAN} (logged by \file{detector.py} only when benign segments $> 0$ and 0 flagged).\\
+\cmd{mitigated} & \file{gateway:/var/log/covert\_detector.log}, \newline\file{attacker:/var/log/covert\_send.log} & Contains \cmd{MITIGATION installed} \emph{and} \cmd{BLOCKED handshake timeout} confirming a follow-up exfiltration attempt was blocked.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Attack Implementation}
+\subsection{Framing, Keystream Whitening, and Field Encoding}
+The shared module \file{covert\_channel.py} (identical across \cmd{attacker},
+\cmd{gateway}, and \cmd{target}) implements framing and encoding. Each secret
+byte string $S$ ($|S| \le 255$) is encapsulated into a self-delimiting,
+integrity-protected frame:
+\[
+  F(S) = \underbrace{\texttt{0xA55A}}_{\text{2-byte preamble}} \;\|\;
+         \underbrace{|S|}_{\text{1-byte len}} \;\|\;
+         \underbrace{S}_{|S|\text{ bytes}} \;\|\;
+         \underbrace{\text{CRC16-CCITT}(|S| \,\|\, S)}_{\text{2-byte checksum}}.
+\]
+Upgrading from an 8-bit preamble and CRC-8 to a 16-bit preamble (\cmd{0xA55A})
+and 16-bit CRC-CCITT (polynomial \cmd{0x1021}) lowers the random false-frame
+probability to $2^{-32} \approx 2.3 \times 10^{-10}$ per bit offset, which is
+essential for reliable markerless stride scanning.
+
+The frame bit string is repeated \cmd{redundancy} times (default~2) and split
+into $k$-bit chunks for one of three \cmd{win\_lsb} modes: \cmd{win\_lsb4}
+($k=4$), \cmd{win\_lsb2} ($k=2$), or \cmd{win\_lsb1} ($k=1$). For each covert
+segment carrying chunk $v \in [0, 2^k - 1]$ with TCP sequence number
+$\text{seq}$, the sender computes a per-segment whitening mask using keyed
+BLAKE2s:
+\[
+  m(\text{seq}) = \operatorname{BLAKE2s}_{16}(\text{channel\_key} \,\|\, \text{seq}_{\text{be32}}) \bmod 2^k,
+\]
+and embeds the whitened bits into the lowest $k$ bits of the baseline receive
+window $W_0 = 64240$:
+\[
+  W = (W_0 \mathbin{\&} \neg(2^k - 1)) \mathbin{|} ((v \oplus m(\text{seq})) \mathbin{\&} (2^k - 1)).
+\]
+Whitening serves two purposes: (i)~structured or low-entropy secrets still
+produce statistically uniform LSBs, and (ii)~an observer without
+\cmd{channel\_key} cannot decode the payload.
+
+\subsection{Raw-Socket Handshake, Stealth Pacing, and Receiver Recovery}
+Because the standard POSIX socket API does not allow per-segment control of the
+TCP \cmd{window} field, \file{covert\_send.py} builds IPv4 and TCP headers
+manually in \file{tcpkit.py} (with bounds-checked parsing of IPv4 \cmd{ihl},
+\cmd{total}, and TCP \cmd{offset}, and RFC-compliant 16-bit one's-complement
+checksums) and transmits on a \cmd{SOCK\_RAW}/\cmd{IP\_HDRINCL} socket with an
+incrementing \cmd{ip\_id} matching ordinary Linux stacks.
+
+Unlike spoofed one-way injectors, \file{covert\_send.py} performs a real
+three-way TCP handshake:
+\begin{enumerate}[nosep]
+  \item Sends a \cmd{SYN} packet with random ISN and opens a raw
+        \cmd{IPPROTO\_TCP} listener waiting up to \cmd{--handshake-timeout}
+        (3\,s) for the matching \cmd{SYN-ACK} from \cmd{target}.
+  \item If \cmd{SYN-ACK} times out (for example, because the gateway's
+        \cmd{FORWARD DROP} rule blocked the attempt), logs
+        \cmd{BLOCKED handshake timeout} to \file{/var/log/covert\_send.log} and
+        exits non-zero.
+  \item Otherwise completes the handshake with \cmd{ACK}
+        ($\text{ack} = \text{seq}_{\text{srv}} + 1$), transmits data segments
+        carrying innocuous 54-byte HTTP payloads, and closes cleanly with
+        \cmd{FIN+ACK}.
+\end{enumerate}
+Kernel-generated \cmd{RST} packets on \cmd{attacker} (which would otherwise
+fire when the kernel receives \cmd{SYN-ACK} for a raw-socket flow) are
+suppressed by an \cmd{iptables OUTPUT} rule installed in
+\file{attacker/\_system/etc/rc.local}.
+
+Stealth pacing is controlled by \cmd{--stego-period}~$p \ge 1$. On every
+$p$-th data segment (indices $0, p, 2p, \dots$), the sender embeds the next
+whitened chunk into \cmd{window}; on the $p-1$ intervening cover segments, it
+repeats the preceding window value ($\Delta W = 0$), smoothly decreasing window
+jitter as $p$ increases. Table~\ref{tab:bw} summarizes channel capacity and
+transfer duration for a 12-byte secret ($17\text{ bytes} = 136\text{ bits}$ per
+copy, $\text{redundancy}=2$, $\text{seg\_delay}=0.02$\,s).
+
+\begin{table}[htbp]\centering
+\small
+\caption{Bandwidth and transfer duration of \cmd{win\_lsb} modes (12-byte
+secret, 2 redundant copies, 0.02\,s spacing).}
+\label{tab:bw}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Field} & \textbf{Bits/seg} & \textbf{Covert segs} & \textbf{Time ($p=1$)} & \textbf{Time ($p=8$)}\\
+\midrule
+\cmd{win\_lsb4} & 4 &  68 & 1.36\,s & 10.88\,s\\
+\cmd{win\_lsb2} & 2 & 136 & 2.72\,s & 21.76\,s\\
+\cmd{win\_lsb1} & 1 & 272 & 5.44\,s & 43.52\,s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On \cmd{target}, \file{covert\_recv.py} runs two components in one process: a
+daemon \cmd{SOCK\_STREAM} listener on \cmd{covert\_port} that accepts and
+drains connections so the target kernel completes the three-way handshake, and
+a passive \cmd{AF\_PACKET} sniffer that deduplicates inbound data segments by
+\cmd{seq}, unwhitens each window's LSBs with \cmd{channel\_key}, and invokes
+\cmd{decode\_candidates()} over candidate decimation strides
+$p \in \{1,2,3,4,5,8,10,16,24,32,40,48,64\}$. Thus \cmd{covert\_recv.py}
+automatically recovers secrets across any \cmd{--stego-period} without
+out-of-band CLI coordination or any wire marker bit.
+
+\section{Detection, Reinforcement Learning, and Defense}
+\subsection{Realistic Benign Traffic}
+A common pitfall in covert-channel labs is generating trivial 4-packet benign
+connections that never reach a detector's minimum window size. To stress the
+detector realistically, we upgraded both live and simulated benign traffic:
+\begin{itemize}[nosep]
+  \item \textbf{Live traffic (\file{benign\_traffic.py} $\leftrightarrow$
+        \file{webserver.py}):} \file{webserver.py} serves HTTP/1.1 persistent
+        connections across \cmd{/}, \cmd{/api/status}, \cmd{/assets/bundle.js}
+        ($\approx 15$\,KB), streamed \cmd{/download?kb=16..256}, and
+        \cmd{POST /upload}. Two concurrent worker threads on \cmd{benign}
+        rotate across persistent keep-alive browsing (6--14 requests per TCP
+        connection), multi-KB \cmd{POST /upload} streams (generating 20--60+
+        outbound data segments per flow), and short polls, using the unmodified
+        Linux TCP stack.
+  \item \textbf{Offline benchmark traffic (\file{rl\_env.py}):}
+        \cmd{generate\_benign\_flow()} models five TCP window regimes:
+        \cmd{short\_http} (10--24 segs, steady), \cmd{keepalive\_web} (36--110
+        segs with burst-boundary shrink/refill), \cmd{bulk\_upload} (45--140
+        segs with $\pm 16\text{--}128$ auto-tuning steps),
+        \cmd{congested\_flow} (40--105 segs with transient $\pm 1\text{--}3$
+        contraction/recovery bursts), and \cmd{interactive\_ssh} (25--85 segs
+        with irregular timing and 6\% small nudges).
+\end{itemize}
+
+\subsection{Sliding-Window Statistical Feature Extraction}
+Packet capture in \file{detector.py} (\cmd{AF\_PACKET} bound to the gateway's
+internal NIC) is cleanly separated from feature extraction and decision logic
+in \file{covert\_features.py}. For every non-\cmd{SYN} outbound segment on a
+4-tuple connection $(s_{\text{ip}}, s_{\text{port}}, d_{\text{ip}}, d_{\text{port}})$,
+the detector appends $(t, w)$ to a 10-second sliding deque $W = [w_0, \dots, w_{n-1}]$
+and extracts nine features normalized to $[0, 1]$:
+\begin{enumerate}[nosep]
+  \item \cmd{seg\_count}: $\min(n / 64,\, 1)$.
+  \item \cmd{lsb1\_entropy}, \cmd{lsb2\_entropy}, \cmd{lsb4\_entropy}:
+        normalized Shannon entropy $H_b = -\frac{1}{b}\sum_x P(x)\log_2 P(x)$
+        over $w_i \bmod 2^b$ for $b \in \{1, 2, 4\}$.
+  \item \cmd{lsb\_change\_rate}: fraction of transitions where
+        $(w_i \mathbin{\&} \texttt{0xF}) \ne (w_{i-1} \mathbin{\&} \texttt{0xF})$.
+  \item \cmd{small\_delta\_rate}: fraction of transitions with
+        $0 < |w_i - w_{i-1}| \le 15$ (isolating LSB micro-perturbations from
+        large buffer-scaling jumps).
+  \item \cmd{sign\_flip\_rate}: fraction of consecutive non-zero deltas
+        $\Delta_k = w_k - w_{k-1}$ that reverse sign ($\Delta_k \Delta_{k-1} < 0$),
+        distinguishing random LSB oscillation from monotonic buffer drain.
+  \item \cmd{unique\_lsb4\_ratio}: $|\{w_i \mathbin{\&} \texttt{0xF}\}| / \min(n, 16)$.
+  \item \cmd{delta\_std}: standard deviation of small deltas ($|\Delta| \le 15$)
+        clamped via $\min(\sigma / 8,\, 1)$.
+\end{enumerate}
+
+\subsubsection{Baseline Statistical Scorer}
+Given active transition rate $r = \max(r_{\text{small}}, r_{\text{lsb}})$,
+activity scaling $a = r^{0.4}$, and peak LSB entropy
+$E = \max(H_1, H_2, H_4)$, the baseline detector computes a $0\text{--}100$ score:
+\[
+  \text{score}(W) = 100 \cdot \bigl(
+    0.22\,r_{\text{small}} + 0.13\,r_{\text{lsb}} +
+    0.35\,E\,a + 0.22\,f_{\text{flip}}\,a + 0.08\,u_{4}\,a
+  \bigr),
+\]
+and alerts once $n \ge \text{min\_segs}$ (12) and
+$\text{score}(W) \ge \text{threshold}$.
+
+\subsection{Reinforcement-Learning Environment and Agents}
+To go beyond hand-tuned linear thresholds and model the sequential
+observe-vs.-block trade-off explicitly, \file{rl\_env.py} implements a
+Gymnasium-style Markov Decision Process (\cmd{CovertChannelEnv}):
+\begin{itemize}[nosep]
+  \item \textbf{State space} $\mathcal{S} \subset [0, 1]^9$: the nine-dimensional
+        feature vector from \file{covert\_features.py}.
+  \item \textbf{Action space} $\mathcal{A} = \{0\text{:\cmd{OBSERVE}},\, 1\text{:\cmd{ALERT}},\, 2\text{:\cmd{MITIGATE}}\}$.
+        For warm-up steps ($n < 12$), action~0 is enforced.
+  \item \textbf{Transitions:} each \cmd{OBSERVE} step advances the flow by
+        \cmd{step\_size}$=4$ segments; \cmd{ALERT} or \cmd{MITIGATE} terminates
+        the episode immediately.
+  \item \textbf{Reward function:}
+        \[
+          R(s, a) =
+          \begin{cases}
+            +3.0 + \mathbb{I}[a{=}2] - 0.02\,L & \text{if } a \in \{1,2\} \text{ and covert (TP)},\\
+            -6.0 - 4.0\,\mathbb{I}[a{=}2]      & \text{if } a \in \{1,2\} \text{ and benign (FP)},\\
+            -5.0                               & \text{if flow ends undetected and covert (FN)},\\
+            +2.0                               & \text{if flow ends unflagged and benign (TN)},\\
+            -0.01                              & \text{per intermediate \cmd{OBSERVE} step},
+          \end{cases}
+        \]
+        where $L$ is the number of covert segments already leaked before
+        detection. This reward heavily penalizes false drops of benign traffic
+        ($-10$) while incentivizing early mitigation of covert flows.
+\end{itemize}
+Two pure-stdlib RL agents are implemented and serialized to JSON for live use
+in \cmd{detector.py --policy}:
+\begin{enumerate}[nosep]
+  \item \textbf{\cmd{LinearQAgent} (\cmd{LinearPolicy}):} semi-gradient
+        Q-learning with linear value approximation
+        $Q(s, a) = b_a + w_a^\top s$ ($3 \times 9 + 3 = 30$ parameters),
+        $\gamma = 0.95$, decaying $\epsilon$-greedy exploration and learning
+        rate ($\alpha_0 = 0.02$), updating only on post-warmup steps.
+  \item \textbf{\cmd{DQNAgent} (\cmd{MLPPolicy}):} a genuine Deep
+        Q-Network~\cite{mnih2015,sutton2018} implemented in pure Python with a
+        $9 \rightarrow 24\text{ (ReLU)} \rightarrow 3$ multilayer perceptron
+        (315 parameters), a 4{,}000-transition experience replay buffer
+        (mini-batch size~16), a separate target network synchronized every 100
+        gradient steps, and Huber-clipped TD backpropagation ($\alpha_0 = 0.018$).
+\end{enumerate}
+
+\subsection{Verified Mitigation and Telemetry}
+When \cmd{--mitigate} is active and a connection is flagged (by either the
+statistical scorer or an RL policy), \file{detector.py} executes
+\cmd{iptables -I FORWARD -s <src> -p tcp --dport <dport> -j DROP} and then
+verifies rule presence with \cmd{iptables -C} before logging
+\cmd{MITIGATION installed}. On shutdown, \file{detector.py} writes
+\file{detector\_stats.csv}, logs process CPU overhead
+(\cmd{cpu}, \cmd{wall}, \cmd{cpu\_pct} via \cmd{time.process\_time()}), and
+emits \cmd{BENIGN\_CLEAN} only if at least one benign segment was actually
+observed and zero benign flows were flagged (otherwise logging
+\cmd{BENIGN\_UNOBSERVED} or \cmd{BENIGN\_FLAGGED}).
+
+\section{Experimental Methodology}
+Our evaluation directly answers the four research questions from the
+Milestone~1 proposal:
+\begin{enumerate}[nosep]
+  \item[\textbf{Q1.}] Can the detector separate \cmd{win\_lsb} covert flows
+        from realistic multi-profile benign traffic?
+  \item[\textbf{Q2.}] How quickly are covert flows detected (detection delay)?
+  \item[\textbf{Q3.}] As the attacker lowers covert density (raises
+        \cmd{stego\_period}) or narrows bit-width (\cmd{win\_lsb4}
+        $\rightarrow$ \cmd{win\_lsb1}), where does detection degrade, and how
+        do Linear~Q and DQN compare against the fixed statistical threshold?
+  \item[\textbf{Q4.}] Which benign traffic patterns cause false positives, and
+        what CPU overhead does continuous inspection add at the gateway?
+\end{enumerate}
+We measure TP, FP, TN, FN,
+$\text{Precision} = \frac{\text{TP}}{\text{TP}+\text{FP}}$,
+$\text{Recall} = \frac{\text{TP}}{\text{TP}+\text{FN}}$,
+$F_1 = \frac{2\,\text{Precision}\cdot\text{Recall}}{\text{Precision}+\text{Recall}}$,
+$\text{FPR} = \frac{\text{FP}}{\text{FP}+\text{TN}}$, mean detection delay,
+and per-segment CPU time.
+
+We evaluate in two complementary ways:
+\begin{itemize}[nosep]
+  \item \textbf{Controlled offline benchmark and sweeps:} using
+        \file{rl\_env.py --benchmark}, \file{sweep\_eval.py}, and
+        \file{run\_experiment.sh}, we drive the exact production encoder
+        (\file{covert\_channel.py}) and feature module
+        (\file{covert\_features.py}) over reproducible seeded flows
+        (1{,}500 training episodes and 300 held-out evaluation episodes for the
+        RL benchmark; 20 covert and 40 benign flows per point for rate sweeps).
+  \item \textbf{Live end-to-end verification}: runs \file{benign\_traffic.py},
+        \file{webserver.py}, \file{covert\_recv.py}, \file{covert\_send.py},
+        and \file{detector.py --mitigate} over real TCP sockets across the four
+        Labtainers containers, scored via \file{analyze.py} and
+        \cmd{gradelab tcp-covert}. We also verified live multi-worker HTTP/1.1
+        keep-alive, download, upload, and poll traffic directly between
+        \file{benign\_traffic.py} and \file{webserver.py}, and all 33 automated
+        unit/integration tests in \file{test\_covert.py}.
+\end{itemize}
+We note transparently that offline RL training and rate sweeps use synthetic
+models of Linux TCP windows for benign flows, whereas covert flows execute the
+exact production encoder; implications of this sim-to-real gap are analyzed in
+Section~\ref{sec:discussion}.
+
+\section{Results}
+\subsection{Statistical Threshold vs.\ Linear Q vs.\ DQN}
+Table~\ref{tab:rlbench} presents the controlled benchmark across all three
+\cmd{win\_lsb} bit-widths, stealth periods $p \in \{1, 2, 4, 8\}$, and all five
+benign traffic profiles (300 held-out episodes, identical seeds for every
+detector).
+
+\begin{table}[htbp]\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Controlled benchmark: Statistical threshold (40) vs.\ Linear~Q vs.\ DQN
+(1{,}500 training episodes, 300 held-out evaluation episodes across
+\cmd{win\_lsb4}/\cmd{2}/\cmd{1}, $p \in \{1,2,4,8\}$, and 5 benign profiles).}
+\label{tab:rlbench}
+\begin{tabular}{@{}lrrrrrrrrrrr@{}}
+\toprule
+\textbf{Model} & \textbf{TP} & \textbf{FP} & \textbf{TN} & \textbf{FN} & \textbf{Prec} & \textbf{Rec} & \textbf{$F_1$} & \textbf{FPR} & \textbf{Delay} & \textbf{Rew} & \textbf{Train}\\
+\midrule
+Stat threshold (40) &  82 & 10 & 145 & 63 & 0.891 & 0.566 & 0.692 & 0.065 & 0.43\,s & $-0.02$ & 0.00\,s\\
+Linear Q            &  97 &  5 & 150 & 48 & 0.951 & 0.669 & 0.785 & 0.032 & 0.25\,s & $+0.75$ & 0.38\,s\\
+DQN (MLP+Replay)    & 133 & 10 & 145 & 12 & 0.930 & 0.917 & \textbf{0.924} & 0.065 & 0.48\,s & \textbf{$+1.87$} & 2.75\,s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:perperiod} breaks down recall by \cmd{stego\_period} on the same
+300-episode evaluation suite. While the fixed statistical threshold drops to
+$0.231$ recall at $p=4$ and $0.000$ at $p=8$, Linear~Q raises $p=4$ recall to
+$0.641$ while halving FPR ($0.032$), and DQN sustains $0.949$ recall at $p=4$
+and $0.697$ at $p=8$ with $+1.87$ mean episode reward.
+
+\begin{table}[htbp]\centering
+\footnotesize
+\caption{Per-\cmd{stego\_period} recall on the 300-episode mixed-field benchmark.}
+\label{tab:perperiod}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Model} & $p=1$ & $p=2$ & $p=4$ & $p=8$\\
+\midrule
+Stat threshold (40) & 1.000 & 1.000 & 0.231 & 0.000\\
+Linear Q            & 1.000 & 0.838 & 0.641 & 0.152\\
+DQN (MLP+Replay)    & 1.000 & 1.000 & \textbf{0.949} & \textbf{0.697}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Bandwidth--Stealth Trade-off and Rate Sweeps}
+Figure~\ref{fig:recall} compares recall versus \cmd{stego\_period} ($1$ to $32$)
+for all three detectors on \cmd{win\_lsb4} (20 covert and 40 benign trials per
+point via \file{sweep\_eval.py}). The fixed statistical threshold drops sharply
+from $0.95$ at $p=4$ to $0.00$ at $p \ge 8$; Linear~Q degrades smoothly
+($1.00 \rightarrow 0.95 \rightarrow 0.80 \rightarrow 0.65 \rightarrow 0.20 \rightarrow 0.05$);
+and DQN maintains $0.90\text{--}1.00$ recall through $p=32$, with mean detection
+delay scaling naturally from $0.22$\,s ($p=1$) to $0.80$\,s ($p=8$), $6.60$\,s
+($p=16$), and $9.83$\,s ($p=32$) as the attacker slows exfiltration.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.78\textwidth,
+  height=4.8cm,
+  xlabel={\cmd{stego\_period} $p$ (lower covert density $\rightarrow$)},
+  ylabel={Recall (TPR)},
+  xmode=log,
+  log basis x=2,
+  xtick={1,2,4,8,16,32},
+  xticklabels={1,2,4,8,16,32},
+  ymin=-0.05, ymax=1.08,
+  grid=both,
+  grid style={dashed, gray!30},
+  legend pos=south west,
+  legend style={font=\footnotesize},
+  every axis plot/.append style={thick, mark size=2.2pt}
+]
+  \addplot[color=blue!75!black, mark=square*] coordinates {
+    (1, 1.00) (2, 1.00) (4, 0.95) (8, 0.00) (16, 0.00) (32, 0.00)
+  };
+  \addlegendentry{Stat threshold (40)}
+
+  \addplot[color=orange!85!black, mark=triangle*] coordinates {
+    (1, 1.00) (2, 0.95) (4, 0.80) (8, 0.65) (16, 0.20) (32, 0.05)
+  };
+  \addlegendentry{Linear Q (\file{linear\_policy.json})}
+
+  \addplot[color=green!55!black, mark=*] coordinates {
+    (1, 1.00) (2, 1.00) (4, 1.00) (8, 0.90) (16, 0.90) (32, 1.00)
+  };
+  \addlegendentry{DQN (\file{dqn\_policy.json})}
+\end{axis}
+\end{tikzpicture}
+\caption{Recall vs.\ \cmd{stego\_period} on \cmd{win\_lsb4} (20 covert and 40
+realistic benign flows per point). DQN generalizes across stealth rates far
+beyond the statistical threshold's knee at $p=4$.}
+\label{fig:recall}
+\end{figure}
+
+Table~\ref{tab:fields} compares the baseline statistical detector ($T=40$)
+across all three \cmd{win\_lsb} bit-widths, and Table~\ref{tab:thresh} reports
+threshold sensitivity on \cmd{win\_lsb4}. Narrowing the channel from 4~bits to
+1~bit per segment moves the statistical evasion point earlier (from $p=8$ down
+to $p=4$) at the cost of $4\times$ longer exfiltration time
+(Table~\ref{tab:bw}). Raising the threshold from~30 to~50 suppresses benign FPR
+(from $0.07\text{--}0.25$ down to $0.00\text{--}0.05$) while sacrificing $p=4$
+recall ($1.00 \rightarrow 0.00$).
+
+\begin{table}[htbp]\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Baseline statistical detector ($T=40$) across \cmd{win\_lsb} bit-widths
+(20 covert and 40 realistic benign flows per cell).}
+\label{tab:fields}
+\begin{tabular}{@{}rccccccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{\cmd{win\_lsb4} (4 b/seg)} & \multicolumn{3}{c}{\cmd{win\_lsb2} (2 b/seg)} & \multicolumn{3}{c}{\cmd{win\_lsb1} (1 b/seg)}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+$p$ & Rec & $F_1$ & Delay & Rec & $F_1$ & Delay & Rec & $F_1$ & Delay\\
+\midrule
+1 & 1.000 & 0.930 & 0.22\,s & 1.000 & 0.930 & 0.22\,s & 1.000 & 0.952 & 0.22\,s\\
+2 & 1.000 & 0.930 & 0.22\,s & 1.000 & 0.909 & 0.31\,s & 1.000 & 0.909 & 0.44\,s\\
+4 & 0.950 & 0.974 & 2.55\,s & 0.000 & 0.000 & N/A     & 0.000 & 0.000 & N/A\\
+8 & 0.000 & 0.000 & N/A     & 0.000 & 0.000 & N/A     & 0.000 & 0.000 & N/A\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]\centering
+\footnotesize
+\caption{Threshold sensitivity on \cmd{win\_lsb4} (Recall / FPR across $p$).}
+\label{tab:thresh}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Threshold} & $p=1$ & $p=2$ & $p=4$ & $p=8$\\
+\midrule
+$T=30$ & 1.00 / 0.12 & 1.00 / 0.25 & 1.00 / 0.07 & 0.10 / 0.20\\
+$T=40$ & 1.00 / 0.07 & 1.00 / 0.07 & 0.95 / 0.00 & 0.00 / 0.10\\
+$T=50$ & 1.00 / 0.05 & 1.00 / 0.05 & 0.00 / 0.00 & 0.00 / 0.00\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{False-Positive Analysis by Benign Profile}
+To understand \emph{why} false positives occur, Table~\ref{tab:benignfp}
+evaluates 50 flows from each benign profile independently.
+
+\begin{table}[htbp]\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\caption{Per-benign-profile statistical scores and false positives (50 flows
+per profile).}
+\label{tab:benignfp}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Benign profile} & \textbf{Mean score} & \textbf{Max score} & \textbf{FP (Stat)} & \textbf{FP (Linear Q)} & \textbf{FP (DQN)}\\
+\midrule
+\cmd{short\_http}      &  2.0 & 11.4 &  0/50 & 0/50 &  0/50\\
+\cmd{bulk\_upload}     &  8.4 & 22.7 &  0/50 & 0/50 &  0/50\\
+\cmd{interactive\_ssh} & 13.6 & 27.3 &  0/50 & 4/50 &  8/50\\
+\cmd{keepalive\_web}   & 17.7 & 38.9 &  1/50 & 6/50 & 13/50\\
+\cmd{congested\_flow}  & 29.6 & 53.1 & 17/50 & \textbf{0/50} & \textbf{0/50}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two clear insights emerge:
+\begin{enumerate}[nosep]
+  \item Both \cmd{short\_http} and \cmd{bulk\_upload} incur \textbf{0/50 false
+        positives} across all three detectors because large auto-tuning jumps
+        ($\pm 16\text{--}128$) are ignored by \cmd{small\_delta\_rate}.
+  \item The statistical threshold suffers \textbf{17/50 FPs (34\%)} on
+        \cmd{congested\_flow}, whereas both RL agents eliminate them completely
+        (\textbf{0/50}) by exploiting the low \cmd{sign\_flip\_rate} of
+        monotonic congestion contractions. Conversely, DQN incurs more FPs on
+        \cmd{keepalive\_web} (13/50) and \cmd{interactive\_ssh} (8/50), where
+        sparse shrink/refill pairs mimic high-\cmd{stego\_period} covert
+        oscillations.
+\end{enumerate}
+
+\subsection{Gateway CPU and Processing Overhead}
+To answer Q4, we benchmarked \cmd{Detector.process()} over 2{,}000 outbound TCP
+segments across 40 concurrent connections on the host CPU
+(Table~\ref{tab:cpu}). Even the pure-Python DQN forward pass costs only
+$21.4\,\mu\text{s}$ per segment ($\approx 0.11\%$ of one CPU core at
+50~segments/s), demonstrating that online RL inference is practical on the
+gateway without compiled dependencies.
+
+\begin{table}[htbp]\centering
+\footnotesize
+\caption{Per-segment CPU overhead of \cmd{Detector.process()} in pure Python.}
+\label{tab:cpu}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Detector mode} & \textbf{CPU time (2{,}000 segs)} & \textbf{Cost / segment} & \textbf{Max throughput}\\
+\midrule
+Stat threshold & 0.0185\,s &  9.3\,$\mu$s & 108{,}100 seg/s\\
+Linear Q       & 0.0204\,s & 10.2\,$\mu$s &  97{,}944 seg/s\\
+DQN (9--24--3) & 0.0427\,s & 21.4\,$\mu$s &  46{,}828 seg/s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Discussion and Limitations}
+\label{sec:discussion}
+\subsection{Linear Q vs.\ DQN Trade-off}
+Our benchmark highlights why non-linear function approximation with replay
+matters in network anomaly detection. \cmd{LinearQAgent} trains in $0.38$\,s
+and achieves the lowest overall FPR ($0.032$) and fastest alert ($0.25$\,s),
+making it attractive when false positives are heavily penalized. However,
+without a hidden layer or replay buffer it cannot simultaneously separate
+\cmd{congested\_flow} from stealthy ($p=8$) \cmd{win\_lsb} traffic.
+\cmd{DQNAgent}'s 24-unit ReLU hidden layer and experience replay buffer push
+$F_1$ from $0.785$ to $0.924$ and keep $p=8$ recall at $0.697$ (and $0.90+$ on
+\cmd{win\_lsb4} through $p=32$), at a modest $2.3\times$ inference cost that
+remains negligible in absolute terms ($21.4\,\mu\text{s}$/segment).
+
+\subsection{Sim-to-Real Gap}
+While \cmd{generate\_covert\_flow()} executes the exact production encoder,
+\cmd{generate\_benign\_flow()} synthesizes window sequences rather than
+replaying live Linux kernel packets. On a real Labtainers virtual Ethernet
+bridge, Linux TCP window scaling (\cmd{wscale=7}) and container timing produce
+smoother windows than \cmd{congested\_flow}, which generally lowers live FPR;
+however, a production deployment should record real traffic traces at the
+gateway and fine-tune the RL policy directly on captured flows to eliminate
+sim-to-real mismatch.
+
+\subsection{Channel and Deployment Limitations}
+\begin{itemize}[nosep]
+  \item \textbf{Unidirectional storage channel:} there is no covert ACK path;
+        reliability relies on frame redundancy and CRC-16 rather than
+        retransmission feedback.
+  \item \textbf{Middlebox normalization:} consistent with our threat model,
+        the lab assumes no NAT or stateful scrubbers rewrite TCP receive
+        windows between \cmd{attacker} and \cmd{gateway}. A window-normalizing
+        proxy would disrupt the channel at the cost of stateful TCP rewriting.
+  \item \textbf{Evasion by extreme pacing or alternate fields:} an attacker
+        using very large \cmd{stego\_period} (e.g., 1~bit every few seconds)
+        or encoding in TCP Timestamp (\cmd{TSval}) LSBs~\cite{giffin2002} would
+        evade a window-only feature set; because \file{covert\_features.py} is
+        decoupled from capture, extending the observation vector to include
+        \cmd{TSval} clock-skew residuals requires no structural changes.
+\end{itemize}
+
+\subsection{Ethical and Open-Source Compliance}
+All offensive and defensive code executes exclusively inside isolated
+Labtainers containers with zero external targets, no real captured user traffic,
+and no embedded credentials. All source code, Dockerfiles, assessment
+definitions, and documentation are original work authored for open-source
+contribution to the course Labtainers repository.
+
+\section{Conclusion}
+We developed \cmd{tcp-covert}, a complete, reproducible, and automatically
+assessed Labtainers laboratory for TCP window-size LSB covert channels. By
+replacing trivially detectable header violations with key-whitened,
+CRC-16-framed \cmd{win\_lsb} modulation over a real three-way handshake,
+pairing it with multi-worker HTTP/1.1 benign traffic, and providing both a
+statistical detector and a pure-stdlib Gymnasium-style RL environment
+benchmarking Linear~Q and DQN, the project gives future Network Security
+students hands-on experience with realistic covert exfiltration, quantitative
+evaluation, false-positive analysis, and verified firewall mitigation.
+
+\subsection*{Acknowledgements}
+The container orchestration, parameterization, and automated grading
+infrastructure are provided by the NPS Labtainers framework~\cite{irvine2017}.
+All lab scripts (\file{tcpkit.py}, \file{covert\_channel.py},
+\file{covert\_send.py}, \file{covert\_recv.py}, \file{webserver.py},
+\file{benign\_traffic.py}, \file{covert\_features.py}, \file{detector.py},
+\file{rl\_env.py}, \file{analyze.py}, \file{sweep\_eval.py}, and
+\file{test\_covert.py}) are original implementations using only the Python
+standard library.
+
+\begin{thebibliography}{9}
+\bibitem{rfc9293}
+W.~Eddy, ``Transmission Control Protocol (TCP),'' RFC~9293, IETF, Aug.~2022.
+
+\bibitem{irvine2017}
+C.~E. Irvine, M.~F. Thompson, and K.~Khusal, ``Labtainers: A Framework for
+Parameterized Cybersecurity Labs Using Containers,'' in \emph{Proceedings of
+the National Colloquium for Information Systems Security Education (NCISSE)},
+2017. Repository: \url{https://github.com/cengwins/Labtainers}.
+
+\bibitem{lampson1973}
+B.~W. Lampson, ``A Note on the Confinement Problem,'' \emph{Communications of
+the ACM}, vol.~16, no.~10, pp.~613--615, Oct.~1973.
+
+\bibitem{rowland1997}
+C.~H. Rowland, ``Covert Channels in the TCP/IP Protocol Suite,'' \emph{First
+Monday}, vol.~2, no.~5, May~1997.
+
+\bibitem{giffin2002}
+J.~Giffin, R.~Greenstadt, P.~Litwack, and R.~Tibbetts, ``Covert Messaging
+Through TCP Timestamps,'' in \emph{Privacy Enhancing Technologies (PET)},
+LNCS~2482, pp.~194--208, Springer, 2002.
+
+\bibitem{mnih2015}
+V.~Mnih et~al., ``Human-Level Control Through Deep Reinforcement Learning,''
+\emph{Nature}, vol.~518, pp.~529--533, Feb.~2015.
+
+\bibitem{sutton2018}
+R.~S. Sutton and A.~G. Barto, \emph{Reinforcement Learning: An Introduction},
+2nd~ed., MIT Press, 2018.
+\end{thebibliography}
+
+\end{document}

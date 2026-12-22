@@ -1,0 +1,13 @@
+[Unit]
+Description=Benign HTTP traffic generator
+After=waitparam.service rc-local.service network.target
+Wants=waitparam.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/benign/benign_traffic.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

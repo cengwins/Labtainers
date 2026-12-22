@@ -19,6 +19,7 @@ class CreditDefenseConfig:
         c_max: float = 100.0,
         c_init: float = 70.0,
         c_green: float = 70.0,
+        c_recover: float = 85.0,
         c_red: float = 20.0,
         base_max_streams: int = 100,
         max_pace_ms: float = 50.0,
@@ -38,6 +39,7 @@ class CreditDefenseConfig:
         self.c_max = c_max
         self.c_init = c_init
         self.c_green = c_green
+        self.c_recover = c_recover
         self.c_red = c_red
         self.base_max_streams = base_max_streams
         self.max_pace_s = max_pace_ms / 1000.0
@@ -81,6 +83,9 @@ class ConnectionReputation:
 
         if force_red or self.credit < self.cfg.c_red:
             new_zone = "RED"
+        elif prev_zone == "YELLOW":
+            # Hysteresis: stay in YELLOW until credit reaches c_recover to stop boundary chatter
+            new_zone = "GREEN" if self.credit >= self.cfg.c_recover else "YELLOW"
         elif self.credit < self.cfg.c_green:
             new_zone = "YELLOW"
         else:

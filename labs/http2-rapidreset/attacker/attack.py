@@ -45,6 +45,7 @@ async def open_h2_socket(host, port):
 
     # [CVE-2023-44487] Override local peer MAX_CONCURRENT_STREAMS in `h2` so over-concurrency can exceed 100
     conn.remote_settings[h2.settings.SettingCodes.MAX_CONCURRENT_STREAMS] = 1000000
+    conn.remote_settings.acknowledge()  # Apply pending override immediately so send_headers() allows >100 streams
     return reader, writer, conn
 
 

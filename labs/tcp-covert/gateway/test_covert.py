@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""
-test_covert.py  --  offline self-check for the covert-channel lab code.
-
-Runs with no network and no root, so anyone can confirm the core logic before
-trusting a live run:
-  python3 test_covert.py
-
-Exercises: frame build/parse + CRC rejection, encode/decode for every field,
-the stealth (interleaved-cover) path, redundancy under light loss, raw TCP/IP
-header build+parse round-trip, and that the detector's feature extractor flags
-covert segments while leaving benign ones alone.
-"""
 import random
 import socket
 import struct
@@ -42,7 +30,7 @@ check(cc.parse_frame_from_bits(bad) != secret, 'single-bit corruption rejected b
 for fname in cc.FIELD_IDS:
     field = cc.FIELDS[fname]
     vals = cc.encode(secret, field, redundancy=3)
-    check(cc.decode(vals, field) == secret, '%s: encode->decode round-trips' % fname)
+    check(cc.decode(vals, field) == secret, f'{fname}: encode->decode round-trips')
 
 # 3. stealth: interleaved cover segments, receiver still recovers
 field = cc.FIELDS['urgptr']
@@ -67,7 +55,7 @@ for sp in (2, 5, 10):
         if isc:
             recovered.append(dv)
     check(cc.decode(recovered, field) == secret,
-          'stealth stego_period=%d recovers (anomaly density %.2f)' % (sp, anom / tot))
+          f'stealth stego_period={sp:d} recovers (anomaly density {anom / tot:.2f})')
 
 # 4. redundancy under light (10%) loss
 oks = 0
@@ -75,7 +63,7 @@ for _ in range(30):
     vals = cc.encode(secret, field, redundancy=6)
     kept = [v for v in vals if random.random() >= 0.10]
     oks += (cc.decode(kept, field) == secret)
-check(oks >= 28, 'redundancy survives 10%% loss (%d/30)' % oks)
+check(oks >= 28, f'redundancy survives 10% loss ({oks:d}/30)')
 
 # 5. raw header build/parse + feature extraction
 src, dst = '172.25.10.20', '203.0.113.20'
@@ -103,6 +91,6 @@ check(cf.extract(pr)['reserved_anomaly'] == 1, 'detector flags reserved-bits cov
 
 print()
 if FAILS:
-    print('RESULT: %d FAILURE(S)' % len(FAILS))
+    print(f'RESULT: {len(FAILS):d} FAILURE(S)')
     sys.exit(1)
 print('RESULT: ALL CHECKS PASS')

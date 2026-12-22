@@ -1,25 +1,4 @@
 #!/usr/bin/env python3
-"""
-detector.py  --  gateway TCP header-field covert-channel detector (student code)
-
-Sniffs every segment the internal hosts send outbound (the gateway is the only
-path to the external network), extracts conformance features with
-covert_features.py, and keeps a per-connection sliding-window count of anomalous
-segments.  When a connection's count reaches the (individualized) threshold
-within the window it logs an ALERT; if mitigation is enabled it installs an
-iptables FORWARD drop rule for that connection and logs a MITIGATION line.
-
-The detector is deliberately BLIND: it does not know which header field the
-attacker chose, nor the covert port.  It watches the urgent-pointer and
-reserved-bit anomaly features at once, which between them cover every channel
-variant, and never uses any host's address in the decision.
-
-Run with sudo (AF_PACKET + iptables).  Stop with Ctrl-C to print the summary.
-
-  sudo ./detector.py                 # detect only
-  sudo ./detector.py --mitigate      # detect and block flagged connections
-  sudo ./detector.py --threshold 8   # override the configured threshold
-"""
 import argparse
 import collections
 import os
@@ -36,20 +15,13 @@ import covert_features as cf
 HERE = os.path.dirname(os.path.abspath(__file__))
 ETH_P_IP = 0x0800
 
-
 def load_conf(path):
+    parser = configparser.ConfigParser(allow_unnamed_section=True)
     conf = {}
-    try:
-        with open(path) as f:
-            for line in f:
-                line = line.split('#', 1)[0].strip()
-                if '=' in line:
-                    k, v = line.split('=', 1)
-                    conf[k.strip()] = v.strip()
-    except FileNotFoundError:
-        pass
+    loaded = parser.read(path, encoding="utf-8")
+    if loaded and parser.has_section('detector'):
+        conf = dict(parser['detector'])
     return conf
-
 
 def iface_for_ip(ip):
     try:
@@ -104,7 +76,7 @@ class Detector:
             self.logfh = None
 
     def log(self, msg):
-        line = '%s %s' % (time.strftime('%Y-%m-%d %H:%M:%S'), msg)
+        line = f'{time.strftime("%Y-%m-%d %H:%M:%S")} {msg}'
         print(line, flush=True)
         if self.logfh:
             self.logfh.write(line + '\n')
@@ -116,7 +88,7 @@ class Detector:
                              '--dport', str(dport), '-j', 'DROP'])
             return True
         except Exception as e:
-            self.log('MITIGATION_ERROR %s' % e)
+            self.log(f'MITIGATION_ERROR {e}')
             return False
 
     def process(self, ip, tcp, now):
@@ -147,19 +119,14 @@ class Detector:
                 c.alerted = True
                 c.alert_ts = now
                 delay = now - c.first_anom_ts
-                self.log('ALERT CONN %s:%d->%s:%d feature=%s window_count=%d '
-                         'threshold=%d first_anomaly_delay=%.2fs'
-                         % (src, tcp['sport'], dst, tcp['dport'], c.feature,
-                            len(c.win), self.threshold, delay))
+                self.log(f'''ALERT CONN {src}:{tcp["sport"]:d}->{dst}:{tcp["dport"]:d} feature={c.feature} window_count={len(c.win):d} threshold={self.threshold:d} first_anomaly_delay={delay:.2f}s''')
                 if self.mitigate and not c.mitigated:
                     if self.install_drop(src, tcp['dport']):
                         c.mitigated = True
-                        self.log('MITIGATION installed FORWARD DROP src=%s dport=%d (%s:%d->%s:%d)'
-                                 % (src, tcp['dport'], src, tcp['sport'], dst, tcp['dport']))
+                        self.log(f'MITIGATION installed FORWARD DROP src={src} dport={tcp["dport"]:d} ({src}:{tcp["sport"]:d}->{dst}:{tcp["dport"]:d})')
 
     def summary(self):
-        self.log('SUMMARY connections=%d mitigate=%s threshold=%d window=%.0fs'
-                 % (len(self.conns), self.mitigate, self.threshold, self.window))
+        self.log(f'SUMMARY connections={len(self.conns):d} mitigateu={self.mitigate} threshold={self.threshold} window={self.window:.0f}s')
         try:
             with open(self.stats_file, 'w') as f:
                 f.write('src,sport,dst,dport,total,anomalous,ratio,flagged,'
@@ -167,22 +134,16 @@ class Detector:
                 for (src, sp, dst, dp), c in sorted(self.conns.items()):
                     ratio = c.anom / c.total if c.total else 0
                     delay = (c.alert_ts - c.first_ts) if c.alert_ts else ''
-                    f.write('%s,%d,%s,%d,%d,%d,%.3f,%d,%.3f,%s,%s\n'
-                            % (src, sp, dst, dp, c.total, c.anom, ratio,
-                               1 if c.alerted else 0, c.first_ts,
-                               ('%.3f' % c.alert_ts) if c.alert_ts else '',
-                               ('%.3f' % delay) if delay != '' else ''))
+                    f.write(f'{src},{sp:d},{dst},{dp:d},{c.total:d},{c.anom:d},{ratio:.3f},{1 if c.alerted else 0:d},{c.first_ts:.3f},{("%.3f" % c.alert_ts) if c.alert_ts else ""},{("%.3f" % delay) if delay != "" else ""}\n')
         except Exception as e:
-            self.log('STATS_ERROR %s' % e)
-        # blind-safe benign check: report whether the known benign host stayed clean
+            self.log(f'STATS_ERROR {e}')
         if self.benign_ip:
             a = self.src_anom.get(self.benign_ip, 0)
             t = self.src_total.get(self.benign_ip, 0)
             if a == 0:
-                self.log('BENIGN_CLEAN src=%s segments=%d anomalies=0 (not flagged)'
-                         % (self.benign_ip, t))
+                self.log(f'BENIGN_CLEAN src={self.benign_ip} segments={t:d} anomalies=0 (not flagged)')
             else:
-                self.log('BENIGN_FLAGGED src=%s anomalies=%d' % (self.benign_ip, a))
+                self.log(f'BENIGN_FLAGGED src={self.benign_ip} anomalies={a:d}' % (self.benign_ip, a))
 
 
 def main():
@@ -195,7 +156,7 @@ def main():
     det = Detector(conf, args)
     ifname = iface_for_ip(det.internal_ip)
     if ifname is None:
-        det.log('ERROR could not find interface for %s' % det.internal_ip)
+        det.log(f'ERROR could not find interface for {det.internal_ip}')
         sys.exit(1)
 
     try:
@@ -205,7 +166,7 @@ def main():
         print('ERROR: AF_PACKET needs root. Re-run with sudo.', file=sys.stderr)
         sys.exit(1)
 
-    det.log('DETECTOR START iface=%s(%s) threshold=%d window=%.0fs features=%s mitigate=%s'
+    det.log(f'DETECTOR START iface={ifname}({det.internal_ip}) threshold={det_threshold:d} window={det.window:.0f}s features={"+".join(det.features)} mitigate={det.mitigate}'
             % (ifname, det.internal_ip, det.threshold, det.window,
                '+'.join(det.features), det.mitigate))
 

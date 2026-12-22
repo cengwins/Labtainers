@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""
-analyze.py  --  score a live detector run against ground truth (student code)
-
-Reads the per-connection stats the detector writes (detector_stats.csv) and,
-given the known covert source address (ground truth for the experiment),
-computes the confusion matrix and the derived security metrics.
-
-Ground truth: a connection is "covert" iff its source is the attacker host.
-Every other connection (the benign host's HTTP requests) is legitimate.
-
-  ./analyze.py                       # uses detector_stats.csv, attacker=172.25.10.20
-  ./analyze.py --attacker 172.25.10.20 --stats detector_stats.csv
-"""
 import argparse
 import csv
 import os
@@ -49,25 +36,21 @@ def main():
                 tn += 1
             rows.append(row)
 
-    print('=== Per-connection results (%d connections) ===' % len(rows))
-    print('%-16s %-6s %-16s %-6s %7s %6s %6s %5s'
-          % ('src', 'sport', 'dst', 'dport', 'segs', 'anom', 'ratio', 'flag'))
+    print(f'=== Per-connection results ({len(rows):d} connections) ===')
+    print(f'{"src":<16s} {"sport":<6s} {"dst":<16s} {"dport":<6s} {"segs":7s} {"anom":6s} {"ratio":6s} {"flag":5s}')
     for r in rows:
-        print('%-16s %-6s %-16s %-6s %7s %6s %6s %5s'
-              % (r['src'], r['sport'], r['dst'], r['dport'],
-                 r['total'], r['anomalous'], r['ratio'], r['flagged']))
+        print(f'{r["src"]:<16s} {r["sport"]:<6s} {r["dst"]:<16s} {r["dport"]:<6s} {r["total"]:7s} {r["anomalous"]:6s} {r["ratio"]:6s} {r["flagged"]:5s}')
 
     precision = tp / (tp + fp) if (tp + fp) else 0.0
     recall = tp / (tp + fn) if (tp + fn) else 0.0
     f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
-    print('\n=== Confusion matrix (ground truth: covert = src %s) ===' % args.attacker)
-    print('TP=%d  FP=%d  TN=%d  FN=%d' % (tp, fp, tn, fn))
-    print('Precision = %.3f   Recall = %.3f   F1 = %.3f' % (precision, recall, f1))
+    print(f'\n=== Confusion matrix (ground truth: covert = src {args.attacker}) ===')
+    print(f'TP={tp:d}  FP={fp:d}  TN={tn:d}  FN={fn:d}')
+    print(f'Precision = {precision:.3f}   Recall = {recall:.3f}   F1 = {f1:.3f}')
     if delays:
-        print('Detection delay: min=%.2fs  mean=%.2fs  max=%.2fs'
-              % (min(delays), sum(delays) / len(delays), max(delays)))
+        print(f'Detection delay: min={min(delays):.2f}s  mean={sum(delays) / len(delays):.2f}s  max={max(delays):.2f}s')
     else:
-        print('Detection delay: (no covert connection was flagged)')
+        print(f'Detection delay: (no covert connection was flagged)')
 
 
 if __name__ == '__main__':

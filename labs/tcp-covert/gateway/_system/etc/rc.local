@@ -1,13 +1,5 @@
 #!/bin/bash
-# gateway: act as the router between the internal and external networks.
-# With an interface on each network and forwarding enabled, every segment the
-# internal hosts send to the external target crosses this container, where the
-# detector inspects it.
 sysctl -w net.ipv4.ip_forward=1
-# routing is symmetric in this lab; relax reverse-path filtering defensively so
-# no legitimately-forwarded segment is silently dropped.
 sysctl -w net.ipv4.conf.all.rp_filter=0 2>/dev/null
 sysctl -w net.ipv4.conf.default.rp_filter=0 2>/dev/null
-# (We keep the Docker default route so the student can apt-get on the gateway;
-#  lab traffic uses the directly-connected routes to the two lab networks.)
 exit 0

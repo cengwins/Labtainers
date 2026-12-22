@@ -29,8 +29,15 @@ def main():
     interface = json.loads(execute("monitor", "ip", "-j", "route", "get",
                                   "10.77.2.10").stdout)[0]["dev"]
     execute("webserver", "systemctl", "restart", "synflood-web")
-    execute("client", "curl", "--noproxy", "*", "-fsS", "--max-time", "3",
-            "http://10.77.2.10:%d/health" % instance["port"])
+    # systemd reports the unit started before the socket listens; wait for HTTP.
+    for _ in range(40):
+        if execute("client", "curl", "--noproxy", "*", "-fsS", "--max-time", "1",
+                   "http://10.77.2.10:%d/health" % instance["port"],
+                   check=False).returncode == 0:
+            break
+        time.sleep(.1)
+    else:
+        raise RuntimeError("HTTP readiness failed")
     execute("monitor", "python3", "/home/ubuntu/.local/bin/mitigate_syn.py", "remove")
     timeline, processes = [], []
     first_alert = None

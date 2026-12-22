@@ -1,0 +1,7 @@
+syn flood
+denial of service
+intrusion detection
+network traffic analysis
+tcp/ip
+pcap
+iptables

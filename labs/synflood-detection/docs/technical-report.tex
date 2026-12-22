@@ -24,9 +24,10 @@ We built \labname\ using Labtainers, a framework for creating repeatable network
 \input{topology}
 {\small\centering Figure 1. Traffic paths between the two laboratory networks. The server listens on port $p$.\par}
 A single source can initiate connections to consume server resources and deny legitimate users access. It cannot alter the other hosts. The monitor flags unusual activity for operator review. Distributed attacks and forged source addresses fall outside the scope of this experiment.
+\section{Attack implementation}
+Our generator, \texttt{generate\_syn.py}, builds each TCP header and checksum itself and sends it through a raw socket. Each SYN uses a new source port and a random initial sequence number, so the server treats it as a separate connection attempt. The source address is genuine. Because the attacker's kernel has no matching connection, it would answer each SYN-ACK with a reset and release the server's state. A temporary firewall rule suppresses those resets, which leaves the handshakes incomplete. The target is fixed, and the tool limits each run to 500 SYN/s and 60 seconds.
 \section{Instance configuration}
 Labtainers assigns a service port (8000--8099) and a seed (10000--99999) to all four containers. The port identifies the service to monitor. The seed makes the trial order and the choice of source ports and sequence numbers reproducible. The study used port \InstancePort\ and seed \InstanceSeed.
-\newpage
 \section{Detection based on TCP handshake outcomes}
 The monitor groups connection attempts into one-second intervals according to their start times. It counts retransmissions of the same SYN only once. Each attempt has two seconds to complete the handshake or end with a reset, a TCP message that terminates the attempt.
 
@@ -51,7 +52,6 @@ An attempt that finishes after the two-second observation period remains unresol
 Wang, Zhang and Shin [8] examined changes in the balance between TCP connection starts and endings. The present study focuses on an earlier event, the completion of the handshake. This permits an assessment before an established connection closes.
 
 The existing Labtainers exercise \texttt{tcpip} examines pending connections at the server. Our implementation adds a network monitor, controlled bursts of legitimate traffic and a comparison of two detection rules on the same packets.
-\newpage
 \section{Experimental design}
 Each 120-second trial used one of two patterns of legitimate traffic. Under steady load, the client made two HTTP requests per second. Under burst load, it made an additional 100 requests per second for five seconds every twenty seconds. Each request opened a new TCP connection.
 
@@ -70,9 +70,9 @@ An attack episode spans the full period of activity in one trial. A single alert
 Each repetition used a different seed for source ports, sequence numbers and simulated loss where applicable. The legitimate request schedule remained fixed. The five repetitions measure variation within each condition. Adjacent seconds in the same trial share network conditions and cannot be treated as independent experiments.
 
 The monitor also recorded CPU time and peak memory use. We assessed service availability separately by counting successful HTTP requests and measuring their response times.
-\newpage
 \section{Detection results}
 Table~1 summarizes the 50 test trials. The handshake-aware rule increased recall from \RateRecall\ to \AwareRecall. It detected 1,358 of 1,410 attack intervals, compared with 940 for the rate-only rule. Neither rule raised a false alarm in the 3,760 benign intervals.
+\newpage
 \par{\small\centering Table 1. Classification of one-second intervals in the test trials.\par}
 \input{generated/metrics-table.tex}
 {\small TP and FN denote true positives and false negatives. TN and FP denote true negatives and false positives. Precision is the proportion of correct alerts. F1 is the harmonic mean of precision and recall. FPR denotes the false-positive rate.\par}
@@ -84,7 +84,6 @@ As Figure~2 shows, the handshake-aware rule missed intervals in only one conditi
 Across the five repetitions of this condition, recall ranged from 74.47\% to 78.72\%. With steady legitimate traffic at the same SYN rate, recall was 100\%. The other four attack conditions also reached 100\% for both rules.
 
 The difference between the two rules came entirely from the lowest tested attack rate. The rate-only rule missed both 50 SYN/s conditions. At 200 and 500 SYN/s, the additional handshake information provided no observed gain in recall.
-\newpage
 \section{Variation in detection performance}
 The table below presents trial-level recall and live alert delays. Each row summarizes five new runs. We computed recall separately for each run and report its arithmetic mean and sample standard deviation (SD) in percentage points. A zero SD means that the observed recalls were identical across the five runs.
 \begin{center}\small
@@ -108,7 +107,6 @@ Rate and handshake outcomes & 1,358 & 0 & 0.00\%\\\bottomrule
 Lowering the rate threshold alone recovered all attack intervals but exceeded the 5\% false-alarm limit. At this same threshold, the handshake condition removed 457 false alarms and missed 52 attack intervals. This trade-off explains why the two rules selected different settings during calibration. The comparison was added after evaluation and serves as a descriptive check.
 \section{Paired comparison of alert times}
 For each of the 20 episodes detected by both rules, we subtracted the baseline delay from the handshake-aware delay. The median difference was 1.000~s. Although the handshake rule waits two additional seconds for a given interval, the two rules can first trigger on different intervals. An episode with no baseline alert has no finite paired delay. We report the ten such misses separately.
-\newpage
 \section{Detection delay and missed episodes}
 The handshake-aware rule detected all 30 attack episodes. The rate-only baseline detected 20. Figure~3 compares the delays for the episodes each rule detected.
 \begin{center}\includegraphics[width=.89\linewidth]{figures/delay.pdf}\par{\small Figure 3. Time from attack onset to the first alert. Each point represents one detected episode.}\end{center}
@@ -120,9 +118,9 @@ We replayed the same captures with one-second and five-second limits, keeping th
 \par{\small\centering Table 2. Detection performance by observation period (horizon).\par}
 \input{generated/sensitivity-table.tex}
 All three limits gave the same aggregate recall and false-positive rate. Waiting longer did not resolve the main source of missed detections in these trials. Replay measures how decisions change with the time limit. Only the two-second setting was timed live in the main study.
-\newpage
 \section{HTTP availability and response time}
 The client issued all 87,000 scheduled requests and completed 86,993 successfully. All seven failures occurred during bursts with simulated delay and loss, without attack traffic. The server used a configuration with SYN cookies enabled, a Linux mechanism that limits the state needed for pending connections when the queue fills [4]. A server can continue serving requests even when the monitor sees many incomplete connections [1].
+\newpage
 \par{\small\centering Table 3. HTTP outcomes and response times by condition.\par}
 \input{generated/service-table.tex}
 The table combines five trials per row. Median and 95th percentile (p95) times include successful requests only. For example, in ordinary burst trials without attack traffic, 95\% of successful requests finished within 1.462 ms. With simulated delay and loss, that value rose to 218.407 ms.
@@ -130,7 +128,6 @@ The table combines five trials per row. Median and 95th percentile (p95) times i
 For three workloads we repeated one trial with the same schedule and seed while recording packets without running the detector. Figure~4 compares the resources used in each pair.
 \begin{center}\includegraphics[width=.94\linewidth]{figures/overhead.pdf}\par{\small Figure 4. CPU time and peak resident memory with and without live detection.}\end{center}
 Live detection added 0.43--1.77 CPU seconds per run. Peak memory changed by $-92$ to $+4{,}488$ KiB. The largest observed memory increase occurred in the steady 200 SYN/s case. One pair per workload on a shared host gives only a rough estimate of these costs.
-\newpage
 \section{Mitigation and service availability}
 The detector flags unusual traffic at the service level. An operator then identifies the source and applies a firewall rule that blocks new SYN packets from that source. In a separate demonstration, the firewall counter recorded \DemoBlocked\ blocked SYN packets while all 60 legitimate HTTP requests succeeded. After removing the rule, we verified that the service was still reachable.
 \section{Automated assessment}
@@ -150,8 +147,7 @@ In a separate test, the grader rejected all four objectives when the required ev
 \section{Reproducibility of the study}
 The original local Labtainers validation [5] removed the four project containers and images but retained the base image and Docker cache. All \UnitTestCount\ local tests passed. We checked connectivity after restart and reused saved evidence for the grading check.
 
-We checked out GitHub revision \texttt{cbde12d} in a fresh Ubuntu directory. It included the startup and parameterization files, four container definitions and four Dockerfiles. All 38 tests we ran passed (25 detector, 7 assessment, 2 evaluation and 4 benign workload tests). We reproduced the trial statistics and confirmed that the grading hook rejected all four objectives without evidence. These checks did not establish whether the four containers build and pass a fresh end-to-end assessment.
-\newpage
+On 22 December 2026 we cloned GitHub revision \texttt{312f60e} on a separate Ubuntu 24.04 host, pulled the base image and built the four containers without the Docker cache. All \UnitTestCount\ source tests and the network checks passed. The grader rejected all four objectives without evidence and passed all four with newly generated evidence. The demonstration first failed because it contacted the web server before it was listening. After we added a readiness check, it passed. We did not repeat the 60 study trials on this host.
 \section{Operational context}
 A campus registration service may receive a sudden rise in genuine connections. A rate alarm alone cannot tell an operator whether those connections succeeded. The handshake measure supplies that context, although a monitor that sees only one direction of traffic may mistake missing observations for failed connections.
 
@@ -173,7 +169,6 @@ These examples check whether the monitor can read independently collected packet
 Every HTTP request in the attack trials succeeded. The filtering demonstration confirms that a rule matched packets while the client continued to receive responses. With no observed outage and no paired intervention trial, the data cannot establish how many failures filtering prevented or isolate the contribution of SYN cookies.
 \section{Reproducing the statistical analysis}
 Run \texttt{python tests/report\_statistics.py} from the lab directory. The script checks each trial's confusion counts and writes \texttt{data/trial-statistics.json} and the LaTeX table rows. For the external check, pass the directory containing the three files from [12] as an argument. The script records SHA-256 digests and outcomes in \texttt{data/external-http-check.json}.
-\newpage
 \setlength{\parskip}{4pt}\section{Measurement quality}
 The kernel reported no capture drops in the 60 accepted runs [7]. Live and replay decisions agreed, although a shared logic error could affect both. We ran the lab under Windows Subsystem for Linux (WSL) and simulated delay and loss with a software relay. We excluded early runs affected by checksum handling [9], corrected the relay [6] and repeated the trials.
 

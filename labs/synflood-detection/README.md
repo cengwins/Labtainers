@@ -4,9 +4,9 @@ This four-container Labtainers study compares two ways to distinguish a surge in
 
 ## Verification status
 
-[Revision cbde12d](https://github.com/ertugrulkalmaz/Labtainers/commit/cbde12dcb030cbc1f3f7fb813503a2f137316964) includes the startup and parameterization files, four container definitions and four Dockerfiles. A fresh Ubuntu checkout passed all 38 tests we ran and reproduced the recorded trial statistics. The grading hook rejected all four objectives when evidence was absent.
+On 22 December 2026 we cloned [revision 312f60e](https://github.com/ertugrulkalmaz/Labtainers/commit/312f60e9ec506a4f9523f937e360582a38aada72) on an Ubuntu 24.04 host and built the four containers without the Docker cache. All 45 source tests and the network checks passed. `checkwork` rejected all four objectives without evidence and passed all four with newly generated evidence.
 
-The four passing assessment results in the reports come from the local study on 12 December 2026. A clean four-container build and a positive end-to-end assessment remain unverified for this revision.
+That run also exposed a startup race in the demonstration script. After the fix, the demonstration passed. The recorded results are in [clean-checkout-validation.json](data/clean-checkout-validation.json). The 60 study trials come from the original December measurements and were not repeated.
 
 ## Reports and results
 

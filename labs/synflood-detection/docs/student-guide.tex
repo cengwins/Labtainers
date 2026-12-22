@@ -126,6 +126,19 @@ stoplab synflood-detection
 labtainer synflood-detection
 \end{lstlisting}
 Retain your host-side evidence directories before a rebuild. For a new instance identity, follow the normal Labtainers restart/parameterization workflow; all roles must receive the same resulting configuration.
+\section{Expected observations}
+Check that your evidence shows the following behavior. Explain each observation yourself; the wording here is not an answer.
+
+\noindent
+\begin{tabularx}{\linewidth}{@{}p{.24\linewidth}Y@{}}
+\toprule Stage & What should be visible\\\midrule
+Ordinary traffic & HTTP requests succeed and both monitor forwarding counters increase.\\
+Legitimate burst & The connection-start rate rises sharply while requests continue to succeed.\\
+SYN traffic & The attacker address starts many connections, and the server's replies to them receive no final ACK.\\
+Detection & Live events contain timestamped decisions from both rules, which need not agree or arrive together.\\
+Defense & The DROP counter grows while legitimate requests continue. After removal, the chain is absent and HTTP works.\\
+Assessment & \texttt{checkwork} reports a separate result for each objective.\\
+\bottomrule\end{tabularx}
 \section{Troubleshooting observations}
 \begin{tabularx}{\linewidth}{@{}p{.30\linewidth}Y@{}}
 \toprule Symptom & Evidence to inspect\\\midrule

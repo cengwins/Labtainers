@@ -23,8 +23,9 @@ estimates. Read condition-level results, episode misses and limitations.
 Validation includes 45 source tests, a clean scoped rebuild,
 native missing/forged-evidence rejection, four passing native goals, a live
 defense demonstration and normal framework stop/start. The base image and
-Docker layer cache were retained for the clean project build; this is not
-a claim of testing a newly installed second physical host.
+Docker layer cache were retained for that project build. A later no-cache
+build from a fresh clone on another host passed all four native goals; see
+data/clean-checkout-validation.json.
 
 Artifacts
   docs/milestone1-proposal.pdf    Historical 2-3 page proposal
@@ -35,7 +36,7 @@ Artifacts
   docs/instructor-guide.pdf       Reference workflow, assessment and limits
   docs/SYN-Flood-Detection.pptx    Editable presentation with chart source data
   docs/BUILDING.txt               LaTeX and analysis reproduction
-  docs/WORK_LOG.txt               Sanitized action summaries and corrections
+  docs/DEMO_RUNBOOK.txt            Live demonstration steps
   data/                          Compact study records and generated trace slice
   tests/                         Controllers, analysis, assessment and test suite
 
@@ -45,4 +46,4 @@ backend. Privileged containers are not a security boundary. No arbitrary
 external target or spoofing option is provided by the generators.
 
 See ACKNOWLEDGMENTS.txt for framework, protocol, template and preparation
-sources. Final author attribution and public submission await team review.
+sources. Authors: Ertuğrul Kalmaz and Ata Yalçın.

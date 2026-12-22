@@ -1,0 +1,4 @@
+SLNET 172.25.0.0/24: four graded hosts.
+benign-gen and attacker → HTTP → victim (Apache, detector and controls).
+victim → copied logs → monitor.
+The monitor reviews copied logs. The bridge does not mirror HTTP traffic.

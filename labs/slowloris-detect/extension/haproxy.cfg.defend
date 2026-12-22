@@ -1,0 +1,27 @@
+# Edge defense variant: stick-table concurrent-connection cap per source IP.
+# Compare with backend-side mod_reqtimeout from the core lab.
+
+global
+    daemon
+    maxconn 1024
+
+defaults
+    mode tcp
+    timeout connect 5s
+    timeout client  30s
+    timeout server  30s
+
+frontend fe_http
+    bind *:80
+    # Track concurrent connections per client IP.
+    stick-table type ip size 1m expire 30s store conn_cur,conn_rate(10s)
+    tcp-request connection track-sc0 src
+    # Reject sources holding more than 12 concurrent connections (same idea
+    # as the core lab's iptables connlimit).
+    tcp-request connection reject if { sc_conn_cur(0) gt 12 }
+    default_backend be_apache
+
+backend be_apache
+    balance roundrobin
+    server b1 172.25.3.10:80 check
+    server b2 172.25.3.11:80 check

@@ -1,0 +1,5 @@
+condition,conc_threshold,slow_seconds,attack,detected_attacker,flagged_benign,detection_delay_s,delay_origin,evidence
+honest_only_correct,12,3,no,0,0,,,observed detector.summary
+mixed_correct,12,3,yes,1,0,4.0,seeded,observed detector.summary
+honest_only_threshold4,4,3,no,0,1,,,observed detector.summary
+mixed_slow_seconds_12,12,12,yes,1,0,12.0,seeded,observed detector.summary

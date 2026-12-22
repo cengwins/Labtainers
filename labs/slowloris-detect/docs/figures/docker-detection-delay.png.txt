@@ -1,0 +1,9 @@
+Docker  /  Detection delay from seed time
+Source: results_docker.csv
+Delay is time from detector seed to the attacker decision.
+main_N40 (N=40, interval=10 s) — 4 s, origin=seeded
+sweep_N30 (N=30, interval=10 s) — 4 s, origin=seeded
+sweep_N50 (N=50, interval=10 s) — 3.9 s, origin=seeded
+sweep_N90 (N=90, interval=10 s) — 4 s, origin=seeded
+sweep_D10 (N=40, interval=10 s) — 4 s, origin=seeded
+sweep_D20 (N=40, interval=20 s) — 4 s, origin=seeded

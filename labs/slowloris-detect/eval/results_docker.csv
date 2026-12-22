@@ -1,0 +1,7 @@
+run,source,n_conn,drip_sec,phase,fast_rate,slow_rate,detected_attacker,flagged_benign,detection_delay_s,delay_origin,detection_evidence
+main_N40,docker_apache,40,10,during,0.0,0.0,1,0,4.0,seeded,same-run during rates and parsed detector summary
+sweep_N30,docker_apache,30,10,during,0.0,0.0,1,,4.0,seeded,during rates and detector summary from this sweep condition
+sweep_N50,docker_apache,50,10,during,0.0,0.0,1,,3.9,seeded,during rates and detector summary from this sweep condition
+sweep_N90,docker_apache,90,10,during,0.0,0.0,1,,4.0,seeded,during rates and detector summary from this sweep condition
+sweep_D10,docker_apache,40,10,during,0.0,0.0,1,,4.0,seeded,during rates and detector summary from this sweep condition
+sweep_D20,docker_apache,40,20,during,0.0,0.0,1,,4.0,seeded,during rates and detector summary from this sweep condition

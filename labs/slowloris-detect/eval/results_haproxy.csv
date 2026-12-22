@@ -1,0 +1,4 @@
+label,n_conn,probes_ok,probes_total,backend1_busy,backend2_busy,source
+open,80,0,10,timeout,timeout,docker_haproxy
+backend_timeout,80,10,10,13,13,docker_haproxy
+edge,80,10,10,1,1,docker_haproxy

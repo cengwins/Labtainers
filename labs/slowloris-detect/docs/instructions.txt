@@ -1,0 +1,17 @@
+See the lab manual: open docs/slowloris-detect.pdf from the lab docs
+directory (also linked when the lab starts via read_first.txt).
+
+The graded hosts share one LAN, SLNET 172.25.0.0/24. The last octet and
+the HTTP port are different for every student. Read them with ip addr
+and ss -lntp.
+
+  victim      Apache prefork, and the on-host detector
+  attacker    Slowloris client
+  benign-gen  fast and honest-slow clients
+  monitor     analyze.py only
+
+HAProxy is on the same LAN. Backends are on 172.25.3.0/24.
+That extension is not part of the automated grade.
+
+Do not use this file as a solution. Follow the PDF tasks.
+Measure the during phase before you start the detector.

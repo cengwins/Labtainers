@@ -1,0 +1,218 @@
+\input{header}
+\begin{document}
+
+\begin{center}
+{\LARGE Detecting the Slowloris Low-and-Slow HTTP DoS Attack}
+\vspace{0.1in}\\
+\end{center}
+
+\copyrightnotice
+
+\section{Overview}
+This laboratory explores an application-layer, low-and-slow denial-of-service
+attack known as Slowloris, and asks you to detect and mitigate it without
+cutting off legitimate slow clients. Unlike a volumetric flood, Slowloris
+opens many TCP connections and sends each an incomplete HTTP request, dripping
+header bytes slowly so that a prefork HTTP server parks a worker on every
+connection until real users can no longer get in.
+
+From your labtainer-student directory start the lab with:
+\begin{verbatim}
+    labtainer slowloris-detect
+\end{verbatim}
+A link to this manual is displayed when the lab starts.
+
+\section{Learning objectives}
+When you finish this lab you should be able to:
+\begin{itemize}
+\item Explain how Slowloris exhausts a prefork HTTP server's connection pool
+      at low bandwidth.
+\item Distinguish malicious incomplete requests from honest-but-slow complete
+      requests.
+\item Measure availability of a service before, during, and after an attack.
+\item Configure a connection-state detector from observed concurrency and
+      timing, and evaluate false positives.
+\item Apply a request-timeout and per-source connection limit, and verify that
+      legitimate traffic recovers.
+\end{itemize}
+
+\section{Threat model (student view)}
+\begin{itemize}
+\item \textbf{Protected system:} an Apache HTTP service using the prefork MPM,
+      with a deliberately small worker pool.
+\item \textbf{Attacker:} a single unprivileged host on the same LAN that
+      can open many connections to the victim's HTTP port. No spoofing, no
+      root on the victim.
+\item \textbf{Goal of the attacker:} degrade availability for legitimate
+      clients while staying under volumetric detection thresholds.
+\item \textbf{Defender:} you run the detector on the victim, where the
+      sockets are. You see connection metadata and timing, not intent.
+\end{itemize}
+
+\section{Lab environment}
+The graded hosts share one LAN, \texttt{SLNET} 172.25.0.0/24. The last octet
+of each address and the HTTP port are drawn per student. Read
+them with \texttt{ip addr} and \texttt{ss -lntp}; do not assume a fixed port.
+
+\begin{tabular}{ll}
+\textbf{Host} & \textbf{Role} \\
+\hline
+victim & Apache prefork, and the on-host detector \\
+attacker & Slowloris client \\
+benign-gen & Fast and honest-slow clients \\
+monitor & Where you run \texttt{analyze.py} \\
+\end{tabular}
+
+The detector runs on the victim. A switched LAN does not copy unicast frames
+to the monitor, so the sensor has to sit where the sockets are. When it
+decides a source is Slowloris, it applies the defense on the victim itself.
+You do not run \texttt{mitigate\_on.sh}. Measure availability while the
+attack is running and before you start the detector.
+
+\includegraphics[width=\linewidth]{figures/topology.png}
+
+Figure 1. Graded hosts share one LAN. The detector sits on the victim.
+The monitor only reviews copied logs.
+
+\section{Lab tasks}
+Use a fresh lab instance for a new assessed attempt. The baseline resets
+the availability log, not the server configuration. Complete the three
+measurements within one hour and keep the clocks synchronized.
+
+\subsection{Task 1: Baseline availability}
+On \texttt{benign-gen}:
+\begin{verbatim}
+    python3 ~/clients.py baseline
+\end{verbatim}
+Record the fast and slow success rates. Most requests should succeed.
+A healthy baseline prints separate fast and slow rates and
+\texttt{verdict=OK}.
+
+On \texttt{victim}, inspect the listener and the parked sockets. The port
+is not always 80; read it from \texttt{ss}:
+\begin{verbatim}
+    ss -lntp
+    ss -tn state established | head
+\end{verbatim}
+
+\myquestion What overall success rate did you observe at baseline?
+
+\subsection{Task 2: Attack, before any defense}
+On \texttt{attacker}:
+\begin{verbatim}
+    python3 ~/slowloris.py
+\end{verbatim}
+Sockets open in batches. The connection count, the pause between batches,
+and the drip interval are different for each student. Watch the byte count
+stay small.
+
+On \texttt{benign-gen}, while the attack is running and the detector is
+not yet started:
+\begin{verbatim}
+    python3 ~/clients.py during
+\end{verbatim}
+On \texttt{victim}, inspect \texttt{server-status}. Use the port from
+\texttt{ss -lntp}, not a memorized port 80:
+\begin{verbatim}
+    curl -s http://127.0.0.1:PORT/server-status
+\end{verbatim}
+Replace \texttt{PORT} with the listener you read from \texttt{ss}.
+During the attack you should see many established sockets and a busy
+worker count. Legitimate success rates should fall if the pool is full.
+
+\myquestion Did availability fall for fast clients and for honest-slow clients?
+
+\subsection{Task 3: Detector, which also defends}
+On \texttt{victim}, keep the defaults or write \texttt{\string~/detector.conf} with
+\texttt{conc\_threshold}, \texttt{slow\_seconds}, and \texttt{max\_byte\_rate}.
+The shipped defaults are randomized. Check them against what you observe.
+\texttt{conc\_threshold} must sit above the honest-slow concurrency and at or
+below the attacker's. \texttt{slow\_seconds} must be shorter than an
+honest-slow request. \texttt{max\_byte\_rate} must sit above the attacker's
+drip and below a source that is pushing header bytes quickly.
+
+Then:
+\begin{verbatim}
+    sudo python3 ~/detector.py
+\end{verbatim}
+\texttt{MEASURE} lines show aged incomplete connections, completed requests,
+and \texttt{byte\_rate}. A detection line names the source and
+\texttt{role=}. A later line should label the other source
+\texttt{BENIGN} if that host finishes requests. Flagging a source applies
+the timeout and the per-IP cap on this host. Wait for
+\texttt{MITIGATION\_VERIFIED}. Restart the detector after you edit the file.
+
+\myquestion Which source was labeled Slowloris, and which was labeled benign?
+\myquestion What values did you use, and which observation fixed each one?
+
+\subsection{Task 4: Availability after the flag}
+Wait for \texttt{MITIGATION\_VERIFIED} and check that the service is
+listening. Leave the detector running through this measurement so it can
+observe the legitimate clients. A failed verification is not a recovery.
+On \texttt{benign-gen}:
+\begin{verbatim}
+    python3 ~/clients.py after
+\end{verbatim}
+
+After mitigation, both client groups should be able to finish requests
+again. Compare the after-phase rates with the baseline, not only with the
+60 percent laboratory threshold.
+
+\myquestion Did fast and honest-slow success rates recover?
+
+\subsection{Task 5: Analyze and check your work}
+The containers do not share a home directory. On \texttt{benign-gen},
+display \texttt{cat \string~/benign.log}. On the monitor, run
+\texttt{cat > \string~/benign.log}, paste just the log lines and press
+Ctrl-D on an empty line. Use the same procedure for
+\texttt{\string~/detector.summary} from the victim once the observation
+is complete. Use the timestamps to check the attempt. The filename stem
+identifies the lab instance and stays the same on retries.
+
+On the monitor:
+\begin{verbatim}
+    python3 ~/analyze.py --benign ~/benign.log --detector ~/detector.summary
+\end{verbatim}
+The summary counts decisions by the \texttt{role=} label. If the detector log
+is missing, empty or stale, the script reports the detection metrics as unknown. It does not
+invent a false negative.
+
+\texttt{checkwork} and \texttt{stoplab} are host commands. Run them in the
+Labtainers terminal on the Linux host, not inside a container. Run
+\texttt{checkwork} before \texttt{stoplab}.
+
+\section{What to turn in}
+Submit short answers to the questions in this manual. Include the three
+values you used in \texttt{detector.conf}, or say that you kept the shipped
+defaults, and paste the availability table and the confusion counts printed
+by \texttt{analyze.py}. State whether honest-slow traffic merely passed the
+laboratory threshold or returned to its baseline. Add a short note on
+false-positive risk. Do not include packet captures. The automated grade
+reads your logs. It does not read this write-up.
+
+\section{Optional: load-balanced backends}
+The lab also contains HAProxy on the same LAN as the graded hosts, plus
+two or three Apache backends on 172.25.3.0/24
+(\texttt{172.25.3.10}, \texttt{172.25.3.11}, and \texttt{172.25.3.12} when
+a third backend is drawn). Clients reach those backends only through the
+proxy. The proxy is in TCP mode, so it does not finish HTTP requests for you.
+Its listen port is the same student-specific port as the victim.
+
+After the graded tasks, on the \texttt{haproxy} container:
+\begin{verbatim}
+    python3 ~/compare.py --label open
+    bash ~/defend_on.sh
+    python3 ~/compare.py --label edge
+\end{verbatim}
+\texttt{compare.py} reads the port and the backend list from
+\texttt{\string~/haproxy.cfg}. If that file is missing or still contains a
+parameter token, the script stops instead of guessing. Then decide whether a
+connection limit on the proxy changes the outcome. This section is not part
+of the automated grade. A backend header timeout and the proxy's connection
+cap are different controls. The proxy does not run \texttt{detector.py}.
+
+\section{Ethics}
+Perform this attack only inside the isolated Labtainers environment. Do not
+point the Slowloris client at any external host or university service.
+
+\end{document}

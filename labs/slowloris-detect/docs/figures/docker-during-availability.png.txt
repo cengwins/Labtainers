@@ -1,0 +1,9 @@
+Docker  /  During phase
+Source: results_docker.csv
+Request success (%): Fast (circle), Honest-slow (square).
+main_N40 (N=40, interval=10 s) — Fast: 0%; Honest-slow: 0%
+sweep_N30 (N=30, interval=10 s) — Fast: 0%; Honest-slow: 0%
+sweep_N50 (N=50, interval=10 s) — Fast: 0%; Honest-slow: 0%
+sweep_N90 (N=90, interval=10 s) — Fast: 0%; Honest-slow: 0%
+sweep_D10 (N=40, interval=10 s) — Fast: 0%; Honest-slow: 0%
+sweep_D20 (N=40, interval=20 s) — Fast: 0%; Honest-slow: 0%

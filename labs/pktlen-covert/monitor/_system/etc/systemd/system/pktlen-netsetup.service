@@ -1,0 +1,11 @@
+[Unit]
+Description=pktlen-covert: disable kernel IP forwarding, prepare monitor state dir
+After=waitparam.service network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pktlen-netsetup.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=pktlen-covert: benign cover-traffic generator (traffic_gen.py)
+After=waitparam.service pktlen-netsetup.service network.target
+Requires=pktlen-netsetup.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/benign/traffic_gen.py
+WorkingDirectory=/home/benign
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

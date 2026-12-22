@@ -1,0 +1,11 @@
+[Unit]
+Description=pktlen-covert: add route to receiver subnet via the monitor
+After=waitparam.service network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pktlen-netsetup.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

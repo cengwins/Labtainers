@@ -1,0 +1,11 @@
+{
+  "receiver_ip": "172.26.0.10",
+  "interval_min_sec": 0.25,
+  "interval_max_sec": 0.6,
+  "length_profile": {
+    "mix_prob": 0.6,
+    "mean1": 40, "sd1": 15,
+    "mean2": 150, "sd2": 60,
+    "lo": 8, "hi": 300
+  }
+}

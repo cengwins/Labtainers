@@ -1,0 +1,8 @@
+covert channel
+intrusion detection
+ids
+network traffic analysis
+anomaly detection
+icmp
+router
+packet forwarding

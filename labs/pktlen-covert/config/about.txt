@@ -1,0 +1,7 @@
+A packet-length covert channel: an insider exfiltrates a secret by encoding
+it in the sizes of ICMP packets rather than their content, alongside
+benign cover traffic to the same host. A monitor acts as the only router
+between the two subnets, builds a baseline of benign packet-length
+statistics, flags the anomalous (low-entropy, few-discrete-length) covert
+flow without false-alarming on the benign one, and can enable a
+length-normalization defense that destroys the channel's capacity.

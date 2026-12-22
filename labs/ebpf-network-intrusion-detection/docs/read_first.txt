@@ -1,0 +1,15 @@
+eBPF network intrusion detection | Quick start
+
+When the four lab terminals open, use these commands in order.
+
+a-blue AND a-green   systemctl is-active service-a connection-agent
+                     Expect two active lines on each node.
+client               sudo lab-exercise
+                     Wait 80-100 seconds for Finished.
+Original host        checkwork ebpf-network-intrusion-detection
+                     Expect five Y marks.
+Original host        stoplab ebpf-network-intrusion-detection
+                     Keep the .lab archive.
+
+Full quick start and grading   file://LAB_DOCS/../README.md
+Student guide                  file://LAB_DOCS/student.md

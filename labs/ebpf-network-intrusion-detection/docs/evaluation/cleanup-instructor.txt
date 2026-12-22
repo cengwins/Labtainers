@@ -1,0 +1,12 @@
+Labname ebpf-network-intrusion-detection
+
+Student              |       deviation |       localized |     coexistence |       delivered |        elevated |
+==================== | =============== | =============== | =============== | =============== | =============== |
+student_at_example.c |               Y |               Y |               Y |               Y |               Y |
+What is automatically assessed for this lab:
+
+	deviation: Verify repeated downstream reads on the assigned A instance.
+	localized: Identify only that instance and stay quiet during baseline and recovery.
+	coexistence: Complete work on both instances, including a request with a repeated read.
+	delivered: Match an incident opening with its receipt on the management network.
+	elevated: Keep both detectors quiet when legitimate client demand rises.

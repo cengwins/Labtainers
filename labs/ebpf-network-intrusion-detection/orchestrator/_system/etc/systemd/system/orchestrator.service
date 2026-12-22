@@ -1,0 +1,13 @@
+[Unit]
+Description=Lab orchestrator stand-in
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -u /usr/local/bin/orchestrator.py
+StandardOutput=append:/var/log/orchestrator.log
+StandardError=append:/var/log/orchestrator.log
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

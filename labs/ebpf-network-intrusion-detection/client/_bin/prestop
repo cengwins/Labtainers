@@ -1,0 +1,28 @@
+#!/usr/bin/python3
+"""Export the latest attempted exercise for checkwork and stoplab."""
+import json
+from pathlib import Path
+import re
+
+
+def collect(root, output):
+    # An interrupted run must never fall back to a previously passing run.
+    output.write_text("")
+    latest = root / "latest"
+    run = latest.read_text().strip()
+    if not re.fullmatch("[0-9a-f]{32}", run):
+        raise ValueError("Invalid run ID")
+    folder = root / run
+    done = json.loads((folder / "completed.json").read_text())
+    plan = json.loads((folder / "plan.json").read_text())
+    client = [json.loads(row) for row in (folder / "client.jsonl").read_text().splitlines()]
+    if done["run"] != run or plan["run"] != run or latest.read_text().strip() != run:
+        raise ValueError("Exercise changed during collection")
+    output.write_text(json.dumps(dict(plan=plan, completed=done, client=client)) + "\n")
+
+
+if __name__ == "__main__":
+    try:
+        collect(Path("/var/log/connection-exercise"), Path.home() / ".local/result/latest.json")
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        print(f"Client evidence incomplete. {error}")

@@ -1,0 +1,7 @@
+# Labtainers creates one list per container while rebuilding.
+/config/*-home_tar.list
+
+# Keep only the three small measurements used by the offline replay.
+!/docs/evaluation/installed-1.json.gz
+!/docs/evaluation/installed-2.json.gz
+!/docs/evaluation/cleanup.json.gz

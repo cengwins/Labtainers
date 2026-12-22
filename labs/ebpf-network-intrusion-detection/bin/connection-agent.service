@@ -1,0 +1,16 @@
+[Unit]
+Description=Observe service A TCP connections and report grouped alerts
+Wants=service-a.service
+After=service-a.service
+PartOf=service-a.service
+
+[Service]
+EnvironmentFile=-/run/connection-agent.env
+ExecStart=/usr/bin/python3 -B -u /usr/local/lib/connection-agent/agent.py
+StandardOutput=append:/var/log/connection-agent.jsonl
+StandardError=append:/var/log/connection-agent.log
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

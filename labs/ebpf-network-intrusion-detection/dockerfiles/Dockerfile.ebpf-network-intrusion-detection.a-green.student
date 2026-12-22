@@ -1,0 +1,97 @@
+#
+# Labtainer Dockerfile
+#
+#  Container 'a-green' of the ebpf-network-intrusion-detection lab.
+#  Base image: labtainer.network2 (Ubuntu 20.04).
+#
+# The labtainer.base image includes the following packages:
+#    build-essential  expect  file  gcc-multilib  gdb  iputils-ping  less  man  manpages-dev
+#    net-tools  openssh-client  python  sudo  tcl8.6  vim  zip  hexedit  rsyslog
+#
+# The labtainer.network image adds the following packages:
+#   openssl openssh-server openvpn wget tcpdump  update-inetd  xinetd
+#
+ARG registry
+FROM $registry/labtainer.network2
+#FROM $registry/labtainer.network
+#FROM $registry/labtainer.centos
+#FROM $registry/labtainer.lamp
+#
+#  lab is the fully qualified image name, e.g., mylab.some_container.student
+#  labdir is the name of the lab, e.g., mylab
+#  imagedir is the name of the container
+#  user_name is the USER from the start.config, if other than ubuntu,
+#            then that user must be added in this dockerfile
+#            before the USER command
+#
+ARG lab
+ARG labdir
+ARG imagedir
+ARG user_name
+ARG password
+ARG apt_source
+ARG version
+LABEL version=$version
+ENV APT_SOURCE $apt_source
+RUN /usr/bin/apt-source.sh
+ENV DEBIAN_FRONTEND noninteractive
+# eBPF toolchain: clang compiles the detector to an eBPF object file, libbpf-dev provides
+# the headers it includes.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    clang llvm libbpf-dev curl ca-certificates
+# bpftool checks the effective programs on the service cgroup. The bpftool packaged
+# for Ubuntu 20.04 (v5.4) is too old for current eBPF object files, so the official static
+# release from https://github.com/libbpf/bpftool is installed and checked against the
+# SHA-256 published with that release.
+ARG BPFTOOL_VERSION=v7.8.1
+ARG BPFTOOL_SHA256=112026bbdf48d0d00ccfc4926e59878d47943f97c197f959f110abe29c898ddc
+RUN curl -fsSL -o /tmp/bpftool.tar.gz \
+      https://github.com/libbpf/bpftool/releases/download/${BPFTOOL_VERSION}/bpftool-${BPFTOOL_VERSION}-amd64.tar.gz \
+    && echo "${BPFTOOL_SHA256}  /tmp/bpftool.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/bpftool.tar.gz -C /usr/local/sbin bpftool \
+    && chmod 755 /usr/local/sbin/bpftool \
+    && rm /tmp/bpftool.tar.gz
+#
+#
+# Install the system files found in the _system directory
+#
+ADD $labdir/$imagedir/sys_tar/sys.tar /
+ADD $labdir/sys_$lab.tar.gz /
+RUN systemctl enable service-a
+#
+RUN useradd -ms /bin/bash $user_name
+RUN echo "$user_name:$password" | chpasswd
+RUN adduser $user_name sudo
+# replace above with below for centos/fedora
+#RUN usermod $user_name -a -G wheel
+
+
+#
+#  **** Perform all root operations, e.g.,           ****
+#  **** "apt-get install" prior to the USER command. ****
+#
+USER $user_name
+ENV HOME /home/$user_name
+#
+# Install files in the user home directory
+#
+ADD $labdir/$imagedir/home_tar/home.tar $HOME
+# remove after docker fixes problem with empty tars
+RUN rm -f $HOME/home.tar
+ADD $labdir/$lab.tar.gz $HOME
+#
+#  The first thing that executes on the container.
+#
+USER root
+# Labtainers packages the shared bin/ in the home archive. Install a
+# root-owned snapshot before enabling the privileged service.
+RUN cd "$HOME/.local/bin" \
+    && install -m 644 exercise.py /usr/local/bin/ \
+    && install -m 755 lab-watch /usr/local/bin/ \
+    && install -d /usr/local/lib/connection-agent \
+    && install -m 644 agent.py incidents.py agent_loader.py count_sockops.c \
+        detector.h stream.h publish.h /usr/local/lib/connection-agent/ \
+    && cc -Wall -Werror -O2 ring_reader.c -lbpf -o /usr/local/lib/connection-agent/ring_reader \
+    && install -m 644 connection-agent.service /etc/systemd/system/ \
+    && systemctl enable connection-agent
+CMD ["/bin/bash", "-c", "exec /sbin/init --log-target=journal 3>&1"]

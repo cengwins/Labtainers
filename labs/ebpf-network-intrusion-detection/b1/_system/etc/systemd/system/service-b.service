@@ -1,0 +1,13 @@
+[Unit]
+Description=Lab service B
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -u /usr/local/bin/service_b.py
+StandardOutput=append:/var/log/service_b.log
+StandardError=append:/var/log/service_b.log
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

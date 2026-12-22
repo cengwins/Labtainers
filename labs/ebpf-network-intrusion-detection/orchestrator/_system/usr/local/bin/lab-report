@@ -1,0 +1,9 @@
+#!/bin/sh
+# Show the latest receipt, including the run ID and opening event sequence.
+set -eu
+log=/var/log/orchestrator_reports.log
+if [ ! -s "$log" ]; then
+    echo "No incident reports received yet."
+    exit 0
+fi
+tail -n 1 "$log" | /usr/bin/python3 -I -m json.tool

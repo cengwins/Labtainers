@@ -1,0 +1,41 @@
+#!/usr/bin/python3 -I
+"""Follow the local agent's decisions during lab-exercise."""
+import json
+import os
+import time
+
+
+def follow(log):
+    log.seek(0, os.SEEK_END)
+    print("Waiting for lab-exercise decisions (Ctrl+C to stop)", flush=True)
+    run = None
+    while True:
+        # The agent appends one JSON record per line. Wait for a complete line.
+        start = log.tell()
+        line = log.readline()
+        if not line.endswith("\n"):
+            log.seek(start)
+            time.sleep(0.1)
+            continue
+
+        event = json.loads(line)
+        if event.get("kind") != "observation" or event["run"].startswith("unscored-"):
+            continue
+        # Only nonexpired outgoing attempts carry a decision and window totals.
+        if event["direction"] != "O" or event["expired"]:
+            continue
+        if event["run"] != run:
+            run = event["run"]
+            print("Run", run)
+        print("{node}  #{sequence}  I={incoming}  O={outgoing}".format(**event),
+              "ALERT" if event["alert"] else "OK", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        with open("/var/log/connection-agent.jsonl") as audit:
+            follow(audit)
+    except KeyboardInterrupt:
+        pass
+    except FileNotFoundError:
+        raise SystemExit("No agent log. Check systemctl status connection-agent on an A node.")

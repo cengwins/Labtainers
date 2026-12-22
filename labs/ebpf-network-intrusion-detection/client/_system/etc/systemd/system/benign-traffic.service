@@ -1,0 +1,13 @@
+[Unit]
+Description=Lab benign traffic generator
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -u /usr/local/bin/benign_traffic.py --rate 5 --log /var/log/benign_traffic.csv
+StandardOutput=append:/var/log/benign_traffic.err
+StandardError=append:/var/log/benign_traffic.err
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

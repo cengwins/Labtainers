@@ -1,14 +1,18 @@
 \documentclass[11pt]{article}
-\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.95in]{geometry}
 \usepackage{enumitem}
 \usepackage{fancyvrb}
+\fvset{frame=single,samepage=true,fontsize=\small}
 \usepackage{longtable}
 \usepackage{xcolor}
 \usepackage{titlesec}
 \usepackage{parskip}
+\usepackage{xurl}
+\emergencystretch=2em
 \newcommand{\cmd}[1]{\texttt{#1}}
 \newcommand{\file}[1]{\texttt{#1}}
-\title{\textbf{TCP Header Covert Channel}\\\large Detection and Mitigation --- Student Lab Manual}
+\title{\textbf{TCP Header Covert Channel}\\\large Detection and Mitigation: Student Lab Manual}
 \author{Labtainers exercise \texttt{tcp-covert}}
 \date{}
 \begin{document}
@@ -21,12 +25,12 @@ After completing this lab you should be able to:
         key-whitened data in the least-significant bits of the TCP window field
         without violating single-packet conformance rules.
   \item Observe a working \cmd{win\_lsb} covert channel on the wire and contrast
-        its TCP window dynamics against legitimate Linux TCP traffic.
+        its TCP window dynamics against legitimate HTTP/1.1 Linux TCP traffic.
   \item Configure and run a gateway detector using sliding-window statistical
         features (or a trained RL policy from \file{rl\_env.py}), and reason
         about the threshold, detection window, and false-positive trade-off.
-  \item Enable a mitigation and confirm it blocks the channel without harming
-        legitimate traffic.
+  \item Enable firewall mitigation and confirm it blocks follow-up covert
+        attempts without harming legitimate traffic.
   \item Measure a detector quantitatively: true/false positives and negatives,
         precision, recall, $F_1$, and detection delay, and explain how an
         attacker trades bandwidth for stealth to evade it.
@@ -36,10 +40,10 @@ After completing this lab you should be able to:
 A \textbf{covert channel} carries information in a way the system was not designed
 to allow. A \textbf{storage} covert channel writes data into a field that the
 receiver can read but that is not meant to carry that data. TCP has several such
-fields. When a connection is otherwise ordinary --- a normal three-way handshake,
-plausible payload, correct checksums --- a middlebox that only scans the
-\emph{payload} (for example an HTTP content filter) never notices that a few bits
-of a secret are riding in the header of each segment.
+fields. When a connection is otherwise ordinary (a real three-way handshake,
+plausible payload, and valid checksums), a middlebox that only scans the
+\emph{payload} (such as an HTTP content filter) never notices that hidden bits
+are riding in the header of each segment.
 
 This lab uses a protocol-conformant storage channel: \textbf{TCP window-size
 LSB modulation} (\cmd{win\_lsb}). Every TCP segment legitimately advertises a
@@ -53,7 +57,7 @@ sign-flip oscillation) over a sliding window, or delegates the observe/alert/blo
 decision to an RL policy trained in \file{rl\_env.py}.
 
 \section{Laboratory topology}
-\begin{Verbatim}[frame=single]
+\begin{Verbatim}
     INTERNAL 172.25.10.0/24                   EXTERNAL 203.0.113.0/24
   +-----------+          +------------------+          +-------------+
   | attacker  | .x       |     gateway      | .10      |   target    |
@@ -62,18 +66,67 @@ decision to an RL policy trained in \file{rl\_env.py}.
   +-----------+          +------------------+          +-------------+
 \end{Verbatim}
 \begin{itemize}[nosep]
-  \item \textbf{attacker} opens a TCP connection to \cmd{target} and encodes a
-        secret across the header fields of successive segments.
-  \item \textbf{benign} issues ordinary HTTP requests to \cmd{target}'s web
-        server using the unmodified kernel stack --- the legitimate baseline.
+  \item \textbf{attacker} completes a three-way TCP handshake to \cmd{target}
+        and encodes a key-whitened secret in the LSBs of the TCP receive window.
+  \item \textbf{benign} runs a multi-worker HTTP/1.1 client against
+        \cmd{target}'s web server using the unmodified kernel stack (keep-alive
+        browsing, chunked downloads, multi-KB uploads, and short polls).
   \item \textbf{gateway} is the only path between the two networks. It forwards
-        traffic and runs your covert-channel detector, which inspects every
-        segment and keeps per-connection state.
-  \item \textbf{target} serves the web page for \cmd{benign} and runs a receiver
-        that reconstructs the secret from the attacker's segments.
+        traffic (no NAT) and runs your covert-channel detector, which inspects
+        every outbound segment and maintains per-connection state.
+  \item \textbf{target} serves the web endpoints for \cmd{benign} and runs a
+        receiver that completes the covert handshake and reconstructs the secret.
 \end{itemize}
-The gateway, web server and receiver start automatically; the benign traffic
-generator runs continuously from the moment the lab starts.
+The gateway routing, web server, covert receiver, and benign traffic generator
+start automatically when the lab launches.
+
+\section{Starting, rebuilding, and accessing containers}
+Run all Labtainers host commands from the student scripts directory on the VM
+host:
+\begin{Verbatim}
+~/labtainer/trunk/scripts/labtainer-student
+\end{Verbatim}
+
+\subsection*{Build and start the lab}
+To build (or rebuild after changes) and launch the lab:
+\begin{Verbatim}[frame=single]
+host> rebuild tcp-covert
+\end{Verbatim}
+If the images are already built and you only want to start or resume the lab:
+\begin{Verbatim}[frame=single]
+host> labtainer tcp-covert
+\end{Verbatim}
+Confirm all four containers are running:
+\begin{Verbatim}[frame=single]
+host> docker ps
+\end{Verbatim}
+You should see all four containers listed as \cmd{Up}:
+\begin{itemize}[nosep]
+  \item \cmd{tcp-covert.attacker.student}
+  \item \cmd{tcp-covert.benign.student}
+  \item \cmd{tcp-covert.gateway.student}
+  \item \cmd{tcp-covert.target.student}
+\end{itemize}
+
+\subsection*{Entering the \cmd{benign} and \cmd{target} containers}
+Terminals for \cmd{attacker} and \cmd{gateway} open automatically on launch. To
+open an interactive shell inside \cmd{benign} or \cmd{target}, run from the
+Labtainers VM host:
+\begin{Verbatim}[frame=single]
+host> sudo docker exec -it tcp-covert.benign.student bash
+host> sudo docker exec -it tcp-covert.target.student bash
+\end{Verbatim}
+Once inside \cmd{benign}, you can watch the live benign traffic log with:
+\begin{Verbatim}[frame=single]
+benign> tail -f /var/log/benign_client.log
+\end{Verbatim}
+Once inside \cmd{target}, you can inspect the web server log, covert receiver
+log, and reconstructed secret with:
+\begin{Verbatim}[frame=single]
+target> tail -f /var/log/target_web.log
+target> tail -f /var/log/covert_recv.log
+target> cat /home/admin/received_secret.txt
+\end{Verbatim}
 
 \section{Files}
 On each container the lab files are in the login user's home directory.
@@ -83,90 +136,103 @@ On each container the lab files are in the login user's home directory.
    secret; \file{attacker.conf} its configuration; \file{run\_attack.sh}.\\
 \textbf{gateway} & \file{detector.py} the detector; \file{covert\_features.py}
    statistical features + RL policy loader; \file{rl\_env.py} Gymnasium-style RL
-   environment and trainer; \file{analyze.py} scores a live run;
-   \file{sweep\_eval.py} sweeps the attack rate; \file{test\_covert.py} offline
-   self-check; \file{detector.conf}; \file{run\_detector.sh};
+   environment and Linear Q / DQN benchmark; \file{analyze.py} scores a live
+   run; \file{sweep\_eval.py} sweeps the attack rate; \file{test\_covert.py}
+   offline self-check; \file{detector.conf}; \file{run\_detector.sh};
    \file{experiments/run\_experiment.sh}.\\
 \textbf{target} & \file{covert\_recv.py} the receiver; \file{webserver.py};
    \file{target.conf}; the reconstructed secret appears in
-   \file{received\_secret.txt}.\\
-\textbf{benign} & \file{benign\_traffic.py} the generator; \file{benign.conf}.\\
+   \file{/home/admin/received\_secret.txt}.\\
+\textbf{benign} & \file{benign\_traffic.py} the HTTP/1.1 generator;
+   \file{benign.conf}.\\
 \end{longtable}
-\noindent Your instance's covert \emph{port} and \emph{field}, the \emph{secret},
-the \emph{attacker}/\emph{target} IP addresses, and the detector's \emph{threshold}
-are individualized --- do not assume the values a classmate used.
+\noindent Your instance's covert \emph{port}, \emph{field} (\cmd{win\_lsb4},
+\cmd{win\_lsb2}, or \cmd{win\_lsb1}), \emph{whitening key}, \emph{secret},
+\emph{attacker}/\emph{target} IP addresses, and detector \emph{threshold} are
+individualized; do not assume the values a classmate used.
 
 \section{Tasks}
 
-\subsection*{Task 0 --- Sanity check (gateway)}
+\subsection*{Task 0: Sanity check (gateway)}
 Confirm the lab code is intact before you trust a live run:
 \begin{Verbatim}[frame=single]
 gateway> ./test_covert.py
 \end{Verbatim}
 Every line should read \cmd{ok} and the last line \cmd{RESULT: ALL CHECKS PASS}.
 
-\subsection*{Task 1 --- Observe the benign baseline}
-The benign host fetches the web page every couple of seconds. Watch it:
+\subsection*{Task 1: Observe the benign baseline}
+The benign host automatically generates HTTP/1.1 keep-alive browsing, downloads,
+uploads, and polls. Enter \cmd{benign} and \cmd{target} via
+\cmd{sudo docker exec} (see Section~4) and watch the logs:
 \begin{Verbatim}[frame=single]
-benign>  tail -f /var/log/benign_client.log
-target>  tail -f /var/log/target_web.log
+host>   sudo docker exec -it tcp-covert.benign.student bash
+benign> tail -f /var/log/benign_client.log
+
+host>   sudo docker exec -it tcp-covert.target.student bash
+target> tail -f /var/log/target_web.log
 \end{Verbatim}
-On the gateway, look at the segments crossing to the target and note that the
-urgent pointer and reserved bits are zero for this ordinary traffic:
+Find your instance's target IP from \file{benign.conf} (or \file{attacker.conf}),
+then inspect the benign TCP segments crossing the gateway and note how the TCP
+\cmd{win} (receive window) behaves across consecutive segments:
 \begin{Verbatim}[frame=single]
-gateway> sudo tcpdump -ni any 'tcp and dst 203.0.113.<target>' -c 5 -vv
+gateway> sudo tcpdump -ni any 'tcp and dst 203.0.113.<target>' -c 10 -vv
 \end{Verbatim}
 
-\subsection*{Task 2 --- Launch the covert channel (attacker)}
-Send the secret and watch it arrive at the target.
+\subsection*{Task 2: Launch the covert channel (attacker)}
+Send the secret and watch it arrive at the target (from your \cmd{target} shell):
 \begin{Verbatim}[frame=single]
 attacker> sudo ./covert_send.py
 target>   tail -f /var/log/covert_recv.log        # watch RECONSTRUCTED appear
-target>   cat received_secret.txt                  # the exfiltrated secret
+target>   cat /home/admin/received_secret.txt     # the exfiltrated secret
 \end{Verbatim}
-Now \emph{see} the channel. Capture the attacker's segments on the gateway and
-look at the field that carries the data (compare with the benign capture above):
+Now \emph{see} the channel on the wire. Find your attacker IP (via
+\cmd{ip -4 addr} on \cmd{attacker}), capture the attacker's segments on the
+gateway, and compare the TCP \cmd{win} values against the benign capture above:
 \begin{Verbatim}[frame=single]
-gateway> sudo tcpdump -ni any 'tcp and src 172.25.10.<attacker>' -c 10 -vv
+gateway> sudo tcpdump -ni any 'tcp and src 172.25.10.<attacker>' -c 15 -vv
 \end{Verbatim}
-\textit{Question:} which header field is non-zero on the attacker's segments but
-zero on benign ones? What is the value doing from one segment to the next?
+\textit{Question:} how do the TCP \cmd{win} values behave from one segment to
+the next on the attacker's flow compared with benign HTTP/1.1 traffic? Are any
+individual segments malformed?
 
-\subsection*{Task 3 --- Detect the covert channel (gateway)}
-Run the detector in a terminal while the attack runs in another, with the benign
-host active the whole time:
+\subsection*{Task 3: Detect the covert channel (gateway)}
+Run the detector in one terminal while the attack runs in another, with the
+benign host active the whole time:
 \begin{Verbatim}[frame=single]
-gateway>  sudo ./detector.py                 # leave running
+gateway>  sudo ./detector.py                 # leave running (stat baseline)
 attacker> sudo ./covert_send.py
 gateway>  <Ctrl-C the detector to print the summary>
 \end{Verbatim}
-The detector logs an \cmd{ALERT} for the covert connection and a
-\cmd{BENIGN\_CLEAN} line for the benign host. Read \file{detector.conf} and the
-\file{covert\_features.py} module and make sure you can explain, in your own
-words, (a) what makes a segment ``anomalous'', (b) what the \emph{threshold} and
-\emph{window} do, and (c) why the benign host is never flagged.
+The detector logs an \cmd{ALERT CONN} for the covert connection, CPU overhead
+in \cmd{SUMMARY}, and a \cmd{BENIGN\_CLEAN} line for the benign host. Read
+\file{detector.conf} and \file{covert\_features.py} and make sure you can
+explain, in your own words: (a) what the nine sliding-window features measure,
+(b) what \cmd{threshold}, \cmd{min\_segs}, and \cmd{window} do, and (c) why
+benign traffic scores much lower than covert \cmd{win\_lsb} traffic.
 
-\textit{Explore:} the threshold for your instance is in \file{detector.conf}.
-Try \cmd{sudo ./detector.py --threshold N} with different \cmd{N} while the
-attacker uses different \cmd{--stego-period} values (Task 5) and find where the
-covert connection stops being detected.
+\textit{Explore:} you can also run the detector with a trained RL policy
+(\cmd{sudo ./detector.py {-}{-}policy experiments/dqn\_policy.json}) or override
+the statistical threshold (\cmd{sudo ./detector.py {-}{-}threshold N}) while the
+attacker varies \cmd{{-}{-}stego-period} to find where detection degrades.
 
-\subsection*{Task 4 --- Mitigate (gateway)}
+\subsection*{Task 4: Mitigate (gateway)}
 Turn on mitigation and confirm the channel is blocked while benign traffic keeps
 flowing:
 \begin{Verbatim}[frame=single]
 gateway>  sudo ./detector.py --mitigate       # leave running
 attacker> sudo ./covert_send.py               # flagged, then blocked
-attacker> sudo ./covert_send.py               # now dropped at the gateway
-gateway>  sudo iptables -L FORWARD -n          # see the DROP rule
-target>   tail /var/log/covert_recv.log        # no new secret arrives
-benign>   tail /var/log/benign_client.log      # still BENIGN_OK
+attacker> sudo ./covert_send.py               # now dropped (handshake times out)
+gateway>  <Ctrl-C the detector to flush SUMMARY and BENIGN_CLEAN>
+gateway>  sudo iptables -L FORWARD -n -v      # see the DROP rule and packet count
+target>   tail /var/log/covert_recv.log       # no new secret arrives
+attacker> cat /var/log/covert_send.log        # shows SENT then BLOCKED
+benign>   tail /var/log/benign_client.log     # still BENIGN_OK
 \end{Verbatim}
 
-\subsection*{Task 5 --- Evaluate (gateway)}
-Measure the detector and the bandwidth/stealth trade-off. The attacker's
-\cmd{--stego-period N} sends one covert segment per \cmd{N} segments, so the
-per-connection anomaly density is $1/N$: larger \cmd{N} is stealthier but slower.
+\subsection*{Task 5: Evaluate and benchmark RL (gateway)}
+Measure the statistical baseline, Linear Q, and DQN detectors across stealth
+rates. The attacker's \cmd{{-}{-}stego-period N} embeds one covert segment per
+\cmd{N} data segments (density $1/N$): larger \cmd{N} is stealthier but slower.
 \begin{Verbatim}[frame=single]
 gateway> ./rl_env.py --benchmark               # benchmark Stat vs Linear Q vs DQN
 gateway> ./sweep_eval.py                       # statistical detector vs rate
@@ -174,46 +240,61 @@ gateway> ./sweep_eval.py --policy experiments/linear_policy.json
 gateway> ./sweep_eval.py --policy experiments/dqn_policy.json
 gateway> ./experiments/run_experiment.sh       # full report sweep -> CSVs
 \end{Verbatim}
-For a live confusion matrix of one run, with the detector stopped:
+For a live confusion matrix of your stopped detector run:
 \begin{Verbatim}[frame=single]
 gateway> ./analyze.py
 \end{Verbatim}
 
 \section{Questions to answer}
 \begin{enumerate}[nosep]
-  \item Which TCP header field does \emph{your} instance use, and how many bits of
+  \item Which \cmd{win\_lsb} mode (\cmd{win\_lsb4}, \cmd{win\_lsb2}, or
+        \cmd{win\_lsb1}) does \emph{your} instance use, and how many bits of
         the secret does each covert segment carry? How did you determine this?
-  \item Why can a payload-inspecting firewall permit this exfiltration? What
-        property of the traffic does the detector use instead?
-  \item From your sweep: at what anomaly density (which \cmd{stego-period}) does
-        the covert connection slip under the detector's threshold? Explain why in
-        terms of the threshold and the detection window.
-  \item How many legitimate (benign) connections were ever flagged in your runs?
-        Why is the false-positive rate what it is for this channel and detector?
-  \item Report precision, recall, $F_1$ and the mean detection delay for a loud
-        attack and for a stealthy one. What is the attacker giving up for stealth?
-  \item After mitigation, what exactly stops the second exfiltration attempt, and
-        how do you know the benign host was not affected?
-  \item Propose one way an attacker could make this channel harder to detect, and
-        one feature you would add to \file{covert\_features.py} to catch it.
+  \item Why can both a payload-inspecting firewall and a stateless header
+        conformance checker permit this exfiltration? What properties of the
+        traffic does the detector use instead?
+  \item From your sweep: at what \cmd{stego-period} does the covert connection
+        slip under the statistical baseline threshold? How do Linear Q and DQN
+        behave at that same rate?
+  \item How many legitimate (benign) connections were flagged in your live and
+        offline runs? Which benign traffic profiles are hardest to separate from
+        covert traffic, and why?
+  \item Report precision, recall, $F_1$, and mean detection delay for a loud
+        attack ($p=1$) and a stealthy one ($p=4$ or $p=8$). What is the attacker
+        giving up for stealth?
+  \item After mitigation, what stops the second exfiltration attempt, and how do
+        you verify the benign host was unaffected?
+  \item Propose one way an attacker could make this channel harder to detect,
+        and one feature you would add to \file{covert\_features.py} to catch it.
 \end{enumerate}
 
 \section{What is assessed automatically}
-When you stop the lab (\cmd{stoplab tcp-covert}) the following are checked from
-the collected logs (no screenshots needed):
+Before stopping the lab, press \cmd{Ctrl-C} on \file{detector.py} so it writes
+its \cmd{SUMMARY} and \cmd{BENIGN\_CLEAN} lines. When you run
+\cmd{stoplab tcp-covert} on the VM host, four objectives are checked
+automatically from the collected logs (no screenshots needed):
 \begin{itemize}[nosep]
-  \item \textbf{Secret delivered} --- the target reconstructed this instance's secret.
-  \item \textbf{Benign unaffected} --- the benign client kept completing requests.
-  \item \textbf{Attack detected} --- the detector alerted on the covert
-        connection and reported the benign host clean.
-  \item \textbf{Attack mitigated} --- the detector installed a drop rule for the
-        flagged connection and a follow-up exfiltration attempt was blocked.
+  \item \textbf{Secret delivered:} the target reconstructed this instance's
+        exact secret.
+  \item \textbf{Benign unaffected:} the benign client kept completing HTTP/1.1
+        requests.
+  \item \textbf{Attack detected:} the detector alerted on the covert connection
+        and reported the benign host clean with at least one observed segment.
+  \item \textbf{Attack mitigated:} the detector installed and verified a drop
+        rule for the flagged connection, and a follow-up exfiltration attempt
+        timed out at the handshake.
 \end{itemize}
-To satisfy all four in one session: start the lab (benign runs on its own), run
-the detector with \cmd{--mitigate} on the gateway, then run the attack twice on
-the attacker, and let the receiver reconstruct the secret on the target.
+To satisfy all four in one session: start the lab (\cmd{benign} runs on its
+own), run \cmd{sudo ./detector.py {-}{-}mitigate} on \cmd{gateway}, run
+\cmd{sudo ./covert\_send.py} twice on \cmd{attacker}, then press \cmd{Ctrl-C}
+on the detector.
 
-\section{Stopping and restarting}
-You may keep experimenting after the objectives are met. \cmd{stoplab tcp-covert}
-collects your artifacts; you can \cmd{labtainer tcp-covert} again to continue.
+\section{Stopping, restarting, and checking work}
+From the Labtainers VM host (\file{scripts/labtainer-student}):
+\begin{Verbatim}[frame=single]
+host> checkwork tcp-covert      # check assessment while the lab is running
+host> stoplab tcp-covert        # stop containers and collect artifacts
+host> labtainer tcp-covert      # restart to continue experimenting
+host> rebuild tcp-covert        # full clean rebuild from lab sources
+\end{Verbatim}
 \end{document}

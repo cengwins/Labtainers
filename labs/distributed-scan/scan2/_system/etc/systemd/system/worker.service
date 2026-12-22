@@ -1,0 +1,10 @@
+[Unit]
+Description=Distributed scan worker
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/worker.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,2 @@
+results in /home/ubuntu/scans/run-20261211-193123.jsonl
+open: 192.168.10.10:80 192.168.10.11:22

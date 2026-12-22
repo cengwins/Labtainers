@@ -1,0 +1,13 @@
+[Unit]
+Description=Extra TCP service on the per-student port
+After=network.target waitparam.service
+# keep retrying until the port token has been replaced
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/extrasvc.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

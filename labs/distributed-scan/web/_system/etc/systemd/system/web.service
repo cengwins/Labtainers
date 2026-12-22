@@ -1,0 +1,12 @@
+[Unit]
+Description=HTTP service
+After=network.target
+
+[Service]
+WorkingDirectory=/var/www/html
+ExecStart=/usr/bin/python3 -m http.server 80
+StandardOutput=null
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

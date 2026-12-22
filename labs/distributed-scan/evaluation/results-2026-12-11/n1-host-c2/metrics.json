@@ -1,0 +1,60 @@
+{
+  "ground_truth": {
+    "attackers": [
+      "203.0.113.11"
+    ],
+    "benign": [
+      "203.0.113.50",
+      "203.0.113.51"
+    ]
+  },
+  "mgmt_lan": {
+    "total_events": 387,
+    "attack_events": 99,
+    "benign_events": 288,
+    "total_bytes": 45278,
+    "duration_s": 510.51,
+    "events_per_s": 0.758,
+    "bytes_per_s": 88.7
+  },
+  "local": {
+    "tp": 1,
+    "fp": 0,
+    "tn": 2,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0,
+    "mean_delay_s": 35.06691789627075,
+    "max_delay_s": 35.06691789627075,
+    "probes_blocked": 91,
+    "total_attack_probes": 99,
+    "probes_blocked_pct": 91.91919191919192,
+    "mitigation_mode": "projected",
+    "flagged_sources": [
+      "203.0.113.11"
+    ],
+    "alert_count": 9
+  },
+  "central": {
+    "tp": 1,
+    "fp": 0,
+    "tn": 2,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0,
+    "mean_delay_s": 40.075748920440674,
+    "max_delay_s": 40.075748920440674,
+    "probes_blocked": 90,
+    "total_attack_probes": 99,
+    "probes_blocked_pct": 90.9090909090909,
+    "mitigation_mode": "projected",
+    "flagged_sources": [
+      "203.0.113.11"
+    ],
+    "alert_count": 8
+  }
+}

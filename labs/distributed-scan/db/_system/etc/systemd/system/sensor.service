@@ -1,0 +1,10 @@
+[Unit]
+Description=Host scan sensor
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/sensor.py --name db --ip 192.168.10.12
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,347 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{times}
+\usepackage{float}
+\usepackage{fancyvrb}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit}
+\usepackage{hyperref}
+\hypersetup{pdfborder={0 0 0}, pdftitle={Distributed Scan Detection Lab}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+
+\newcounter{question}
+\newcommand{\question}[1]{\refstepcounter{question}\par\noindent
+  \fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\textbf{Q\thequestion.} #1}}\par}
+\newcommand{\cmd}[1]{\texttt{#1}}
+
+\begin{document}
+\sloppy
+
+\begin{center}
+{\LARGE Distributed Scan Detection}\\[0.3em]
+{\large Local blindness vs.\ central visibility}\\[0.6em]
+Labtainers lab \texttt{distributed-scan}\\
+Eray Kaya, Baha Erten -- Graduate Network Security term project
+\end{center}
+
+\section{Overview}
+
+Port scans usually come before an attack: the attacker learns which services a
+network exposes. A common defense is a per-host threshold: if one source touches
+too many ports of a host within a short time, raise an alert. That catches a fast
+scan from one machine. An attacker who controls several machines can split the
+same scan between them and slow it down, so that no host ever sees enough
+probes from one source to cross its threshold.
+
+In this lab you will:
+\begin{itemize}[nosep]
+  \item watch benign traffic, including a monitoring host that looks a bit like a scanner;
+  \item run a fast scan from one source and see every host's sensor detect it;
+  \item run the same scan split over three sources and see every host's sensor miss it;
+  \item use a central aggregator, which receives the events of all sensors, to find
+    and explain the distributed scan;
+  \item block the scanners at the router and check that legitimate users are not affected;
+  \item measure the local and the central detector with TP/FP/TN/FN, precision,
+    recall, F1, detection delay and blocked probes.
+\end{itemize}
+
+\textbf{Learning objectives.} After this lab you should be able to explain why
+per-source, per-host thresholds fail against a distributed low-rate scan, which
+signals a central view adds, what makes a benign host look scan-like, and what
+blocking at a choke point costs and achieves.
+
+\textbf{Background you need.} TCP three-way handshake (a SYN to a closed port is
+answered by RST), port scanning, sliding-window thresholds, basic \cmd{iptables}.
+All scripts in this lab are Python 3 and you are encouraged to read them.
+
+\section{Lab environment}
+
+The lab runs in the Labtainers framework
+(\url{https://nps.edu/web/c3o/labtainers}). From the \cmd{labtainer-student}
+directory, build and start it with:
+\begin{verbatim}
+    rebuild distributed-scan
+\end{verbatim}
+(\cmd{labtainer distributed-scan} works too once the lab images are published.)
+The first build takes a few minutes. Terminals open for \cmd{scan1},
+\cmd{client1}, \cmd{client2}, \cmd{router}, \cmd{web}, \cmd{ssh}, \cmd{db} and
+\cmd{aggregator}. \cmd{scan2} and \cmd{scan3} have no terminal: they only run a
+scan worker in the background. In every container you are user \cmd{ubuntu} and
+can use \cmd{sudo} without a password.
+
+When you are done, stop the lab with \cmd{stoplab distributed-scan}. The results
+you produce are collected when the lab stops; you can check your progress at any
+time with \cmd{checkwork distributed-scan}.
+
+\subsection{Network configuration}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, minimum width=2.3cm, minimum height=0.95cm,
+              align=center, font=\small},
+  atk/.style={box, fill=red!12}, ben/.style={box, fill=green!12},
+  srv/.style={box, fill=blue!10}, def/.style={box, fill=yellow!20},
+  bus/.style={line width=1.4pt}]
+  \foreach \n/\l/\x in {scan1/{scan1 .11\\coordinator}/0, scan2/{scan2 .12\\worker}/2.6,
+                        scan3/{scan3 .13\\worker}/5.2}
+    \node[atk] (\n) at (\x,0) {\l};
+  \node[ben] (client1) at (7.8,0) {client1 .50\\user};
+  \node[ben] (client2) at (10.4,0) {client2 .51\\monitor};
+  \draw[bus] (-1.2,-1) -- (11.6,-1) node[right, font=\small\bfseries] {WAN};
+  \node[font=\footnotesize] at (0.4,-1.3) {203.0.113.0/24};
+  \foreach \n in {scan1,scan2,scan3,client1,client2} \draw (\n.south) -- (\n.south |- 0,-1);
+  \node[def] (router) at (5.2,-2.4) {router .1\\iptables BLOCKLIST};
+  \draw (router.north) -- (5.2,-1);
+  \draw[bus] (1.3,-3.6) -- (9.1,-3.6) node[right, font=\small\bfseries] {SRV\_LAN};
+  \node[font=\footnotesize] at (2.5,-3.32) {192.168.10.0/24};
+  \draw (router.south) -- (5.2,-3.6);
+  \node[srv] (web) at (2.6,-4.9) {web .10\\HTTP + sensor};
+  \node[srv] (ssh) at (5.2,-4.9) {ssh .11\\SSH + sensor};
+  \node[srv] (db)  at (7.8,-4.9) {db .12\\DB + sensor};
+  \foreach \n in {web,ssh,db} \draw (\n.north) -- (\n.north |- 0,-3.6);
+  \draw[bus] (0.6,-6.2) -- (9.1,-6.2) node[right, font=\small\bfseries] {MGMT\_LAN};
+  \node[font=\footnotesize] at (7.4,-6.5) {172.20.0.0/24 (trusted)};
+  \foreach \n in {web,ssh,db} \draw (\n.south) -- (\n.south |- 0,-6.2);
+  \draw (router.west) -- (0.6,-2.4) -- (0.6,-6.2);
+  \node[def] (agg) at (4.0,-7.4) {aggregator .10};
+  \draw (agg.north) -- (4.0,-6.2);
+\end{tikzpicture}
+\caption{Lab topology. Red: attacker, green: benign clients, blue: protected
+servers, yellow: defender. The router is \texttt{.1} on every network. On
+MGMT\_LAN the servers are \texttt{172.20.0.20}--\texttt{.22}.}
+\label{fig:topology}
+\end{figure}
+
+\begin{description}[nosep, leftmargin=1.2em]
+  \item[scan1--scan3] The attacker's machines. Each runs a scan worker on TCP port
+    9000. \cmd{\textasciitilde/coordinator.py} on \cmd{scan1} splits a list of
+    targets over the workers, tells them how fast to probe, and prints the open
+    services found. Every run is saved in \cmd{\textasciitilde/scans/} on \cmd{scan1}.
+  \item[client1] A normal user: \cmd{\textasciitilde/traffic\_gen.py user} browses
+    the web server and opens the SSH and database services every few seconds.
+  \item[client2] An uptime monitor: \cmd{\textasciitilde/traffic\_gen.py monitor}
+    periodically checks the HTTP, SSH and database ports on \emph{all three}
+    servers. It is legitimate, but it touches many hosts and many of its checks fail.
+  \item[web, ssh, db] The protected servers. Each runs one well-known service plus
+    one extra service on a port that is different for every student. Each also runs
+    a \emph{sensor} that captures incoming connection attempts (TCP SYNs), keeps a
+    local detector, and reports every attempt to the aggregator over MGMT\_LAN.
+    Local alerts go to \cmd{/var/log/sensor/alerts.log}.
+  \item[router] Forwards between WAN and SRV\_LAN, never to or from MGMT\_LAN. It
+    has an empty \cmd{iptables} chain \cmd{BLOCKLIST} and a small service that adds
+    entries to it on request from the aggregator. Changes are logged to
+    \cmd{/var/log/router/blocks.log}.
+  \item[aggregator] Receives the events of all sensors
+    (\cmd{/var/log/aggregator/events.jsonl}), runs a central detector and writes its
+    alerts to \cmd{/var/log/aggregator/alerts.jsonl}. Your tools are in its home
+    directory: \cmd{summary.py}, \cmd{mitigate.py} and \cmd{evaluate.py}.
+\end{description}
+
+Every script prints its options with \cmd{--help}.
+
+\section{Lab tasks}
+
+Keep a short lab report as you go: commands, the output that answers each
+question, and your answers. Before and after each scan (wait 15\,s after it
+finishes), note the UNIX timestamp on \cmd{aggregator} with \cmd{date +\%s};
+you will need Task~4's start and end timestamps in Task~7.
+
+\subsection{Task 1: Explore the network}
+
+\begin{enumerate}[nosep]
+  \item On \cmd{router}, list the firewall rules with \cmd{sudo iptables -S}.
+  \item On each server, list the listening TCP ports with \cmd{netstat -ltn}.
+  \item On \cmd{scan1}, read \cmd{coordinator.py} and run
+    \cmd{./coordinator.py --help}.
+  \item On \cmd{web}, look at the sensor's source,
+    \cmd{/usr/local/bin/sensor.py}, and find its local detection rule.
+\end{enumerate}
+
+\question{Which ports are open on each server? Which of them are not well-known
+service ports? How many targets (host, port) does the coordinator scan by default,
+and what is your default delay between two probes of one worker?}
+
+\question{State the sensor's local detection rule in one sentence. Which
+information does a sensor have, and which does it not have?}
+
+\question{Why can a scanner on the WAN not reach the sensors or the aggregator?
+Point to the firewall rules that enforce this.}
+
+\subsection{Task 2: Benign operation}
+
+Start the benign traffic and leave it running for the rest of the lab:
+\begin{verbatim}
+client1$ ./traffic_gen.py user    > /tmp/traffic.log 2>&1 &
+client2$ ./traffic_gen.py monitor > /tmp/traffic.log 2>&1 &
+\end{verbatim}
+Wait about one minute, then on \cmd{aggregator} run \cmd{./summary.py}. Look
+at \cmd{tail /tmp/traffic.log} on both clients.
+
+\question{For each client, how many hosts and how many distinct ports does it
+touch, and how many of its attempts hit closed ports? How often does
+\cmd{client2} repeat its checks?}
+
+\question{Name two properties of \cmd{client2}'s traffic that also describe a port
+scan, and one property that does not.}
+
+\subsection{Task 3: Concentrated scan}
+
+On \cmd{scan1}, scan all targets with a single worker, 0.1\,s between probes:
+\begin{verbatim}
+scan1$ ./coordinator.py --workers 203.0.113.11 --delay 0.1
+\end{verbatim}
+Then read the local alerts on each server:
+\cmd{cat /var/log/sensor/alerts.log}.
+
+\question{Which open services did the attacker find? Did each server's sensor
+alert, and after how many seconds of scanning?}
+
+\textbf{Before the next task, wait at least three minutes} after the scan has
+ended, so that the detectors' time windows no longer contain this scan.
+
+\subsection{Task 4: Distributed scan}
+
+Note \cmd{T4\_START=\$(date +\%s)} on \cmd{aggregator}, then run the same scan,
+split over all three workers, at your default delay:
+\begin{verbatim}
+scan1$ ./coordinator.py
+\end{verbatim}
+It takes a few minutes. Meanwhile, watch \cmd{alerts.log} on the servers. When
+the scan has finished, wait 15\,s, note \cmd{T4\_END=\$(date +\%s)} on
+\cmd{aggregator}, and read the local alerts again.
+
+\question{Compare the open services found with Task~3. Did any server's sensor
+raise a new alert?}
+
+\question{Using your delay $d$ and the coordinator's split strategy, work out the
+largest number of distinct ports one worker can probe on one server within any
+60\,s window. Compare it with the sensor's threshold. Show your calculation.}
+
+\question{Which split strategies does the coordinator offer? For each one, predict
+whether a local sensor would alert. Do \emph{not} run them with all three workers;
+Task~7 tests your prediction with one worker.}
+
+\subsection{Task 5: The aggregator's central view}
+
+On \cmd{aggregator}, show the activity of roughly the last five minutes and the
+central alerts:
+\begin{verbatim}
+aggregator$ ./summary.py --since 300
+aggregator$ cat /var/log/aggregator/alerts.jsonl
+\end{verbatim}
+Then read the central detector in \cmd{/usr/local/bin/aggregator.py}.
+
+\question{Which sources did the central detector flag, when, and with what
+reason? Which sources did it not flag?}
+
+\question{What can the aggregator see that no single sensor can? Name the signals
+that link the three scanners to each other.}
+
+\question{Explain, with the numbers from your own \cmd{summary.py} output and the
+thresholds in \cmd{aggregator.py}, why \cmd{client2} is not flagged even though it
+touches all hosts and fails often. Which condition would you change to make
+\cmd{client2} a false positive?}
+
+Now run \cmd{checkwork distributed-scan} from the \cmd{labtainer-student}
+directory and look at which goals are met.
+
+\subsection{Task 6: Defense at the router}
+
+Wait at least three minutes after the last scan. Then start the mitigation,
+which follows the central alerts and asks the router to block each newly flagged
+source:
+\begin{verbatim}
+aggregator$ ./mitigate.py --new-only > /tmp/mitigate.log 2>&1 &
+scan1$      ./coordinator.py
+\end{verbatim}
+While the scan runs, watch the router:
+\cmd{sudo iptables -L BLOCKLIST -n -v} and \cmd{cat /var/log/router/blocks.log}.
+When the scan has finished, look at the coordinator's output,
+\cmd{/tmp/mitigate.log}, and \cmd{tail /tmp/traffic.log} on \cmd{client1}.
+Finally stop the mitigation and empty the block list:
+\begin{verbatim}
+aggregator$ pkill -f mitigate.py; ./mitigate.py --reset
+\end{verbatim}
+
+\question{How long after the scan started were the scanners blocked? How many
+open services did the attacker find this time, compared with Task~4?}
+
+\question{Did \cmd{client1} keep working during and after the block? How would you
+show this with evidence from the logs?}
+
+\question{The router accepts block requests only from the aggregator's address,
+only for WAN addresses, and never for the router itself. For each of these checks,
+describe an attack it prevents.}
+
+\subsection{Task 7: Evaluation}
+
+\cmd{evaluate.py} on the aggregator scores the local and the central detector
+against ground truth that you give it: which sources were attackers and which were
+benign. Before each scan, note the start time on the aggregator with
+\cmd{T=\$(date +\%s)}; after the scan, wait 15\,s and run, for example:
+\begin{verbatim}
+aggregator$ ./evaluate.py --start $T --attackers 203.0.113.11 \
+              --benign 203.0.113.50,203.0.113.51
+\end{verbatim}
+Run the scans below, \textbf{each at least three minutes after the previous one},
+and fill in Table~\ref{tab:eval}. Use only \cmd{scan1} as the worker here.
+\begin{enumerate}[nosep]
+  \item \cmd{./coordinator.py --workers 203.0.113.11 --delay 0.1} (fast, one source)
+  \item \cmd{./coordinator.py --workers 203.0.113.11} (slow, one source, split by port)
+  \item \cmd{./coordinator.py --workers 203.0.113.11 --strategy host} (slow, one source, by host)
+\end{enumerate}
+Also score your Task~4 run with \cmd{--start \$T4\_START --end \$T4\_END} (passing
+\cmd{--end} keeps later scans out of the window) and
+\cmd{--attackers 203.0.113.11,203.0.113.12,203.0.113.13}.
+
+\begin{table}[H]
+\centering
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcccccc}
+\toprule
+Scan & Detector & TP/FP/TN/FN & Prec. & Recall & F1 & Delay (s) & Blocked \\
+\midrule
+Task 4: 3 slow, port & local   & & & & & & \\
+                     & central & & & & & & \\
+1 fast, port         & local   & & & & & & \\
+                     & central & & & & & & \\
+1 slow, port         & local   & & & & & & \\
+                     & central & & & & & & \\
+1 slow, host         & local   & & & & & & \\
+                     & central & & & & & & \\
+\bottomrule
+\end{tabular}
+\caption{Your evaluation. ``Blocked'' is the projected share of probes sent
+after the first alert on their source.}
+\label{tab:eval}
+\end{table}
+
+\question{Which scans does the local detector catch and which does it miss? Was
+your prediction from Task~4 right? What decides the outcome: the number of
+sources, the speed, or how the targets are ordered?}
+
+\question{Compare the detection delays of the local and the central detector
+across all four scans. Why is the central detector slower than the local
+detector on the host-split scan, and why can it not alert on the very first few
+probes of a distributed scan?}
+
+\question{\cmd{evaluate.py} also reports the MGMT\_LAN volume. How many bytes per
+second does central visibility cost here? Estimate it for 1000 servers with the
+same traffic.}
+
+\question{Describe one change to the attacker that you expect would evade the
+central detector as well, and one change to the detector that would catch it.
+What would your change cost in false positives?}
+
+\section{Submission}
+
+Run \cmd{checkwork distributed-scan} once more, then \cmd{stoplab
+distributed-scan}. Hand in the results file that \cmd{stoplab} reports, and your
+lab report with the answers to all questions and the completed
+Table~\ref{tab:eval}.
+
+\end{document}

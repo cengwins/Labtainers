@@ -1,0 +1,8 @@
+{"ts": 1797014182.323184, "src": "203.0.113.11", "reason": "single-source scan (12 closed targets, 5 ports across 3 hosts, closed ratio 0.92)"}
+{"ts": 1797014242.431409, "src": "203.0.113.11", "reason": "single-source scan (23 closed targets, 9 ports across 3 hosts, closed ratio 0.92)"}
+{"ts": 1797014302.534236, "src": "203.0.113.11", "reason": "single-source scan (34 closed targets, 13 ports across 3 hosts, closed ratio 0.94)"}
+{"ts": 1797014362.652468, "src": "203.0.113.11", "reason": "single-source scan (35 closed targets, 13 ports across 3 hosts, closed ratio 0.97)"}
+{"ts": 1797014422.78614, "src": "203.0.113.11", "reason": "single-source scan (36 closed targets, 13 ports across 3 hosts, closed ratio 1.00)"}
+{"ts": 1797014482.919579, "src": "203.0.113.11", "reason": "single-source scan (35 closed targets, 13 ports across 3 hosts, closed ratio 0.97)"}
+{"ts": 1797014543.061144, "src": "203.0.113.11", "reason": "single-source scan (32 closed targets, 13 ports across 3 hosts, closed ratio 0.89)"}
+{"ts": 1797014603.210116, "src": "203.0.113.11", "reason": "single-source scan (32 closed targets, 13 ports across 3 hosts, closed ratio 0.89)"}

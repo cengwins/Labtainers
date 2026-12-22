@@ -1,0 +1,4 @@
+19:30:43 following /var/log/aggregator/alerts.jsonl
+19:31:54 BLOCK 203.0.113.11 -> OK
+19:31:54 BLOCK 203.0.113.12 -> OK
+19:31:54 BLOCK 203.0.113.13 -> OK

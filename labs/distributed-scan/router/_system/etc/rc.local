@@ -1,0 +1,12 @@
+#!/bin/bash
+# Forward between WAN and SRV_LAN. Scan sources get blocked in the
+# BLOCKLIST chain (empty at start).
+sysctl -w net.ipv4.ip_forward=1
+iptables -F
+iptables -X
+iptables -P FORWARD ACCEPT
+iptables -N BLOCKLIST
+iptables -A FORWARD -j BLOCKLIST
+# MGMT_LAN is for sensors and the aggregator only; never forward to/from it
+iptables -A FORWARD -s 172.20.0.0/24 -j DROP
+iptables -A FORWARD -d 172.20.0.0/24 -j DROP

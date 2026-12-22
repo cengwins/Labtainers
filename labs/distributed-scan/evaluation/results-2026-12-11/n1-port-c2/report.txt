@@ -1,0 +1,8 @@
+Ground truth: attackers=203.0.113.11  benign=203.0.113.50,203.0.113.51
+
+Detector  TP  FP  TN  FN   Prec    Rec     F1  Delay(s)       Probes Blocked (mode)
+-----------------------------------------------------------------------------------
+local      0   0   2   1    N/A   0.00   0.00       N/A      0/99 (0.0%, projected)
+central    1   0   2   0   1.00   1.00   1.00      60.1    86/99 (86.9%, projected)
+
+MGMT_LAN volume: 400 events (99 attack, 301 benign), 46793 bytes (45.70 KiB) over 510.6s (0.78 ev/s, 91.6 B/s)

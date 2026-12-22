@@ -1,0 +1,10 @@
+[Unit]
+Description=Sensor event aggregator
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/aggregator.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

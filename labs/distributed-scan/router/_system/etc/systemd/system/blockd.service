@@ -1,0 +1,13 @@
+[Unit]
+Description=Block service for the aggregator (MGMT_LAN 172.20.0.1:5141)
+# rc.local creates the BLOCKLIST chain
+After=network.target rc-local.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/blockd.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

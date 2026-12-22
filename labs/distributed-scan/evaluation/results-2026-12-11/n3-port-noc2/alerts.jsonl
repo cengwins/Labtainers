@@ -1,0 +1,9 @@
+{"ts": 1797013930.383296, "src": "203.0.113.11", "reason": "distributed scan (group of 3 sources: 18 closed targets, 8 ports across 3 hosts, overlap 0.00)"}
+{"ts": 1797013930.383296, "src": "203.0.113.12", "reason": "distributed scan (group of 3 sources: 18 closed targets, 8 ports across 3 hosts, overlap 0.00)"}
+{"ts": 1797013930.383296, "src": "203.0.113.13", "reason": "distributed scan (group of 3 sources: 18 closed targets, 8 ports across 3 hosts, overlap 0.00)"}
+{"ts": 1797013990.508008, "src": "203.0.113.11", "reason": "distributed scan (group of 3 sources: 53 closed targets, 19 ports across 3 hosts, overlap 0.00)"}
+{"ts": 1797013990.508008, "src": "203.0.113.12", "reason": "distributed scan (group of 3 sources: 53 closed targets, 19 ports across 3 hosts, overlap 0.00)"}
+{"ts": 1797013990.508008, "src": "203.0.113.13", "reason": "distributed scan (group of 3 sources: 53 closed targets, 19 ports across 3 hosts, overlap 0.00)"}
+{"ts": 1797014050.647079, "src": "203.0.113.11", "reason": "distributed scan (group of 3 sources: 85 closed targets, 31 ports across 3 hosts, overlap 0.00)"}
+{"ts": 1797014050.647079, "src": "203.0.113.12", "reason": "distributed scan (group of 3 sources: 85 closed targets, 31 ports across 3 hosts, overlap 0.00)"}
+{"ts": 1797014050.647079, "src": "203.0.113.13", "reason": "distributed scan (group of 3 sources: 85 closed targets, 31 ports across 3 hosts, overlap 0.00)"}

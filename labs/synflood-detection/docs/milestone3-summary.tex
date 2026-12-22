@@ -10,7 +10,7 @@
 {\Large\bfseries TCP SYN Flood Detection\par}
 {\small Milestone 3 technical summary\par}
 \ifx\ReportAuthors\empty\else{\small\ReportAuthors\par}\fi
-{\small 21 December 2026}
+{\small 22 December 2026}
 \end{center}
 \section{Introduction}
 A web server can receive a sudden surge of connection requests when many users visit a site at once. A similar surge can occur during a SYN flood, in which a source repeatedly begins a connection without completing it. These unfinished requests can occupy server resources and prevent legitimate users from connecting [1].
@@ -22,7 +22,7 @@ The study examines whether handshake outcomes help distinguish a flood from a le
 We built \labname\ using Labtainers, a framework for creating repeatable network experiments in Docker containers. Figure~1 shows the four roles. A legitimate client sends web requests over HTTP. A separate source initiates connections and omits the final ACK. Only the monitor connects the two networks, so it observes both directions of each exchange.
 \input{topology}
 {\small\centering Figure 1. Traffic paths between the two laboratory networks. The server listens on port $p$.\par}
-The model assumes a single source with control over its own traffic. It cannot alter the client, monitor or server. Distributed attacks and forged source addresses fall outside the scope of this experiment.
+A single source can initiate connections to consume server resources and deny legitimate users access. It cannot alter the other hosts. The monitor flags unusual activity for operator review. Distributed attacks and forged source addresses fall outside the scope of this experiment.
 \section{Instance configuration}
 Labtainers assigns a service port (8000--8099) and a seed (10000--99999) to all four containers. The port identifies the service to monitor. The instance seed fixes the trial order. Each run uses a distinct seed for source ports and sequence numbers. The study used port \InstancePort\ and seed \InstanceSeed.
 \newpage
@@ -68,7 +68,7 @@ Detection & In a separate 200 SYN/s trial, recall reaches 90\% or more and an al
 Benign traffic & The test covers at least 100 benign intervals and includes a burst of completed connections. The false-positive rate is at most 5\%.\\
 \bottomrule\end{tabularx}
 \par
-The grader produced the following results for the recorded assessment cases.
+The local grader recorded these results on 12 December 2026.
 \input{generated/assessment-output.tex}
 In a separate test, the grader rejected all four objectives when the required evidence was absent.
 \section{Validation of packet captures}
@@ -81,8 +81,11 @@ Table~1 summarizes the 50 test trials. The handshake-aware rule increased recall
 {\small TP and FN denote true positives and false negatives. TN and FP denote true negatives and false positives. Precision is the proportion of correct alerts. F1 is the harmonic mean of precision and recall. FPR denotes the false-positive rate.\par}
 \begin{center}\includegraphics[width=.94\linewidth]{figures/recall.pdf}\par
 {\small Figure 2. Mean recall across five trials per condition. A missing bar indicates zero recall.}\end{center}
+Each of 30 attack trials contributed 47 attack and 46 benign seconds. Each of 20 benign trials contributed 119 seconds. The handshake rule detected 418 additional attack seconds, a gain of 29.65 percentage points in recall.
 \section{Effect of legitimate bursts on detection}
 As Figure~2 shows, the handshake-aware rule missed intervals in only one condition. All 52 occurred in burst trials at 50 SYN/s. Recall in this condition fell to 77.87\%. For example, if 50 attempts remain unresolved while 102 legitimate connections complete, the unresolved fraction is $50/152$, or about 33\%. This falls below the 50\% threshold even though the SYN source is active.
+\section{Reproducibility}
+A fresh checkout of public revision \texttt{d8540bd} passed 38 tests and reproduced the statistics. The grading hook rejected missing evidence. The build stopped at a missing lab startup configuration, so the four local passes on page 3 remain unverified on a clean deployment.
 \newpage
 \section{Consistency across trials}
 At 50 SYN/s with legitimate bursts, the five trial recalls ranged from 74.47\% to 78.72\%, with a mean of 77.87\% and a sample standard deviation of 1.90 percentage points. At the same rate under steady load, the handshake-aware rule detected every scored attack interval. Both rules achieved 100\% recall at 200 and 500 SYN/s.
@@ -97,7 +100,7 @@ Operational systems can adapt thresholds to traffic history [3] or validate conn
 
 In a separate check, the monitor recognized one complete HTTP handshake in each of two public captures [5]. Both fell below the rate thresholds. A third capture contained unsupported fragmented TCP. These samples test compatibility only.
 \section{Conclusion}
-Handshake outcomes improved recall at the lowest tested rate under the shared false-alarm constraint. At higher rates, both rules detected every scored attack interval and the baseline generally alerted sooner.
+At 50 SYN/s, checking outcomes recovered ten episodes the baseline missed. During a registration rush, operators could compare alerts with HTTP success to determine whether users are losing access.
 \section{References}
 {\footnotesize [1] W. Eddy, \emph{TCP SYN Flooding Attacks and Common Mitigations}, RFC 4987, 2007.\par
 [2] W. Eddy, ed., \emph{Transmission Control Protocol (TCP)}, RFC 9293, 2022.\par

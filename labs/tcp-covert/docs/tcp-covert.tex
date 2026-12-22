@@ -1,0 +1,217 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyvrb}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{parskip}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\file}[1]{\texttt{#1}}
+\title{\textbf{TCP Header Covert Channel}\\\large Detection and Mitigation --- Student Lab Manual}
+\author{Labtainers exercise \texttt{tcp-covert}}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Learning objectives}
+After completing this lab you should be able to:
+\begin{itemize}[nosep]
+  \item Explain how a \emph{storage covert channel} hides data in normally-unused
+        fields of a protocol header, and why payload inspection does not see it.
+  \item Identify which TCP header fields can carry hidden data without breaking a
+        connection, and state the protocol-conformance rule each one violates.
+  \item Observe a working covert channel on the wire and distinguish its segments
+        from legitimate traffic.
+  \item Configure and run a gateway detector that separates the covert connection
+        from benign traffic, and reason about its threshold and detection window.
+  \item Enable a mitigation and confirm it blocks the channel without harming
+        legitimate traffic.
+  \item Measure a detector quantitatively: true/false positives and negatives,
+        precision, recall, $F_1$, and detection delay, and explain how an
+        attacker trades bandwidth for stealth to evade it.
+\end{itemize}
+
+\section{Background}
+A \textbf{covert channel} carries information in a way the system was not designed
+to allow. A \textbf{storage} covert channel writes data into a field that the
+receiver can read but that is not meant to carry that data. TCP has several such
+fields. When a connection is otherwise ordinary --- a normal three-way handshake,
+plausible payload, correct checksums --- a middlebox that only scans the
+\emph{payload} (for example an HTTP content filter) never notices that a few bits
+of a secret are riding in the header of each segment.
+
+Two header locations matter in this lab, both of which a conforming sender leaves
+at zero:
+\begin{itemize}[nosep]
+  \item \textbf{Urgent pointer} (16 bits). It is only meaningful when the URG
+        control flag is set. With URG=0 a conforming sender sends 0, so a
+        \emph{non-zero urgent pointer while URG=0} is unused and anomalous.
+  \item \textbf{Reserved bits} (4 bits after the data-offset field). They must be
+        sent as 0, so any non-zero value is a conformance violation.
+\end{itemize}
+An unmodified operating-system TCP stack never puts data in either place. That is
+the detector's opening: benign traffic is \emph{conformant}, the covert channel is
+not.
+
+\section{Laboratory topology}
+\begin{Verbatim}[frame=single]
+    INTERNAL 172.25.10.0/24                   EXTERNAL 203.0.113.0/24
+  +-----------+          +------------------+          +-------------+
+  | attacker  | .x       |     gateway      | .10      |   target    |
+  |           |----------| router + DETECTOR|----------| web server  | .y
+  | benign    | .30      | (.10 / .10)      |          | + receiver  |
+  +-----------+          +------------------+          +-------------+
+\end{Verbatim}
+\begin{itemize}[nosep]
+  \item \textbf{attacker} opens a TCP connection to \cmd{target} and encodes a
+        secret across the header fields of successive segments.
+  \item \textbf{benign} issues ordinary HTTP requests to \cmd{target}'s web
+        server using the unmodified kernel stack --- the legitimate baseline.
+  \item \textbf{gateway} is the only path between the two networks. It forwards
+        traffic and runs your covert-channel detector, which inspects every
+        segment and keeps per-connection state.
+  \item \textbf{target} serves the web page for \cmd{benign} and runs a receiver
+        that reconstructs the secret from the attacker's segments.
+\end{itemize}
+The gateway, web server and receiver start automatically; the benign traffic
+generator runs continuously from the moment the lab starts.
+
+\section{Files}
+On each container the lab files are in the login user's home directory.
+\begin{longtable}{p{0.22\textwidth}p{0.72\textwidth}}
+\textbf{attacker} & \file{covert\_send.py} the sender; \file{covert\_channel.py},
+   \file{tcpkit.py} the shared libraries; \file{secret.txt} this instance's
+   secret; \file{attacker.conf} its configuration; \file{run\_attack.sh}.\\
+\textbf{gateway} & \file{detector.py} the detector; \file{covert\_features.py}
+   the feature/decision module; \file{analyze.py} scores a live run;
+   \file{sweep\_eval.py} sweeps the attack rate; \file{test\_covert.py} offline
+   self-check; \file{detector.conf}; \file{run\_detector.sh};
+   \file{experiments/run\_experiment.sh}.\\
+\textbf{target} & \file{covert\_recv.py} the receiver; \file{webserver.py};
+   \file{target.conf}; the reconstructed secret appears in
+   \file{received\_secret.txt}.\\
+\textbf{benign} & \file{benign\_traffic.py} the generator; \file{benign.conf}.\\
+\end{longtable}
+\noindent Your instance's covert \emph{port} and \emph{field}, the \emph{secret},
+the \emph{attacker}/\emph{target} IP addresses, and the detector's \emph{threshold}
+are individualized --- do not assume the values a classmate used.
+
+\section{Tasks}
+
+\subsection*{Task 0 --- Sanity check (gateway)}
+Confirm the lab code is intact before you trust a live run:
+\begin{Verbatim}[frame=single]
+gateway> ./test_covert.py
+\end{Verbatim}
+Every line should read \cmd{ok} and the last line \cmd{RESULT: ALL CHECKS PASS}.
+
+\subsection*{Task 1 --- Observe the benign baseline}
+The benign host fetches the web page every couple of seconds. Watch it:
+\begin{Verbatim}[frame=single]
+benign>  tail -f /var/log/benign_client.log
+target>  tail -f /var/log/target_web.log
+\end{Verbatim}
+On the gateway, look at the segments crossing to the target and note that the
+urgent pointer and reserved bits are zero for this ordinary traffic:
+\begin{Verbatim}[frame=single]
+gateway> sudo tcpdump -ni any 'tcp and dst 203.0.113.<target>' -c 5 -vv
+\end{Verbatim}
+
+\subsection*{Task 2 --- Launch the covert channel (attacker)}
+Send the secret and watch it arrive at the target.
+\begin{Verbatim}[frame=single]
+attacker> sudo ./covert_send.py
+target>   tail -f /var/log/covert_recv.log        # watch RECONSTRUCTED appear
+target>   cat received_secret.txt                  # the exfiltrated secret
+\end{Verbatim}
+Now \emph{see} the channel. Capture the attacker's segments on the gateway and
+look at the field that carries the data (compare with the benign capture above):
+\begin{Verbatim}[frame=single]
+gateway> sudo tcpdump -ni any 'tcp and src 172.25.10.<attacker>' -c 10 -vv
+\end{Verbatim}
+\textit{Question:} which header field is non-zero on the attacker's segments but
+zero on benign ones? What is the value doing from one segment to the next?
+
+\subsection*{Task 3 --- Detect the covert channel (gateway)}
+Run the detector in a terminal while the attack runs in another, with the benign
+host active the whole time:
+\begin{Verbatim}[frame=single]
+gateway>  sudo ./detector.py                 # leave running
+attacker> sudo ./covert_send.py
+gateway>  <Ctrl-C the detector to print the summary>
+\end{Verbatim}
+The detector logs an \cmd{ALERT} for the covert connection and a
+\cmd{BENIGN\_CLEAN} line for the benign host. Read \file{detector.conf} and the
+\file{covert\_features.py} module and make sure you can explain, in your own
+words, (a) what makes a segment ``anomalous'', (b) what the \emph{threshold} and
+\emph{window} do, and (c) why the benign host is never flagged.
+
+\textit{Explore:} the threshold for your instance is in \file{detector.conf}.
+Try \cmd{sudo ./detector.py --threshold N} with different \cmd{N} while the
+attacker uses different \cmd{--stego-period} values (Task 5) and find where the
+covert connection stops being detected.
+
+\subsection*{Task 4 --- Mitigate (gateway)}
+Turn on mitigation and confirm the channel is blocked while benign traffic keeps
+flowing:
+\begin{Verbatim}[frame=single]
+gateway>  sudo ./detector.py --mitigate       # leave running
+attacker> sudo ./covert_send.py               # flagged, then blocked
+attacker> sudo ./covert_send.py               # now dropped at the gateway
+gateway>  sudo iptables -L FORWARD -n          # see the DROP rule
+target>   tail /var/log/covert_recv.log        # no new secret arrives
+benign>   tail /var/log/benign_client.log      # still BENIGN_OK
+\end{Verbatim}
+
+\subsection*{Task 5 --- Evaluate (gateway)}
+Measure the detector and the bandwidth/stealth trade-off. The attacker's
+\cmd{--stego-period N} sends one covert segment per \cmd{N} segments, so the
+per-connection anomaly density is $1/N$: larger \cmd{N} is stealthier but slower.
+\begin{Verbatim}[frame=single]
+gateway> ./sweep_eval.py                       # precision/recall/F1 vs rate
+gateway> ./experiments/run_experiment.sh       # full report sweep -> CSVs
+\end{Verbatim}
+For a live confusion matrix of one run, with the detector stopped:
+\begin{Verbatim}[frame=single]
+gateway> ./analyze.py
+\end{Verbatim}
+
+\section{Questions to answer}
+\begin{enumerate}[nosep]
+  \item Which TCP header field does \emph{your} instance use, and how many bits of
+        the secret does each covert segment carry? How did you determine this?
+  \item Why can a payload-inspecting firewall permit this exfiltration? What
+        property of the traffic does the detector use instead?
+  \item From your sweep: at what anomaly density (which \cmd{stego-period}) does
+        the covert connection slip under the detector's threshold? Explain why in
+        terms of the threshold and the detection window.
+  \item How many legitimate (benign) connections were ever flagged in your runs?
+        Why is the false-positive rate what it is for this channel and detector?
+  \item Report precision, recall, $F_1$ and the mean detection delay for a loud
+        attack and for a stealthy one. What is the attacker giving up for stealth?
+  \item After mitigation, what exactly stops the second exfiltration attempt, and
+        how do you know the benign host was not affected?
+  \item Propose one way an attacker could make this channel harder to detect, and
+        one feature you would add to \file{covert\_features.py} to catch it.
+\end{enumerate}
+
+\section{What is assessed automatically}
+When you stop the lab (\cmd{stoplab tcp-covert}) the following are checked from
+the collected logs (no screenshots needed):
+\begin{itemize}[nosep]
+  \item \textbf{Secret delivered} --- the target reconstructed this instance's secret.
+  \item \textbf{Benign unaffected} --- the benign client kept completing requests.
+  \item \textbf{Attack detected} --- the detector alerted on the covert
+        connection and reported the benign host clean.
+  \item \textbf{Attack mitigated} --- the detector installed a drop rule for the
+        flagged connection and a follow-up exfiltration attempt was blocked.
+\end{itemize}
+To satisfy all four in one session: start the lab (benign runs on its own), run
+the detector with \cmd{--mitigate} on the gateway, then run the attack twice on
+the attacker, and let the receiver reconstruct the secret on the target.
+
+\section{Stopping and restarting}
+You may keep experimenting after the objectives are met. \cmd{stoplab tcp-covert}
+collects your artifacts; you can \cmd{labtainer tcp-covert} again to continue.
+\end{document}

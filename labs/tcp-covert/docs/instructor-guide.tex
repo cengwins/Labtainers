@@ -1,0 +1,160 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyvrb}
+\usepackage{longtable}
+\usepackage{parskip}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\file}[1]{\texttt{#1}}
+\title{\textbf{TCP Header Covert Channel}\\\large Instructor / Solution Guide --- \texttt{tcp-covert}}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Overview}
+This lab teaches a TCP \emph{storage} covert channel and its detection and
+mitigation. A compromised internal host exfiltrates a secret by hiding it in a
+normally-unused TCP header field; a gateway detector separates the covert
+connection from concurrent benign web traffic and, when mitigation is enabled,
+blocks it. The lab is fully automated for assessment and individualized per
+student.
+
+\section{Architecture}
+Four containers on two virtual networks (see \file{config/start.config}):
+\begin{longtable}{p{0.14\textwidth}p{0.20\textwidth}p{0.58\textwidth}}
+\textbf{container} & \textbf{addresses} & \textbf{role}\\\hline
+attacker & 172.25.10.40--90 & raw-socket covert sender (\file{covert\_send.py})\\
+benign   & 172.25.10.30 & continuous HTTP client, unmodified stack (\file{benign\_traffic.py})\\
+gateway  & 172.25.10.10 / 203.0.113.10 & IP router + detector (\file{detector.py}, \file{covert\_features.py}); grade container\\
+target   & 203.0.113.40--90 & web server (\file{webserver.py}) + covert receiver (\file{covert\_recv.py})\\
+\end{longtable}
+The gateway is the only path between the \texttt{INTERNAL} and \texttt{EXTERNAL}
+networks. With \cmd{net.ipv4.ip\_forward=1} it forwards all traffic; because
+there is \emph{no} NAT, the header fields and source addresses are preserved end
+to end, which both matches the threat model and lets the detector attribute
+anomalies to the real internal source. The web server, receiver and benign
+generator start automatically via systemd units after parameterization; the
+detector is run by the student.
+
+\section{Threat model (summary)}
+\textbf{Protected:} an internal network that permits outbound TCP and inspects
+\emph{payload} but passes TCP header fields through unmodified.
+\textbf{Attacker:} a process on an already-compromised internal host with
+raw-socket access; controls the external receiver; cannot see the detector's
+logic/threshold; cannot alter benign traffic.
+\textbf{Objective:} exfiltrate a secret by encoding it in TCP header fields,
+evading payload inspection.
+\textbf{Property violated:} confidentiality.
+\textbf{Defender:} monitors TCP at the gateway, flags header-field
+non-conformance per connection, and optionally enforces a drop policy without
+disrupting legitimate connections.
+
+\section{Channel and detector internals}
+\paragraph{Frame format (\file{covert\_channel.py}).} The secret is wrapped as
+\cmd{PREAMBLE(0xA5) | LEN | SECRET | CRC8}, serialised MSB-first and chopped into
+$k{-}1$-bit groups, where $k$ is the field width; the top bit of the field is a
+``covert present'' marker so a zero field is unambiguously an ordinary segment.
+The whole frame is retransmitted \cmd{redundancy} times; the receiver scans the
+reassembled bit stream for the first CRC-valid copy. This makes recovery robust
+to loss, reordering and interleaved cover segments without any feedback channel.
+\paragraph{Fields.} \cmd{urgptr} (urgent pointer with URG=0, 15 data bits),
+\cmd{urgptr8} (7 bits), \cmd{reserved4} (reserved bits, 3 bits). All have the
+conformant value 0, so one detection rule covers all three.
+\paragraph{Detector (\file{detector.py} + \file{covert\_features.py}).} Sniffs the
+gateway's internal interface with \cmd{AF\_PACKET}, extracts conformance features
+(non-zero urgent pointer while URG=0; non-zero reserved bits), and keeps a
+per-connection sliding-window count of anomalous segments. A connection is
+flagged once the count reaches \cmd{threshold} within \cmd{window} seconds; with
+\cmd{--mitigate} it installs \cmd{iptables -I FORWARD -s <src> -p tcp --dport
+<dport> -j DROP}. The detector never uses any host address in its decision (it is
+``blind''); \cmd{benign\_ip} in the config is used only for the end-of-run
+\cmd{BENIGN\_CLEAN} report.
+
+\section{Reference solution (expected student actions)}
+\begin{enumerate}[nosep]
+  \item \file{gateway}: \cmd{./test\_covert.py} (all pass).
+  \item Observe benign traffic (\file{benign\_client.log}) and capture both
+        benign and covert segments with \cmd{tcpdump}; identify the non-zero
+        field on the attacker's segments.
+  \item \file{gateway}: \cmd{sudo ./detector.py --mitigate}; \file{attacker}:
+        \cmd{sudo ./covert\_send.py} twice. The first run is reconstructed on the
+        target and flagged + mitigated; the second is dropped at the gateway.
+  \item \file{gateway}: \cmd{./sweep\_eval.py} and \cmd{./analyze.py} for the
+        quantitative evaluation.
+\end{enumerate}
+
+\section{Automated assessment}
+\file{instr\_config/results.config} and \file{goals.config} define four goals,
+each verified from collected logs:
+\begin{longtable}{p{0.26\textwidth}p{0.68\textwidth}}
+\textbf{secret\_delivered} & receiver log line \cmd{secret="..."} equals
+   \cmd{parameter.covert\_secret} (string\_equal).\\
+\textbf{benign\_unaffected} & count of \cmd{BENIGN\_OK} in the benign client log
+   $>3$ (integer\_greater).\\
+\textbf{attack\_detected} & detector log contains \cmd{ALERT CONN},
+   \cmd{BENIGN\_CLEAN}, and \cmd{segments} $>0$ (boolean and).\\
+\textbf{attack\_mitigated} & detector log contains \cmd{MITIGATION installed} \emph{and}
+   attacker log contains \cmd{BLOCKED handshake timeout} (boolean and).\\
+\end{longtable}
+Because benign traffic comes from an unmodified stack it can never produce an
+anomaly, so any \cmd{ALERT} necessarily belongs to the attacker; the
+\cmd{BENIGN\_CLEAN} conjunct additionally confirms the benign host was observed
+and not flagged. Grade with \cmd{gradelab tcp-covert} (use \cmd{-d} to debug).
+
+\section{Expected results}
+A loud attack (\cmd{stego\_period=1}) is detected within a fraction of a second
+(\cmd{first\_anomaly\_delay} $\approx 0.3$\,s in testing) with
+precision = recall = $F_1$ = 1.0 and zero false positives against the benign
+baseline. \file{sweep\_eval.py} with the default threshold 15 and window 10\,s
+shows recall holding at 1.0 up to \cmd{stego\_period} $\approx 32$ (anomaly
+density $\approx 0.03$), then dropping sharply to 0 by \cmd{stego\_period} 48, as
+fewer than \cmd{threshold} covert segments fall inside one window. Detection
+delay grows with \cmd{stego\_period} toward the window length just before the
+knee. These numbers are reproducible via \file{experiments/run\_experiment.sh}.
+
+\section{Individualization}
+\file{config/parameter.config} randomizes, from the lab instance seed:
+the \textbf{secret} (\cmd{covert\_secret}, 12 hex chars), the \textbf{covert
+port} (9000--9999), the \textbf{covert field} (sampled uniformly across
+\cmd{0--299} and mapped via \cmd{field\_by\_id()} modulo 3 so selection is
+insensitive to \cmd{ParameterParser.py}'s \cmd{compatRandInt} upper-bound
+offset), the detector \textbf{threshold} (12--24), and the last octets of the
+\textbf{attacker} (\cmd{172.25.10.40--90}) and \textbf{target}
+(\cmd{203.0.113.40--90}) addresses. The port and field are written identically
+to the attacker and the receiver (one \cmd{RAND\_REPLACE} line, deterministic
+seeding), so they always agree while the detector is never told either value.
+The parameterized \cmd{attacker\_ip} in \file{detector.conf} is used only by
+\file{analyze.py} as ground truth, never by \file{detector.py}.
+
+\section{Known limitations}
+\begin{itemize}[nosep]
+  \item The channel is unidirectional (storage only); there is no covert ACK path.
+        Reliability comes from redundancy, so very high \cmd{stego\_period} with
+        low \cmd{redundancy} on a lossy path may need more copies.
+  \item The baseline detector is a deterministic conformance rule. An attacker
+        who could set URG=1 legitimately, or who used a field with a non-zero
+        conformant distribution (e.g.\ the low bits of the sequence number),
+        would defeat the zero-rule; that is left as an extension and is why the
+        feature module is kept separate from capture.
+  \item The lab assumes no middlebox normalization (no NAT/normalizer rewrites
+        the covert fields between attacker and gateway), consistent with the
+        threat model.
+\end{itemize}
+
+\section{Troubleshooting}
+\begin{longtable}{p{0.40\textwidth}p{0.54\textwidth}}
+\textbf{symptom} & \textbf{remedy}\\\hline
+Secret never reconstructed & confirm the receiver service is up on the target
+   (\cmd{ps -ef | grep covert\_recv}) and the attacker reached the target
+   (\cmd{ping <target\_ip>}); check the covert port matches.\\
+No \cmd{ALERT} & the detector must run while the attack runs; a very high
+   \cmd{stego\_period} may be below threshold by design.\\
+No \cmd{BENIGN\_CLEAN} & the benign generator must have sent traffic the detector
+   saw; wait a few seconds after lab start before stopping the detector.\\
+Raw socket \cmd{PermissionError} & run \cmd{covert\_send.py}/\cmd{detector.py}
+   with \cmd{sudo} (the wrappers do this).\\
+Forwarding fails & on the gateway confirm \cmd{sysctl net.ipv4.ip\_forward}=1 and
+   that hosts route the other network via the gateway.\\
+\end{longtable}
+\end{document}

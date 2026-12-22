@@ -1,0 +1,215 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyvrb}
+\usepackage{booktabs}
+\usepackage{parskip}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\file}[1]{\texttt{#1}}
+\title{\textbf{A Reusable Laboratory for TCP Header-Field Covert Channels:\\
+Attack, Detection, and Mitigation}}
+\author{Erencan Ceyhan (e2521342) \and Ozan Yan\i k (e2581163)}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We present a reusable Labtainers exercise in which a compromised internal host
+exfiltrates a secret through a TCP \emph{storage} covert channel---hiding data in
+normally-unused header fields of an otherwise ordinary connection---and a gateway
+detector separates the covert flow from concurrent benign traffic and blocks it.
+The attacker, detector, receiver, and traffic generator are implemented from
+scratch using only the Python standard library (raw sockets; no scapy), so the
+construction of each hidden header is visible and the whole lab is reproducible
+with one \cmd{rebuild}. The detector is a deterministic, auditable conformance
+rule over a self-contained feature module. Against a continuously-running benign
+baseline, a loud attack is detected in ${\approx}0.3$\,s with precision, recall,
+and $F_1$ of $1.0$ and zero false positives; a rate sweep quantifies exactly
+where a stealthier attacker slips beneath the detector's threshold. Four
+objectives are assessed automatically, and the channel, field, port, secret, and
+threshold are individualized per student.
+\end{abstract}
+
+\section{Introduction}
+Network boundary defenses commonly inspect the \emph{payload} of permitted
+traffic---scanning HTTP bodies, for example---while passing standard TCP header
+fields through unmodified end to end. Several header fields are not required to
+carry any particular value for a connection to function, and are rarely validated
+beyond the two endpoints. An attacker who already controls an internal host can
+therefore use such a field as a \emph{storage covert channel}, encoding data a
+segment at a time and moving it out under cover of a connection that otherwise
+looks completely ordinary. This report describes a laboratory that makes this
+channel concrete, builds a detector for it, and evaluates the detector
+quantitatively, including the attacker's bandwidth-for-stealth trade-off. The
+contribution is not a new vulnerability but a complete, reproducible, and
+automatically-assessed teaching artifact that does not overlap existing
+Labtainers exercises.
+
+\section{Security Problem}
+The confidentiality of an internal network is violated when data leaves it
+through a channel that the boundary policy does not inspect. Payload inspection
+is blind to the TCP header, and the endpoints do not police one another's
+header-field hygiene, so a field such as the urgent pointer (while the URG flag
+is clear) or the reserved bits can carry smuggled data while every byte of
+payload remains innocuous. The defender's problem is to notice the channel
+\emph{without} knowing in advance which field the attacker chose, and without
+disrupting the legitimate traffic that shares the same permitted path.
+
+\section{Threat Model}
+\textbf{Protected system:} an internal network that permits outbound TCP and
+inspects payload but passes TCP header fields through largely unmodified.
+\textbf{Attacker:} a process on an already-compromised internal host with
+raw-socket access; it can complete ordinary handshakes to an external host it
+controls and set header-field values at will, but cannot see the gateway's
+detection logic or threshold and cannot alter the benign host's traffic.
+\textbf{Objective:} exfiltrate a secret by encoding it in TCP header fields,
+avoiding payload inspection within a bounded transfer time.
+\textbf{Assumptions:} outbound TCP is permitted; no NAT or normalizer rewrites
+the covert fields between attacker and gateway; the defender does not know the
+field in advance.
+\textbf{Property:} confidentiality.
+\textbf{Defender:} monitors TCP at the gateway, flags per-connection header-field
+non-conformance, and optionally enforces a drop policy without harming
+legitimate connections.
+
+\section{Laboratory Architecture}
+Four containers span two virtual networks; the gateway is the sole path between
+them and therefore sees every outbound segment:
+\begin{Verbatim}[frame=single]
+  INTERNAL 172.25.10.0/24                    EXTERNAL 203.0.113.0/24
+  attacker .x   --\                                /--  target .y
+                  >-- gateway .10 / .10 (router+IDS) --<  (web + receiver)
+  benign   .30  --/                                \--
+\end{Verbatim}
+Forwarding is plain IP forwarding with \emph{no} NAT, so source addresses and
+the covert header fields are preserved end to end---matching the threat model and
+letting the detector attribute anomalies to the true internal source. The web
+server, covert receiver, and benign generator start automatically after
+parameterization; the student runs the detector. All configuration (addresses,
+routes, services, packages) is declared in the lab, so \cmd{rebuild tcp-covert}
+yields a working environment with no manual steps.
+
+\section{Attack Implementation}
+The sender (\file{covert\_send.py}) builds IPv4 and TCP headers by hand
+(\file{tcpkit.py}) and transmits them on a \cmd{SOCK\_RAW}/\cmd{IP\_HDRINCL}
+socket; the standard socket API cannot set the urgent pointer or reserved bits
+per segment. It completes a real TCP three-way handshake (waiting for the
+target's \cmd{SYN-ACK} and replying with \cmd{ACK}) and then sends the secret a
+few bits per segment inside the chosen field. The channel is a self-synchronising
+frame (\file{covert\_channel.py}):
+\[
+  \texttt{PREAMBLE(0xA5)}\;\|\;\texttt{LEN}\;\|\;\texttt{SECRET}\;\|\;\texttt{CRC8},
+\]
+serialised MSB-first and split into $k{-}1$-bit groups, where $k$ is the field
+width and the top bit is a ``covert present'' marker so that a zero field is
+unambiguously an ordinary segment. The whole frame is retransmitted
+\cmd{redundancy} times; the receiver (\file{covert\_recv.py}) sniffs with
+\cmd{AF\_PACKET}, pulls the marked groups out, and scans the reassembled bit
+stream for the first CRC-valid copy---so recovery survives loss, reordering, and
+interleaved cover segments with no feedback channel. Three fields are provided:
+the urgent pointer with URG=0 (\cmd{urgptr}, 15\,bits/seg), its low byte
+(\cmd{urgptr8}, 7\,bits), and the reserved bits (\cmd{reserved4}, 3\,bits); each
+has conformant value 0. A stealth knob, \cmd{stego\_period}=$N$, emits one covert
+segment per $N$ segments (the rest conformant cover), giving a per-connection
+anomaly density of $1/N$.
+
+\section{Detection and Defense}
+The detector (\file{detector.py}) sniffs the gateway's internal interface and,
+for each segment, extracts conformance features with the self-contained module
+\file{covert\_features.py}: a non-zero urgent pointer while URG=0, or non-zero
+reserved bits. Keeping features separate from capture means the same decision
+logic would run over libpcap, NFQUEUE, or an offline PCAP unchanged. The detector
+is \emph{blind}---it uses neither the covert port nor any host address in its
+decision---and watches both anomaly features at once, which between them cover
+every field variant. It maintains, per connection, a sliding-window count of
+anomalous segments; when the count reaches \cmd{threshold} within \cmd{window}
+seconds it logs an \cmd{ALERT}, and with mitigation enabled installs
+\cmd{iptables -I FORWARD -s <src> -p tcp --dport <dport> -j DROP} and logs a
+\cmd{MITIGATION} line. Because an unmodified kernel stack never violates either
+conformance rule, benign traffic is structurally incapable of producing an
+anomaly, which bounds the false-positive rate at zero for this channel.
+
+\section{Experimental Methodology}
+We ask: (i) does the detector separate the covert connection from benign traffic;
+(ii) how quickly is it detected; (iii) as the attacker lowers the covert rate to
+look less unusual, does accuracy degrade, and at what rate does it slip under the
+threshold; and (iv) what is the cost of stealth? We evaluate two ways. A live
+end-to-end run (\file{experiments/run\_experiment.sh}, Part B) exercises the real
+network path: the benign generator runs throughout, the detector runs on the
+gateway, and the attacker sends at several \cmd{stego\_period} values;
+\file{analyze.py} then scores the detector's per-connection verdicts against
+ground truth (covert = the attacker's source). A deterministic sweep
+(\file{sweep\_eval.py}) drives the \emph{same} feature/decision code over
+synthetic flows produced by the \emph{same} sender code across a range of rates,
+so the full curve is reproducible with one command and no privilege. Both compute
+TP/FP/TN/FN and the derived precision, recall, and $F_1$, plus detection delay.
+
+\section{Results}
+With the default threshold $=15$ and window $=10$\,s (segment spacing
+$0.02$\,s), a loud attack is detected after $0.28$\,s. The live run reproduces
+this: a single covert connection is flagged with detection delay $0.31$\,s while
+the benign connections are never flagged (TP$=$covert, FP$=0$,
+precision$=$recall$=F_1=1.0$). The rate sweep (Table~\ref{tab:sweep}) shows
+recall holding at $1.0$ as the attacker becomes stealthier, up to
+\cmd{stego\_period}$=32$ (anomaly density $0.031$), with detection delay rising
+toward the window length; beyond the point where fewer than \cmd{threshold}
+covert segments can fall inside one $10$\,s window ($\text{period}\gtrsim 33$),
+recall collapses to $0$. The false-positive count is $0$ throughout.
+
+\begin{table}[h]\centering
+\caption{Detector vs.\ attack rate (threshold 15, window 10\,s, field \cmd{urgptr};
+20 covert and 40 benign trials per row).}
+\label{tab:sweep}
+\begin{tabular}{rrrrrrrrr}
+\toprule
+\cmd{stego\_period} & density & TP & FP & TN & FN & precision & recall & delay(s)\\
+\midrule
+1  & 1.000 & 20 & 0 & 40 & 0 & 1.000 & 1.000 & 0.28\\
+4  & 0.250 & 20 & 0 & 40 & 0 & 1.000 & 1.000 & 1.18\\
+16 & 0.062 & 20 & 0 & 40 & 0 & 1.000 & 1.000 & 4.78\\
+32 & 0.031 & 20 & 0 & 40 & 0 & 1.000 & 1.000 & 9.58\\
+40 & 0.025 &  0 & 0 & 40 & 20 & 0.000 & 0.000 & ---\\
+64 & 0.016 &  0 & 0 & 40 & 20 & 0.000 & 0.000 & ---\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Mitigation was confirmed end to end: after \cmd{--mitigate} flagged the first
+attack, the gateway installed the FORWARD drop rule, the receiver reconstructed
+no further secret, and the benign client continued to log successful requests
+throughout.
+
+\section{Discussion and Limitations}
+The detector is deterministic and auditable, and its zero false-positive rate
+follows directly from benign conformance rather than from tuning. The attacker's
+only lever is density: lowering it defeats a fixed count-in-window threshold, but
+only by extending the transfer time and raising detection delay toward the window
+bound---so the trade-off is explicit and measurable. The knee in
+Table~\ref{tab:sweep} is sharp because the simulation uses constant spacing; real
+jitter would soften it, and a longer window or a density-based rather than
+count-based rule would push it further. The channel is unidirectional (storage
+only), with reliability from redundancy rather than acknowledgements. The main
+limitation is that the zero-rule relies on the field having a conformant value of
+zero; a field with a non-zero conformant distribution (e.g.\ sequence-number low
+bits) or legitimate URG use would evade it. Because feature extraction is a
+separate module, adding such a feature---or a statistical classifier over the same
+features---does not disturb the rest of the detector, which is the intended path
+for extension.
+
+\section{Conclusion}
+The laboratory delivers a complete attack$\rightarrow$observation$\rightarrow$
+detection$\rightarrow$defense$\rightarrow$verification workflow for a TCP
+header-field covert channel, implemented from scratch, reproducible from a clean
+build, individualized per student, and assessed automatically on four objectives.
+It gives next year's students a hands-on exercise in how confidentiality can be
+lost through protocol fields that payload inspection never examines, and in how a
+small, well-reasoned detector can recover that confidentiality while leaving
+legitimate traffic untouched.
+
+\paragraph{Reproducibility and acknowledgements.} All code uses only the Python
+standard library. The frame/CRC, header construction, detector features, and
+evaluation are the authors' own work; the Labtainers framework (NPS) provides the
+container orchestration, parameterization, and assessment mechanisms. No external
+code or captured traffic is included.
+\end{document}

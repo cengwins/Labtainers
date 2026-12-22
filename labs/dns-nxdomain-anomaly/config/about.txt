@@ -1,0 +1,1 @@
+Detect DGA malware from passive DNS NXDOMAIN replies and compare RPZ vs. firewall quarantine.

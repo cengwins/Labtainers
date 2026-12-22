@@ -1,0 +1,5 @@
+#!/bin/bash
+# Replies to the clients go back through the router.
+/usr/bin/set_default_gw.sh 172.30.20.1
+route del -host 172.17.0.1 2>/dev/null
+exit 0

@@ -86,9 +86,10 @@ def detection_metrics(rng: random.Random, K: int, trials: int):
 
     fp = tn = 0
     for _ in range(trials):
-        lengths = [sample_benign_length(rng) for _ in range(WINDOW + 40)]
-        d = detection_delay(lengths, baseline_hist)
-        if d is not None:
+        # Benign window is filled during the learning phase, as in the live lab
+        lengths = [sample_benign_length(rng) for _ in range(2 * WINDOW + 40)]
+        scores = list(score_stream(lengths, baseline_hist))
+        if any(s > THRESHOLD for s in scores[WINDOW:]):
             fp += 1
         else:
             tn += 1
@@ -166,15 +167,24 @@ def padding_overhead(K_values, pad_fixed_len=48, pad_random_range=(16, 280)):
     return results
 
 
-def benign_goodput_impact():
-    # Only flagged flows are padded; benign flows keep their original rate.
-    return {
-        "selective_defense_benign_overhead": 0.0,
-        "note": ("Only flows with anomaly_score > threshold are padded "
-                 "(see monitor/detector.py pad_length()); a benign flow "
-                 "that is never flagged keeps its original length "
-                 "distribution and goodput exactly."),
-    }
+def benign_goodput_impact(rng, trials, warm=True):
+    # Runs benign flows through the detector and pads flagged packets.
+    total = padded = bytes_in = bytes_out = 0
+    for _ in range(trials):
+        baseline_hist = learn_baseline(rng)
+        lengths = [sample_benign_length(rng) for _ in range(2 * WINDOW + 40)]
+        scores = list(score_stream(lengths, baseline_hist))
+        start = WINDOW if warm else 0
+        for L, score in zip(lengths[start:], scores[start:]):
+            total += 1
+            bytes_in += L
+            if score is not None and score > THRESHOLD:
+                padded += 1
+                bytes_out += rng.randint(16, 280)
+            else:
+                bytes_out += L
+    return {"packets": total, "padded_fraction": padded / total,
+            "byte_overhead": (bytes_out - bytes_in) / bytes_in}
 
 
 def main():
@@ -224,9 +234,13 @@ def main():
               f"{r['pad_fixed_overhead']:>+15.2%} {r['pad_random_overhead']:>+16.2%}")
 
     print("\n-- Benign goodput impact of the defense --")
-    goodput = benign_goodput_impact()
-    print(f"  selective-defense overhead on benign traffic: {goodput['selective_defense_benign_overhead']:.2%}")
-    print(f"  {goodput['note']}")
+    goodput = {
+        "warm_window": benign_goodput_impact(rng, args.trials, warm=True),
+        "new_flow": benign_goodput_impact(rng, args.trials, warm=False),
+    }
+    for name, g in goodput.items():
+        print(f"  {name:>12}: padded {g['padded_fraction']:.3%} of {g['packets']} packets, "
+              f"byte overhead {g['byte_overhead']:+.3%}")
 
     report = {
         "detection": detection_results,

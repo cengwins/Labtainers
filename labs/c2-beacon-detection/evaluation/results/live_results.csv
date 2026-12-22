@@ -1,0 +1,4 @@
+run,mode,jitter,observe_s,alerts,correct_alert,false_alerts,detection_delay_s,c2_cv,beacon_max_gap_ratio,c2_reachable_before,c2_blocked_after,mitigation_effectiveness,legit_success_before,legit_success_after,legit_latency_ms_before,legit_latency_ms_after
+1,fixed,0.0,240,1,1,0,66.7,0.2709,2.12,30/30,30/30,1.0,1.0,1.0,1.31,1.51
+1,jittered,0.3,240,1,1,0,52.2,0.1693,1.38,30/30,30/30,1.0,1.0,1.0,1.33,1.46
+1,jittered,0.5,240,1,1,0,62.4,0.2071,1.2,30/30,30/30,1.0,1.0,1.0,1.38,1.34

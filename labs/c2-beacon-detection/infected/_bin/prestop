@@ -1,0 +1,12 @@
+#!/bin/bash
+# Runs at stoplab/checkwork: can the compromised host still reach its C2 endpoint?
+trap "echo Timed out; exit" SIGTERM
+python3 - <<'PY'
+import urllib.request
+url = "http://10.77.20.SERVER_HOST:C2_PORT/poll"
+try:
+    urllib.request.urlopen(url, timeout=4)
+    print("C2_CHANNEL open")
+except Exception as exc:
+    print("C2_CHANNEL blocked (%s)" % exc.__class__.__name__)
+PY

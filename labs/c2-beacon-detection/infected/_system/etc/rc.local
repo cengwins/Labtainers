@@ -1,0 +1,5 @@
+#!/bin/bash
+#
+# infected (simulated compromised host): route everything through gateway.
+#
+/usr/bin/set_default_gw.sh 10.77.10.1

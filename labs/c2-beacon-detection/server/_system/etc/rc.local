@@ -1,0 +1,9 @@
+#!/bin/bash
+#
+# server: lab-only HTTP responder, started automatically so it is always
+# available to both benign and simulated-malicious clients.
+#
+/usr/bin/set_default_gw.sh 10.77.20.1
+touch /var/log/c2sim_requests.log
+chmod 666 /var/log/c2sim_requests.log
+nohup python3 /home/ubuntu/server.py --ports 80 C2_PORT UPDATE_PORT > /var/log/c2sim_server.log 2>&1 &

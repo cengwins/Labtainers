@@ -1,0 +1,9 @@
+#!/bin/bash
+#
+# gateway: route between INTERNAL and EXTERNAL, permissive baseline FORWARD
+# policy. The defend.sh script (run by the student) inserts the mitigation
+# rule; reset_defense.sh restores this baseline for repeat experiments.
+#
+sysctl -w net.ipv4.ip_forward=1
+iptables -F FORWARD
+iptables -P FORWARD ACCEPT

@@ -1,0 +1,5 @@
+Detect and mitigate command-and-control (C2) beaconing using network traffic timing
+analysis. Students generate fixed-interval and jittered beacons alongside benign browsing and a
+periodic (legitimate) update check, capture it
+via a network tap, compute inter-arrival timing statistics to flag suspicious beaconing,
+and apply a firewall mitigation without disrupting legitimate traffic.

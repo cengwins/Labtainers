@@ -303,18 +303,18 @@ non-zero request rate or unique-client count, i.e.\ windows in which the detecto
 could in principle fire; the remaining windows are idle gaps between the generator's
 fleet bursts and are correctly scored as true negatives. (In a clean Scenario~A run
 the longest such gap is ${\approx}25$~s---the generator's burst-then-idle cycle, not
-a fault.) An earlier Scenario~A capture showed a ${\approx}90$~s dead gap; parsing
-its pcap confirmed \emph{no} client packets on the wire during the gap---a
-client-side send stall in Scapy's first socket use, independent of the detector---
-which pre-warming the generator removes (verified: $0$ stalled exchanges in the
-reported run). Every evaluation run, including superseded and discarded ones, is
-preserved under \texttt{eval/scenarioA\_runs/} (three runs) and
-\texttt{eval/attack\_robustness/} (nine runs) with its empty-window count,
-false-positive count and discard reason, so the reported numbers can be audited
-rather than cherry-picked.
+a fault.) An earlier Scenario~A run (commit \texttt{02a04585}) had a gap of over a
+minute with no client packets in its pcap. Pre-warming the generator removed
+it ($0$ stalled exchanges in the reported run), which points to a client-side
+send stall in Scapy's first socket use rather than a detector fault.
 
-For each scenario the raw evidence is saved---the monitor pcap, the server
-\texttt{dnsmasq} log, and the detector's per-window CSV. The scorer
+For Scenarios~A and~B the raw evidence is saved: the monitor pcap, the server
+\texttt{dnsmasq} log, and the detector's per-window CSV. The three Scenario~A
+runs, including the discarded ones, are kept under \texttt{eval/scenarioA\_runs/}
+with their empty-window count, false-positive count and discard reason; the pcap
+of the first run was not kept. For the nine Scenario~C runs, the score file and
+the attacker output of each run are kept under \texttt{eval/attack\_robustness/};
+their server logs and packet captures were not saved. The scorer
 (\texttt{server/analyze.py}) replays the detector over the saved log and labels
 each $10$~s window from ground truth: a window is an \emph{attack} window if any
 forged (\texttt{02:aa}) request falls in it, otherwise \emph{benign}. Joining the
@@ -519,8 +519,8 @@ otherwise quiet network for a clean comparison; the two paced attacks were then
 repeated with the benign generator running throughout, so the pool reaches full
 utilisation as it does in Scenario~B. Each run's log was scored with the shipped
 detector and scorer; Table~\ref{tab:robust} reports whether the attack was detected,
-the detection delay, and the peak pool utilisation it reached. All nine runs are
-kept under \texttt{eval/attack\_robustness/}; none were discarded.
+the detection delay, and the peak pool utilisation it reached. The score file and attacker output of all nine runs are kept under
+\texttt{eval/attack\_robustness/}; none were discarded.
 
 \begin{table}[h]
 \centering

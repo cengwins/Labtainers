@@ -1,0 +1,6 @@
+#!/bin/bash
+# Records the current block rules when the student runs checkwork or stoplab.
+echo "=== SCAN_BLOCK chain ==="
+sudo iptables -S SCAN_BLOCK 2>&1
+echo "=== blocks.log ==="
+sudo tail -n 50 /var/log/scanlab/blocks.log 2>&1

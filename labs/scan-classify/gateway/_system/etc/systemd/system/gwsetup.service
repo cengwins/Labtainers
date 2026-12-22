@@ -1,0 +1,11 @@
+[Unit]
+Description=scan-classify gateway routing, mirroring and block chain
+After=waitparam.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gw_setup.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

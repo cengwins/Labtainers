@@ -1,0 +1,7 @@
+# Addresses that the gateway never blocks, even if the monitor asks.
+# A false alarm on one of these hosts is refused here, but it is still a
+# false alarm: it stays in the monitor's alerts.log and counts as an error.
+203.0.113.20     # client: legitimate external user
+192.168.2.10     # mgmt: internal health-check host
+192.168.1.0/24   # internal servers
+10.0.0.0/29      # monitor network

@@ -1,0 +1,1 @@
+Detect and classify horizontal, vertical and mixed port scans; block the scanner.

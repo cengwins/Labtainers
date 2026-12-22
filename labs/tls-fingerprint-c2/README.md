@@ -91,11 +91,11 @@ follows [`docs/student_guide.md`](docs/student_guide.md):
 
 ```bash
 # gateway: watch the handshakes
-sudo python3 fingerprint.py              # finds the internal interface itself
+sudo ./fingerprint.py              # finds the internal interface itself
 # workstation: start the implant
-python3 beacon.py --mode naive --count 20
+./beacon.py --mode naive --count 20
 # gateway: detect and block
-sudo python3 detector.py -m combined -b bad_ja4.txt --cv 0.20 --block
+sudo ./detector.py -m combined -b bad_ja4.txt --cv 0.20 --block
 ```
 
 Progress is checked with `checkwork tls-fingerprint-c2`.

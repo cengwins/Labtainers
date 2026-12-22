@@ -12,6 +12,8 @@
 \usepackage{listings}
 \usepackage{enumitem}
 \usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,backgrounds}
 \usepackage[hidelinks]{hyperref}
 
 \setlist{itemsep=2pt,topsep=4pt}
@@ -49,6 +51,10 @@ that reuses a legitimate TLS library, and the timing signal, which still
 catches that beacon after five handshakes, degrades as jitter grows and flags
 a legitimate periodic client at every threshold unless its destination is
 declared trusted.
+
+\medskip
+\noindent\textbf{Keywords:} TLS fingerprinting, JA3, JA4, command and control,
+beaconing, network intrusion detection, Labtainers
 \end{abstract}
 
 \section{Introduction}
@@ -126,21 +132,31 @@ while leaving legitimate encrypted traffic untouched.
 
 \begin{figure}[h]
 \centering
-\begin{lstlisting}[frame=none,basicstyle=\ttfamily\footnotesize]
- INTERNAL 172.25.1.0/24               EXTERNAL 198.51.100.0/24
-+-----------------+   +------------------+   +----------------------+
-| workstation .10 |   | gateway          |   | webserver .20        |
-| traffic_gen.py  +---+ .1  router   .1  +---+ nginx, TLS 443       |
-| beacon.py       |   | fingerprint.py   |   +----------------------+
-+-----------------+   | detector.py      |   | c2server  .30        |
-                      | iptables         |   | c2_server.py, 443    |
-                      +------------------+   +----------------------+
-\end{lstlisting}
+\begin{tikzpicture}[
+  host/.style={draw, rounded corners=2pt, align=center, minimum width=3.1cm,
+               minimum height=1.45cm, font=\footnotesize, fill=white},
+  net/.style={draw, dashed, rounded corners=4pt, inner sep=7pt},
+  lbl/.style={font=\scriptsize\itshape, text=black!70},
+  link/.style={thick}]
+\node[host] (ws) {\textbf{workstation}\\172.25.1.10\\\texttt{traffic\_gen.py}\\\texttt{beacon.py}};
+\node[host, right=1.3cm of ws, minimum height=2.1cm] (gw)
+  {\textbf{gateway}\\172.25.1.1 \,|\, 198.51.100.1\\\texttt{fingerprint.py}\\\texttt{detector.py}\\iptables / reject route};
+\node[host, right=1.3cm of gw, yshift=0.85cm] (web) {\textbf{webserver}\\198.51.100.20\\nginx, TLS 443};
+\node[host, right=1.3cm of gw, yshift=-0.85cm] (c2) {\textbf{c2server}\\198.51.100.30\\\texttt{c2\_server.py}, 443};
+\draw[link] (ws) -- (gw);
+\draw[link] (gw.east) -- ++(0.55,0) |- (web.west);
+\draw[link] (gw.east) -- ++(0.55,0) |- (c2.west);
+\begin{scope}[on background layer]
+\node[net, fit=(ws), label={[lbl]above:INTERNAL 172.25.1.0/24}] {};
+\node[net, fit=(web)(c2), label={[lbl]above:EXTERNAL 198.51.100.0/24}] {};
+\end{scope}
+\end{tikzpicture}
 \caption{Lab topology. Both directions of every flow cross the gateway.}
 \label{fig:topology}
 \end{figure}
 
-The lab consists of four containers on two Docker networks
+The lab is built on the Labtainers framework~\cite{labtainers} and consists
+of four containers on two Docker networks
 (Figure~\ref{fig:topology}). The workstation's default route is the gateway's
 internal address and both servers' default route is the gateway's external
 address (\code{LAB\_GATEWAY} in \code{start.config}), so the gateway sees, and
@@ -158,12 +174,12 @@ in the repository. The whole environment is created by \code{rebuild
 tls-fingerprint-c2} with no manual configuration.
 
 \paragraph{Automated assessment.} Six objectives are checked by the
-Labtainers assessment mechanism from logs and captured program output:
+Labtainers assessment mechanism from log files that the lab's tools and servers write:
 (1)~the C2 server logged a check-in from the workstation;
 (2)~\code{fingerprint.py} printed the expected JA4 for a supplied capture;
 (3)~the detector raised a fingerprint alert;
 (4)~the detector raised a timing alert;
-(5)~the detector installed a DROP rule for the C2 address;
+(5)~the detector installed a block for the C2 address;
 (6)~the web server kept serving the workstation.
 
 \paragraph{Parameterisation.} Each student receives a different beacon
@@ -411,8 +427,8 @@ allowlist that permits TLS only to sanctioned destinations stops every
 condition in this lab, at the cost of administrative overhead and
 usability.
 
-\paragraph{Post-quantum TLS.} Hybrid post-quantum key exchange is now enabled
-by default in major browsers, and NSA's December 2026 advisory urges an
+\paragraph{Post-quantum TLS.} Hybrid post-quantum key exchange is now
+standardised for TLS~1.3~\cite{mlkem} and is being deployed in clients, and NSA's December 2026 advisory urges an
 inventory of cryptographic dependencies, including TLS~\cite{nsa2026}. The
 same gateway parser can serve as a passive inventory tool by recording, per
 flow, whether a post-quantum group is offered. It also changes fingerprinting:
@@ -420,7 +436,57 @@ the larger ClientHello spans multiple segments (requiring reassembly), and a
 client that claims to be a modern browser without a post-quantum key share is
 itself suspicious.
 
-\paragraph{Limitations.}
+\subsection{Portability to ARM hosts}
+\label{sec:portability}
+
+Labtainers images contain x86 binaries. On an ARM host such as an Apple
+Silicon laptop they run under qemu user-mode emulation: every system call an
+x86 program makes is translated by qemu and executed by the host's ARM
+kernel. The containers and the host share that kernel, so packet capture and
+blocking still happen in the same place; what can fail is the translation of
+the request. qemu translates simple calls and the data structures it knows,
+and rejects the rest. Since peer reviewers may use such hardware, each tool's
+kernel interface was tested on an ARM host (Table~\ref{tab:portability}).
+
+\begin{table}[h]
+\centering
+\caption{Kernel interface of each tool and whether it works under qemu
+user-mode emulation (tested on an ARM host).}
+\label{tab:portability}
+\begin{tabularx}{\linewidth}{lXc}
+\toprule
+Tool & Interface used & Works \\
+\midrule
+\code{fingerprint.py}, \code{detector.py} & \code{AF\_PACKET} socket, plain \code{recv} & yes \\
+\code{tcpdump} & \code{AF\_PACKET} with a BPF filter program and a shared ring buffer & no \\
+\code{capture.py} (this lab) & same as \code{fingerprint.py}; filtering done in Python & yes \\
+\code{iptables} (legacy) & whole rule table as a large kernel structure via \code{setsockopt} & no \\
+\code{iptables} (nft) & nf\_tables over netlink & no \\
+\code{ip rule} & routing-policy change over rtnetlink & no \\
+\code{route add -host \dots{} reject} & one \code{ioctl} with a small structure (\code{rtentry}) & yes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The lab uses this to work unchanged on both architectures. Capture tasks use
+the working socket path; \code{capture.py} replaces \code{tcpdump} where
+needed. The detector tries \code{iptables} first, because a FORWARD rule can
+target exactly the (source, destination, port) triple. If that fails it
+installs a reject route for the C2 address: the gateway's routing lookup then
+returns ``unreachable'' for that host, the packet is dropped and an ICMP
+host-unreachable message is returned, so the implant fails immediately with
+\emph{No route to host} while traffic to the web server is unaffected. The
+reject route is coarser, as it blocks the destination for every internal host,
+which is equivalent in a lab with one workstation. In both cases the detector
+prints \code{BLOCKED \dots{} 198.51.100.30}, followed by the mechanism used,
+so the \code{block\_effective} objective is assessed identically on both
+architectures.
+
+The experiment script is a separate case: to collect the evaluation data on
+an ARM host it runs \code{capture.py} natively on the host inside the
+gateway's network namespace (\code{nsenter}), avoiding emulation altogether.
+
+\subsection{Limitations}
 \begin{itemize}
 \item The benign clients are Python, curl and OpenSSL; no real browser runs in
   the lab, so extension shuffling and GREASE are exercised by the parser and
@@ -429,14 +495,8 @@ itself suspicious.
   shares appear only in the supplied test capture.
 \item The timing key includes destination and SNI; an implant that rotates
   them per check-in splits its own history.
-\item On an Apple Silicon host the x86 containers run under qemu user-mode
-  emulation, which does not translate the kernel interfaces used by
-  \code{iptables} and \code{tcpdump}. The detector therefore falls back to a
-  reject route for the C2 address (\code{route add -host \dots{} reject},
-  installed with a plain \code{ioctl} that qemu does translate), and a small standard-library capture
-  tool replaces \code{tcpdump}, so every task and objective also works on
-  such hosts. This was found while developing the lab on an ARM laptop and
-  matters for peer review, where reviewers may use the same hardware.
+\item On ARM hosts the fallback block covers the C2 destination for all
+  internal hosts rather than one source (Section~\ref{sec:portability}).
 \item The \code{legit\_preserved} objective checks that the web server served
   the workstation but not the ordering relative to the block.
 \end{itemize}
@@ -454,23 +514,27 @@ documentation and the scripted evaluation are published in the course
 repository.
 
 \begin{thebibliography}{9}
-\bibitem{ja3} J.~Althouse, J.~Atkinson, J.~Atkins. \emph{JA3 -- A method for
-  profiling SSL/TLS clients}. Salesforce, 2017.
+\bibitem{ja3} J.~Althouse, J.~Atkinson, J.~Atkins, ``JA3 -- a method for
+  profiling SSL/TLS clients,'' Salesforce, 2017. [Online]. Available:
   \url{https://github.com/salesforce/ja3}
-\bibitem{ja4} FoxIO. \emph{JA4+ network fingerprinting}, 2023.
-  \url{https://github.com/FoxIO-LLC/ja4}
-\bibitem{rfc8446} E.~Rescorla. \emph{The Transport Layer Security (TLS)
-  Protocol Version 1.3}. RFC 8446, 2018.
-\bibitem{rfc8701} D.~Benjamin. \emph{Applying Generate Random Extensions And
-  Sustain Extensibility (GREASE) to TLS Extensibility}. RFC 8701, 2020.
-\bibitem{mlkem} IETF. \emph{Post-quantum hybrid ECDHE-MLKEM key agreement for
-  TLS~1.3} (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024).
+\bibitem{ja4} FoxIO, ``JA4+ network fingerprinting,'' 2023. [Online].
+  Available: \url{https://github.com/FoxIO-LLC/ja4}
+\bibitem{rfc8446} E.~Rescorla, ``The Transport Layer Security (TLS) Protocol
+  Version~1.3,'' RFC~8446, IETF, 2018. [Online]. Available:
+  \url{https://www.rfc-editor.org/rfc/rfc8446}
+\bibitem{rfc8701} D.~Benjamin, ``Applying Generate Random Extensions And
+  Sustain Extensibility (GREASE) to TLS extensibility,'' RFC~8701, IETF, 2020.
+  [Online]. Available: \url{https://www.rfc-editor.org/rfc/rfc8701}
+\bibitem{mlkem} IETF, ``Post-quantum hybrid ECDHE-MLKEM key agreement for
+  TLS~1.3,'' RFC~10024. [Online]. Available:
   \url{https://datatracker.ietf.org/doc/rfc10024/}
-\bibitem{nsa2026} National Security Agency. \emph{Immediate Actions to Push
-  Toward Post-Quantum} (PP-26-4956), December 2026.
-\bibitem{labtainers} M.~Thompson, C.~Irvine. \emph{Labtainers: a framework for
-  parameterized cybersecurity labs using containers}. Naval Postgraduate
-  School. \url{https://github.com/mfthomps/Labtainers}
+\bibitem{nsa2026} National Security Agency, ``Immediate actions to push toward
+  post-quantum,'' Cybersecurity Advisory PP-26-4956, Dec. 2026. [Online].
+  Available: \url{https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF}
+\bibitem{labtainers} M.~Thompson and C.~Irvine, ``Labtainers: a framework for
+  parameterized cybersecurity labs using containers,'' Naval Postgraduate
+  School. [Online]. Available: \url{https://github.com/mfthomps/Labtainers}
 \end{thebibliography}
+
 
 \end{document}

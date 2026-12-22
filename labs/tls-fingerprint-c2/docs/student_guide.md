@@ -62,11 +62,12 @@ the attack from the **workstation** terminal and the defense from the two
 ### Task 1 — Observe the handshakes
 
 On a **gateway** terminal, find the interface that faces the internal
-network (the one holding 172.25.1.1) and keep its name in a variable:
+network (the one holding 172.25.1.1) and keep its name in a variable. Do this
+in each gateway terminal you use:
 
 ```
 ip -o -4 addr show | grep 172.25.1.1
-LAN=$(ip -o -4 addr show | awk '/172\.25\.1\.1\// {print $2}')
+export LAN=$(ip -o -4 addr show | awk '/172\.25\.1\.1\// {print $2}')
 echo $LAN
 ```
 
@@ -78,15 +79,16 @@ sudo tcpdump -i $LAN -w /tmp/observe.pcap tcp port 443
 
 Let it run for about a minute, then stop it with Ctrl-C.
 
-> **If `tcpdump` saves no file or an empty one** (this happens when
-> Labtainers runs under x86 emulation, e.g. on an Apple Silicon Mac), use the
-> lab's own capture tool instead; it writes the same pcap format:
-> `sudo python3 capture.py $LAN /tmp/observe.pcap` (stop with Ctrl-C).
+> **If `tcpdump` fails** (for example `ioctl failed: Inappropriate ioctl for
+> device`) **or saves an empty file**, Labtainers is running under x86
+> emulation, e.g. on an Apple Silicon Mac. Use the lab's own capture tool
+> instead; it writes the same pcap format and prints how many packets it saved:
+> `sudo ./capture.py $LAN /tmp/observe.pcap` (stop with Ctrl-C).
 > Use it the same way wherever this guide says `tcpdump`. Look at a couple of
 ClientHellos:
 
 ```
-python3 fingerprint.py -r /tmp/observe.pcap -v
+./fingerprint.py -r /tmp/observe.pcap -v
 ```
 
 **Question 1.1.** List two fields in the ClientHello that differ between the
@@ -97,7 +99,7 @@ benign clients. Which clients share the same JA4, and why?
 A reference capture with one known ClientHello is provided. Run:
 
 ```
-python3 fingerprint.py -r test.pcap -v
+./fingerprint.py -r test.pcap -v
 ```
 
 **Question 2.1.** Record the JA3 and JA4 of the capture. The raw JA4 string is
@@ -105,21 +107,29 @@ printed with `-v`; explain what each of the three parts of the JA4 encodes.
 
 ### Task 3 — Attack 1: the naive beacon
 
-On the **workstation**, start the implant in its default mode:
-
-```
-python3 beacon.py --mode naive --count 8
-```
-
-On a **gateway** terminal, capture and fingerprint while the beacon runs:
+On a **gateway** terminal, start a capture in the background first:
 
 ```
 sudo tcpdump -i $LAN -w /tmp/naive.pcap tcp port 443 &
-# or: sudo python3 capture.py $LAN /tmp/naive.pcap &
-# wait for the beacon to finish, then:
-sudo pkill -INT tcpdump        # or: sudo pkill -INT -f capture.py
-python3 fingerprint.py -r /tmp/naive.pcap
+# or: sudo ./capture.py $LAN /tmp/naive.pcap &
 ```
+
+Then, on the **workstation**, start the implant in its default mode and let
+it finish its 8 check-ins:
+
+```
+./beacon.py --mode naive --count 8
+```
+
+Back on the gateway, stop the capture and fingerprint it:
+
+```
+sudo pkill -INT tcpdump        # or: sudo pkill -INT -f capture.py
+./fingerprint.py -r /tmp/naive.pcap
+```
+
+The stopped capture prints its summary after your prompt, so the terminal can
+look busy; press Enter once to get a clean prompt.
 
 Find the fingerprint that repeats for the flow to `198.51.100.30`. Put its JA3
 and JA4 on their own lines in two files, `bad_ja3.txt` and `bad_ja4.txt`.
@@ -127,24 +137,25 @@ and JA4 on their own lines in two files, `bad_ja3.txt` and `bad_ja4.txt`.
 Now run the detector against the capture:
 
 ```
-python3 detector.py -r /tmp/naive.pcap -m ja3 -b bad_ja3.txt
+./detector.py -r /tmp/naive.pcap -m ja3 -b bad_ja3.txt
 ```
 
 **Question 3.1.** Did the detector alert on the beacon? What was the reason?
 
 ### Task 4 — Attack 2: cipher shuffling
 
-On the **workstation**:
+Start a capture into `/tmp/shuffle.pcap` on the gateway as in Task 3, then on
+the **workstation**:
 
 ```
-python3 beacon.py --mode shuffle --count 8
+./beacon.py --mode shuffle --count 8
 ```
 
-Capture as before into `/tmp/shuffle.pcap`. Run the detector twice:
+Stop the capture and run the detector twice:
 
 ```
-python3 detector.py -r /tmp/shuffle.pcap -m ja3 -b bad_ja3.txt
-python3 detector.py -r /tmp/shuffle.pcap -m ja4 -b bad_ja4.txt
+./detector.py -r /tmp/shuffle.pcap -m ja3 -b bad_ja3.txt
+./detector.py -r /tmp/shuffle.pcap -m ja4 -b bad_ja4.txt
 ```
 
 **Question 4.1.** Which mode still catches the beacon, and which fails?
@@ -152,23 +163,24 @@ Explain why in terms of how JA3 and JA4 are built.
 
 ### Task 5 — Attack 3: client mimicry
 
-On the **workstation**:
+Start a capture into `/tmp/mimic.pcap` on the gateway, then on the
+**workstation**:
 
 ```
-python3 beacon.py --mode mimic --count 8
+./beacon.py --mode mimic --count 8
 ```
 
-The implant now uses the same library as the benign `requests` traffic. Capture
-into `/tmp/mimic.pcap` and try the fingerprint detector:
+The implant now uses the same library as the benign `requests` traffic. Stop
+the capture and try the fingerprint detector:
 
 ```
-python3 detector.py -r /tmp/mimic.pcap -m ja4 -b bad_ja4.txt
+./detector.py -r /tmp/mimic.pcap -m ja4 -b bad_ja4.txt
 ```
 
 It should miss the beacon. Now use timing instead:
 
 ```
-python3 detector.py -r /tmp/mimic.pcap -m timing --min 5 --cv 0.20
+./detector.py -r /tmp/mimic.pcap -m timing --min 5 --cv 0.20
 ```
 
 **Question 5.1.** Why does the fingerprint detector fail here but timing
@@ -177,19 +189,38 @@ why is it a realistic false positive?
 
 ### Task 6 — Block and verify
 
-Run the detector live, with blocking enabled, on one **gateway** terminal:
+A detector that blocks on every alert would also block the benign flow you
+found in Question 5.1, and with it a server people need. Before you turn
+blocking on, list that server as a trusted destination, which the timing check
+skips. On a **gateway** terminal:
 
 ```
-sudo python3 detector.py -m combined -b bad_ja4.txt --min 5 --cv 0.20 --block
+echo 198.51.100.20 > trusted.txt
 ```
+
+Then run the detector live, with blocking enabled:
+
+```
+sudo ./detector.py -m combined -b bad_ja4.txt -t trusted.txt --min 5 --cv 0.20 --block
+```
+
+(Try it once without `-t trusted.txt` if you like, and see what happens to
+`www.example.lab` after a minute. Undo such a block with
+`sudo route del -host 198.51.100.20 reject` or `sudo iptables -F FORWARD`.)
 
 On the **workstation**, run a beacon:
 
 ```
-python3 beacon.py --mode naive --count 20
+./beacon.py --mode naive --count 20
 ```
 
-Watch for a `BLOCKED` line naming `198.51.100.30`. The line ends with the
+The first check-in gets through; after that every attempt fails with
+`No route to host`. The beacon keeps retrying forever (`--count` counts only
+successful check-ins), so stop it with Ctrl-C once you see a few failures.
+
+Watch for a `BLOCKED` line naming `198.51.100.30` in the detector terminal
+(benign `HANDSHAKE` lines may push it up; `grep BLOCKED
+/var/log/tlslab/detector.log` finds it). The line ends with the
 mechanism that was used: `via iptables` normally, or `via reject route` when
 iptables is unavailable (x86 emulation on Apple Silicon). Show the rule on
 the gateway:
@@ -203,7 +234,7 @@ Then confirm the block is targeted. On the **workstation**:
 
 ```
 curl -k -o /dev/null -w "%{http_code}\n" https://www.example.lab/
-python3 beacon.py --mode naive --count 1
+./beacon.py --mode naive --count 1     # fails at once; Ctrl-C to stop
 ```
 
 **Question 6.1.** After the block, does the beacon still reach the c2server?
@@ -212,13 +243,30 @@ without harming the web traffic.
 
 ### Task 7 — Evasion with jitter (analysis)
 
-On the **workstation**:
+First stop the live detector (Ctrl-C) and lift the block from Task 6, or the
+beacon cannot reach its server. On the **gateway**:
 
 ```
-python3 beacon.py --mode mimic --jitter 0.6 --count 10
+sudo route del -host 198.51.100.30 reject   # if Task 6 said "via reject route"
+sudo iptables -F FORWARD                    # if Task 6 said "via iptables"
+route -n
 ```
 
-Capture and run the timing detector again.
+If `route -n` still shows a `198.51.100.30 … !H` line, run the `route del`
+command again until it answers `No such process`.
+
+Start a capture into `/tmp/jitter.pcap` as in Task 3, then on the
+**workstation**:
+
+```
+./beacon.py --mode mimic --jitter 0.6 --count 10
+```
+
+Stop the capture and run the timing detector on it:
+
+```
+./detector.py -r /tmp/jitter.pcap -m timing -t trusted.txt --min 5 --cv 0.20
+```
 
 **Question 7.1.** What happens to the detection? What does the attacker give up
 by adding this much jitter?

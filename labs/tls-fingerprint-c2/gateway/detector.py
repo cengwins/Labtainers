@@ -101,6 +101,13 @@ class Blocker:
         result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return result.returncode == 0, result.stdout.decode().strip()
 
+    def has_reject(self, table, dst):
+        for line in table.splitlines():
+            fields = line.split()
+            if len(fields) >= 4 and fields[0] == dst and "!" in fields[3]:
+                return True
+        return False
+
     def block(self, hs):
         pair = (hs.src, hs.dst, hs.dport)
         if not self.enabled or pair in self.blocked:
@@ -109,13 +116,17 @@ class Blocker:
                                "-p", "tcp", "--dport", str(hs.dport), "-j", "DROP"])
         method = "iptables"
         if not ok:
-            ok, output = self.run(["route", "add", "-host", hs.dst, "reject"])
             method = "reject route"
+            exists, table = self.run(["route", "-n"])
+            if exists and self.has_reject(table, hs.dst):
+                ok, output = True, ""
+            else:
+                ok, output = self.run(["route", "add", "-host", hs.dst, "reject"])
         if ok:
             self.blocked.add(pair)
-            print("BLOCKED %s -> %s:%d via %s" % (pair + (method,)), flush=True)
+            fingerprint.emit("detector.log", "BLOCKED %s -> %s:%d via %s" % (pair + (method,)))
         else:
-            print("BLOCK FAILED %s -> %s:%d (%s)" % (pair + (output,)), flush=True)
+            fingerprint.emit("detector.log", "BLOCK FAILED %s -> %s:%d (%s)" % (pair + (output,)))
 
 
 def main():
@@ -134,17 +145,17 @@ def main():
     detector = Detector(args.mode, load_list(args.blocklist), load_list(args.trusted),
                         args.cv, args.min, args.window)
     blocker = Blocker(args.block)
-    print("mode=%s blocklist=%d trusted=%d cv<%.2f min=%d block=%s" % (
+    fingerprint.emit("detector.log", "mode=%s blocklist=%d trusted=%d cv<%.2f min=%d block=%s" % (
         args.mode, len(detector.blocklist), len(detector.trusted_dst), args.cv, args.min,
-        "on" if args.block else "off"), flush=True)
+        "on" if args.block else "off"))
     try:
         for hs in fingerprint.handshakes_from_packets(fingerprint.packet_source(args)):
             reasons = detector.check(hs)
             if not args.quiet:
-                print("HANDSHAKE " + hs.line(), flush=True)
+                fingerprint.emit("detector.log", "HANDSHAKE " + hs.line())
             for reason in reasons:
-                print("ALERT src=%s dst=%s sni=%s ja4=%s reason=%s" % (hs.src, hs.dst, hs.sni, hs.ja4, reason),
-                      flush=True)
+                fingerprint.emit("detector.log", "ALERT src=%s dst=%s sni=%s ja4=%s reason=%s" % (
+                    hs.src, hs.dst, hs.sni, hs.ja4, reason))
             if reasons:
                 blocker.block(hs)
     except KeyboardInterrupt:

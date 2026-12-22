@@ -14,6 +14,7 @@ import argparse
 import datetime
 import fcntl
 import hashlib
+import os
 import socket
 import struct
 import sys
@@ -491,6 +492,23 @@ def add_source_arguments(parser):
                         help="address prefix used to find the internal interface")
 
 
+LAB_LOG_DIR = "/var/log/tlslab"
+
+
+def lab_log(name, text):
+    """Append a line to the lab's log, which the automated assessment reads."""
+    try:
+        with open(os.path.join(LAB_LOG_DIR, name), "a") as log:
+            log.write(text + "\n")
+    except OSError:
+        pass
+
+
+def emit(name, text):
+    print(text, flush=True)
+    lab_log(name, text)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Print JA3/JA4 fingerprints of TLS ClientHellos")
     add_source_arguments(parser)
@@ -499,7 +517,7 @@ def main():
     count = 0
     try:
         for handshake in handshakes_from_packets(packet_source(args)):
-            print(handshake.line(args.verbose), flush=True)
+            emit("fingerprint.log", handshake.line(args.verbose))
             count += 1
     except KeyboardInterrupt:
         pass

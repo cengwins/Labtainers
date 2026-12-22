@@ -81,7 +81,11 @@ Verified: in the reference runs all shuffle handshakes share one JA4
 - **5.1** Fingerprint matches benign, so only timing (low CV) catches it. The
   benign 30 s update-checker is also flagged — the realistic false positive.
 - **6.1** Beacon is dropped; `www.example.lab` still loads. The rule matches
-  only `-s 172.25.1.10 -d 198.51.100.30 --dport 443`, so other flows pass.
+  only `-s 172.25.1.10 -d 198.51.100.30 --dport 443` (or, with the reject-route
+  fallback, only the C2 address), so other flows pass. Without `-t
+  trusted.txt` the update checker's timing alert also blocks the web server
+  after about two and a half minutes: the false positive from 5.1 turning into
+  an outage, which is why Task 6 adds the trusted list first.
 - **7.1** Timing misses (CV rises above threshold). The attacker pays with a
   slower, less predictable channel.
 
@@ -97,9 +101,9 @@ Verified: in the reference runs all shuffle handshakes share one JA4
 5. `block_effective` — detector output shows `BLOCKED ... 198.51.100.30`.
 6. `legit_preserved` — nginx access log shows benign GET requests.
 
-Goals 2–5 read captured stdout of the student's `fingerprint.py`/`detector.py`
-invocations (Labtainers captures stdout of local programs automatically; the
-command parser accounts for the `python3` prefix).
+Goals 2–5 read `/var/log/tlslab/fingerprint.log` and
+`/var/log/tlslab/detector.log`, which `fingerprint.py` and `detector.py` write
+alongside their screen output.
 
 ## Parameterization
 
@@ -124,7 +128,16 @@ a plain `AF_PACKET` socket and are not affected. The fallback blocks the destina
 source pair; with one workstation the effect is the same. To clear it:
 `sudo route del -host 198.51.100.30 reject`.
 The evaluation script (`eval/run_all.sh`) captures from the host inside the
-gateway's network namespace for the same reason. If the VM clock is far off,
+gateway's network namespace for the same reason. Labtainers normally records a student's local programs through its
+`capinout` wrapper, which re-runs the command line. Every command that starts
+with `python3` is wrapped, and on qemu-emulated hosts the wrapper can stall a
+long-running program until a key is pressed. The lab therefore runs its tools
+as `./tool.py`, lists them in `gateway/_bin/ignorelocal` and
+`workstation/_bin/ignorelocal` so they are not wrapped, and has
+`fingerprint.py` and `detector.py` write their output to
+`/var/log/tlslab/*.log`, which `results.config` reads. After changing lab files, `rebuild -f tls-fingerprint-c2`:
+`tar` keeps old modification times, and a plain rebuild may keep the old
+images. If the VM clock is far off,
 Docker Hub's TLS certificate is rejected during `rebuild`; fix the clock first.
 
 - The lab uses self-signed certificates; all clients use `verify=False`. This

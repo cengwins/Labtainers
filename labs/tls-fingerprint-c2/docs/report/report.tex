@@ -414,7 +414,12 @@ telemetry and health probes. Regularity is evidence of automation, not of
 malice. Behavioural data alone cannot separate a malicious automaton from a
 benign one; that requires context, such as knowing which destinations are
 sanctioned. The trusted-destination list in the detector is the minimal form
-of that context, and it removes the update-checker false positive.
+of that context, and it removes the update-checker false positive. With blocking enabled the cost of a false positive becomes concrete:
+during an end-to-end test of the student guide, a detector started without
+the trusted list blocked the web server itself after about two and a half
+minutes, because the update checker's gaps crossed the threshold. The guide
+therefore has students add the trusted list, derived from the false positive
+they found in the previous task, before they turn blocking on.
 
 \paragraph{Further signals.} An implant that beats fingerprinting and timing
 can still be exposed by request and response size regularity (an idle
@@ -481,6 +486,18 @@ which is equivalent in a lab with one workstation. In both cases the detector
 prints \code{BLOCKED \dots{} 198.51.100.30}, followed by the mechanism used,
 so the \code{block\_effective} objective is assessed identically on both
 architectures.
+
+A second, less obvious issue came from Labtainers itself. To record
+students' work, Labtainers runs every command that starts with
+\code{python3} through a small wrapper (\code{capinout}) that re-executes
+the command line in a new shell. Under emulation this wrapper stalled
+long-running programs until a key was pressed, and the re-execution dropped
+unexported shell variables. The lab's tools are therefore run directly
+(\code{./detector.py}), listed in Labtainers' \code{ignorelocal} files so
+they are not wrapped, and \code{fingerprint.py} and \code{detector.py} write
+their output to log files that the automated assessment reads. Both changes
+behave identically on x86 hosts. With them, the full student guide was
+completed on the ARM host and all six objectives were assessed as met.
 
 The experiment script is a separate case: to collect the evaluation data on
 an ARM host it runs \code{capture.py} natively on the host inside the

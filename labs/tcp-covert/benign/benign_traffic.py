@@ -7,12 +7,11 @@ import configparser
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def load_conf(path):
-    parser = configparser.ConfigParser(allow_unnamed_section=True)
+    parser = configparser.ConfigParser()
     conf = {}
     loaded = parser.read(path, encoding="utf-8")
-    if loaded:
-        if parser.has_section(configparser.UNNAMED_SECTION):
-            conf = dict(parser[configparser.UNNAMED_SECTION])
+    if loaded and parser.has_section("benign"):
+        conf = dict(parser["benign"])
     return conf
 
 def logMessage(file, msg):
@@ -48,3 +47,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

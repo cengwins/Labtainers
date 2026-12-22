@@ -24,13 +24,18 @@ def parse_ip_packet(data):
         return None
     ver_ihl = data[0]
     ihl = (ver_ihl & 0x0F) * 4
+    if ihl < 20 or ihl > len(data):
+        return None
     (total,) = struct.unpack('!H', data[2:4])
+    if total and total < ihl:
+        return None
     proto = data[9]
     src = socket.inet_ntoa(data[12:16])
     dst = socket.inet_ntoa(data[16:20])
-    return {'ihl': ihl, 'total': total, 'proto': proto, 'src': src, 'dst': dst, 'payload': data[ihl:total] if total else data[ihl:]}
+    end = min(total, len(data)) if total else len(data)
+    return {'ihl': ihl, 'total': total, 'proto': proto, 'src': src, 'dst': dst, 'payload': data[ihl:end]}
 
-FLAG_BITS = {'flag_fin': 0x01, 'flag_syn': 0x02, 'flag_rst': 0x04, 'flag_psh': 0x08, 'flag_ack': 0x10, 'flag_urg': 0x20}
+_FLAG_BITS = {'flag_fin': 0x01, 'flag_syn': 0x02, 'flag_rst': 0x04, 'flag_psh': 0x08, 'flag_ack': 0x10, 'flag_urg': 0x20}
 
 def build_tcp_packet(src, dst, h, payload=b''):
     sport = h['sport']
@@ -41,7 +46,7 @@ def build_tcp_packet(src, dst, h, payload=b''):
     offset = h.get('offset', 5)
     data_off = (offset << 4) | (reserved & 0x0F)
     flags = 0
-    for name, bit in FLAG_BITS.items():
+    for name, bit in _FLAG_BITS.items():
         if h.get(name):
             flags |= bit
     window = h.get('window', 64240)
@@ -58,9 +63,12 @@ def parse_tcp(data):
         return None
     (sport, dport, seq, ack, data_off, flags, window, chk, urg_ptr) = struct.unpack('!HHLLBBHHH', data[:20])
     offset = (data_off >> 4) & 0x0F
+    if offset < 5 or offset * 4 > len(data):
+        return None
     reserved = data_off & 0x0F
     h = {'sport': sport, 'dport': dport, 'seq': seq, 'ack': ack, 'offset': offset, 'reserved': reserved, 'window': window, 'urg_ptr': urg_ptr, 'checksum': chk}
-    for name, bit in FLAG_BITS.items():
+    for name, bit in _FLAG_BITS.items():
         h[name] = 1 if (flags & bit) else 0
     h['payload'] = data[offset * 4:]
     return h
+

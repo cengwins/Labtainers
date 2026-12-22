@@ -1,0 +1,10 @@
+#!/bin/bash
+/usr/bin/set_default_gw.sh 203.0.113.10
+route del -host 172.17.0.1 2>/dev/null
+
+CPORT=$(grep -E '^covert_port' /home/admin/target.conf 2>/dev/null | awk -F= '{gsub(/ /,"",$2); print $2}')
+if [ -n "$CPORT" ]; then
+    iptables -A OUTPUT -p tcp --sport "$CPORT" --tcp-flags RST RST -j DROP 2>/dev/null
+fi
+exit 0
+

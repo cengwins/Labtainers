@@ -1,0 +1,5 @@
+covert channel
+tcp header
+exfiltration
+anomaly detection
+network security

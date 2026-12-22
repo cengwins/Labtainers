@@ -85,24 +85,17 @@ Four containers share one virtual LAN (\texttt{192.168.1.0/24}, gateway
 \end{itemize}
 
 \paragraph{Why \texttt{no-ping}.}
-By default \texttt{dnsmasq} sends an ICMP ping before offering an address it has not
-recently probed, to check the address is free; each such probe delays that first
-\textsc{offer} by up to $3$\,s. This is not a sustained throttle:
-\texttt{dnsmasq} rate-limits its own probes and stops pinging once it has used more
-than $60\%$ of the checks its ping-cache window allows (roughly six probes per
-$30$\,s), so the main effect is on the attack's \emph{onset} rather than its steady
-rate. We still set \texttt{no-ping} so that run timing is deterministic and the
-attack behaves as a clean fast flood from the first second---the case the detector
-is meant to catch---instead of making the results depend on ping-induced startup
-delay.
+By default, \texttt{dnsmasq} pings an address before offering it, to check that it
+is free. This delays the first few \textsc{offer}s by up to $3$\,s each. We turn
+this check off with \texttt{no-ping}, so that the attack starts at full speed and
+its timing is repeatable.
 
 \section{Threat Model}
-An unauthenticated insider on the LAN forges many client hardware addresses and
-completes full DHCP exchanges to hold leases, aiming to exhaust the pool and deny
-service to legitimate clients (violating \textbf{availability}). The defender runs
-on the server, may read the DHCP log and lease table, and receives no ground-truth
-labels; it must separate malicious from benign traffic behaviourally. See the
-technical report for the full statement.
+The attacker on the LAN forges many MAC addresses and completes DORA exchanges to
+hold leases and to exhaust the address pool. The defender (detector) runs on the
+server side and may read the DHCP log and lease table, but has no ability to look
+into ground truths to decide. Its task is to separate clients from the attacker by
+the given behavioural information.
 
 \section{Expected Attack Behaviour}
 \texttt{attack.py} (Scapy, run as root) sends full

@@ -1,0 +1,13 @@
+scan-classify -- your personal attack scenario
+=============================================
+
+These values are generated from your e-mail address and differ between students.
+
+  Vertical scan target  : 192.168.1.SCANLAB_VTARGET0
+  Horizontal scan port  : SCANLAB_HPORT   (swept across 192.168.1.1-100)
+
+The attacker address is 203.0.113.66.
+
+./run_campaign.sh basic   runs both scans for you.
+./run_campaign.sh full    additionally runs a mixed, a shuffled and a slow scan.
+./scanner.py -h           shows how to run your own scans.

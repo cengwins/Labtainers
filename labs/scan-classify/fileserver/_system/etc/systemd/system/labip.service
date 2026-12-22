@@ -1,0 +1,11 @@
+[Unit]
+Description=scan-classify: switch to the lab IP address
+Before=portd.service benignclient.service healthcheck.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lab_ip.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

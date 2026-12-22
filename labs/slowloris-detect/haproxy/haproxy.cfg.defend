@@ -1,0 +1,21 @@
+# Edge defense: reject a source that holds more than 12 concurrent connections.
+global
+    maxconn 2000
+
+defaults
+    mode tcp
+    timeout connect 5s
+    timeout client  30s
+    timeout server  30s
+
+frontend fe_http
+    bind *:LISTEN_PORT
+    stick-table type ip size 100k expire 30s store conn_cur
+    tcp-request connection track-sc0 src
+    tcp-request connection reject if { sc_conn_cur(0) gt 12 }
+    default_backend be_apache
+
+backend be_apache
+    balance roundrobin
+    server b1 172.25.3.10:LISTEN_PORT check
+    server b2 172.25.3.11:LISTEN_PORT check

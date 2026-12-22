@@ -1,0 +1,15 @@
+# Example start.config fragment for the optional HAProxy extension.
+# Do NOT replace the core start.config until the four-node lab is verified.
+#
+# NETWORK CLIENT_NET   172.25.1.0/24
+# NETWORK BACKEND_NET  172.25.3.0/24
+#
+# CONTAINER haproxy
+#   CLIENT_NET 172.25.1.10
+#   BACKEND_NET 172.25.3.1
+# CONTAINER backend1
+#   BACKEND_NET 172.25.3.10
+# CONTAINER backend2
+#   BACKEND_NET 172.25.3.11
+# CONTAINER attacker / benign-gen remain on CLIENT_NET and target 172.25.1.10:80
+# CONTAINER monitor may sit inline on CLIENT_NET or observe via TEE

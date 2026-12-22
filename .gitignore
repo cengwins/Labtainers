@@ -3,5 +3,17 @@
 *.swp
 *.pyc
 *.log
+# Reviewed course evidence for this lab (small text logs only).
+!labs/slowloris-detect/eval/saved/labtainer-2026-12-08/slowloris-detect.attacker.student-slowloris.log
+!labs/slowloris-detect/eval/saved/labtainer-2026-12-08/slowloris-detect.benign-gen.student-benign.log
+!labs/slowloris-detect/eval/saved/labtainer-2026-12-08/slowloris-detect.victim.student-mitigation.log
+!labs/slowloris-detect/eval/saved/labtainer-2026-12-16/slowloris-detect.attacker.student-slowloris.log
+!labs/slowloris-detect/eval/saved/labtainer-2026-12-16/slowloris-detect.benign-gen.student-benign.log
+!labs/slowloris-detect/eval/saved/labtainer-2026-12-16/slowloris-detect.victim.student-mitigation.log
+!labs/slowloris-detect/eval/saved/labtainer-2026-12-22-linux/slowloris-detect.attacker.student-slowloris.log
+!labs/slowloris-detect/eval/saved/labtainer-2026-12-22-linux/slowloris-detect.benign-gen.student-benign.log
+!labs/slowloris-detect/eval/saved/labtainer-2026-12-22-linux/slowloris-detect.victim.student-mitigation.log
 *.tar
 /UI/MainUI/target/
+.pdfgen/
+.tools/

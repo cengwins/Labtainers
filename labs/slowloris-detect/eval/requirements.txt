@@ -1,0 +1,7 @@
+# Author-side checks and document builds (Python 3.9+); not student images.
+parse==1.22.4
+docker==7.1.0
+Pillow==11.3.0
+python-pptx==1.0.2
+fpdf2==2.8.3
+PyMuPDF==1.26.5

@@ -1,0 +1,15 @@
+2026-12-08 16:18:49 BENIGN start phase=baseline target=172.25.0.13:18085 fast_workers=3 slow_workers=6 seconds=30
+2026-12-08 16:20:53 BENIGN done phase=baseline fast_success_rate=100.0% (1634/1634) slow_success_rate=100.0% (18/18) overall=100.0%
+2026-12-08 16:20:53 BENIGN RESULT phase=baseline verdict=OK
+2026-12-08 16:20:53 BENIGN RESULT phase=baseline fast_verdict=OK
+2026-12-08 16:20:53 BENIGN RESULT phase=baseline slow_verdict=OK
+2026-12-08 16:21:01 BENIGN start phase=during target=172.25.0.13:18085 fast_workers=3 slow_workers=6 seconds=30
+2026-12-08 16:23:08 BENIGN done phase=during fast_success_rate=25.0% (6/24) slow_success_rate=50.0% (6/12) overall=33.3%
+2026-12-08 16:23:08 BENIGN RESULT phase=during verdict=DEGRADED
+2026-12-08 16:23:08 BENIGN RESULT phase=during fast_verdict=DEGRADED
+2026-12-08 16:23:08 BENIGN RESULT phase=during slow_verdict=DEGRADED
+2026-12-08 16:23:15 BENIGN start phase=after target=172.25.0.13:18085 fast_workers=3 slow_workers=6 seconds=30
+2026-12-08 16:24:58 BENIGN done phase=after fast_success_rate=100.0% (1466/1466) slow_success_rate=66.7% (12/18) overall=99.6%
+2026-12-08 16:24:58 BENIGN RESULT phase=after verdict=OK
+2026-12-08 16:24:58 BENIGN RESULT phase=after fast_verdict=OK
+2026-12-08 16:24:58 BENIGN RESULT phase=after slow_verdict=OK

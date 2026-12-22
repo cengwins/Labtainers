@@ -1,0 +1,7 @@
+run,source,n_conn,drip_sec,phase,fast_rate,slow_rate,detected_attacker,flagged_benign,detection_delay_s,detection_evidence
+main_N40,docker_apache,40,10,during,0.0,0.0,1,0,4.0,same-run assertion and parsed delay; recovery counts were not retained
+sweep_N30,docker_apache,30,10,during,0.0,0.0,,,,during rates parsed from benign.log; detection was not remeasured
+sweep_N50,docker_apache,50,10,during,0.0,0.0,,,,during rates parsed from benign.log; detection was not remeasured
+sweep_N90,docker_apache,90,10,during,0.0,0.0,,,,during rates parsed from benign.log; detection was not remeasured
+sweep_D10,docker_apache,40,10,during,0.0,0.0,,,,during rates parsed from benign.log; detection was not remeasured
+sweep_D20,docker_apache,40,20,during,0.0,0.0,,,,during rates parsed from benign.log; detection was not remeasured

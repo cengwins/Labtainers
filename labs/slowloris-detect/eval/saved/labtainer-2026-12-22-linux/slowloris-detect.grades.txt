@@ -1,0 +1,11 @@
+Labname slowloris-detect
+
+Student: linux-check_at_example.com
+ Y -  attack_effective
+ Y -  detector_fires
+ Y -  low_false_positives
+ Y -  mitigation_restores
+ Y -  custom_code_executed
+What is automatically assessed for this lab:
+
+

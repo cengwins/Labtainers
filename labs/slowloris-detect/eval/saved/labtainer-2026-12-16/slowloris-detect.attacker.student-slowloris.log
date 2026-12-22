@@ -1,0 +1,14 @@
+2026-12-16 08:56:50 SLOWLORIS start target=172.25.0.13:18085 connections=42 drip=19s ramp=4s
+2026-12-16 08:56:50 SLOWLORIS ramp open=8/42 bytes_sent=860
+2026-12-16 08:56:54 SLOWLORIS ramp open=16/42 bytes_sent=1719
+2026-12-16 08:56:58 SLOWLORIS ramp open=24/42 bytes_sent=2582
+2026-12-16 08:57:02 SLOWLORIS ramp open=32/42 bytes_sent=3442
+2026-12-16 08:57:06 SLOWLORIS ramp open=40/42 bytes_sent=4303
+2026-12-16 08:57:10 SLOWLORIS ramp open=42/42 bytes_sent=4518
+2026-12-16 08:57:10 SLOWLORIS opened 42 sockets bytes_sent=4518
+2026-12-16 08:57:10 SLOWLORIS keep-alive drip on 42 sockets bytes_sent=4518
+2026-12-16 08:57:29 SLOWLORIS keep-alive drip on 42 sockets bytes_sent=4971
+2026-12-16 08:57:48 SLOWLORIS keep-alive drip on 42 sockets bytes_sent=5427
+2026-12-16 08:58:07 SLOWLORIS keep-alive drip on 42 sockets bytes_sent=5884
+2026-12-16 08:58:26 SLOWLORIS keep-alive drip on 40 sockets bytes_sent=7474
+2026-12-16 08:58:45 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=7604

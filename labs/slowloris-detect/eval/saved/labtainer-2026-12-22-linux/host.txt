@@ -1,0 +1,3 @@
+Linux ubuntu 6.8.0-151-generic #151-Ubuntu SMP PREEMPT_DYNAMIC Wed Nov 11 01:28:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+Ubuntu 24.04.5 LTS
+Docker version 29.1.3, build 29.1.3-0ubuntu3~24.04.2

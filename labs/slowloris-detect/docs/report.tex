@@ -1,0 +1,398 @@
+\documentclass[11pt]{article}
+\usepackage{times}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\hypersetup{pdfborder={0 0 0}}
+\textwidth 6.5in
+\textheight 8.9in
+\oddsidemargin 0in
+\evensidemargin 0in
+\topmargin -0.4in
+
+\title{Detecting the Slowloris Low-and-Slow HTTP DoS Attack:\\
+A Reusable Labtainers Laboratory}
+\author{Halil Hilmi \c{C}akanel}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present \texttt{slowloris-detect}, a Labtainers laboratory for a low-and-slow
+application-layer denial-of-service attack against Apache prefork. The attacker
+holds workers with incomplete HTTP requests. A concurrent benign generator
+includes ordinary clients and clients that are slow but do finish their
+headers, so the detector cannot treat slowness alone as proof of an attack.
+The detector runs on the victim, because a Docker bridge does not deliver
+unicast to a fourth host. When its behavioral rule matches, it enables a
+request-header timeout and a per-address connection cap, and it records that
+decision only after both controls are in place. Five automated goals check
+degradation, detection, false positives, recovery, and that the student-written
+programs ran. A separate HAProxy exercise compares a backend header timeout,
+an edge connection cap, and a backend copy of the detector. Attacks remain
+inside the laboratory.
+\end{abstract}
+
+\section{Introduction}
+Volumetric denial-of-service defenses look for a high packet or byte rate.
+Slowloris does not need that rate. It opens many TCP connections, sends an
+incomplete HTTP header, and never sends the blank line that would let the
+server finish reading the request. A prefork server parks one worker on each
+connection. When the worker pool is full, new clients fail while the attacker
+sends very little data. This is an application-layer resource exhaustion
+problem, not a new flaw in TCP \cite{slowloris,apache}.
+
+The course repository \cite{labtainers} already contains transport-layer flooding, signature
+inspection, HTTP familiarization, and address or port filtering. None of those
+labs asks a student to separate an incomplete request from a complete request
+that is merely slow, or to grade that distinction automatically. This project
+adds that laboratory. The attack program, the benign generator, and the
+detector are original course code. Apache and HAProxy are used as the services
+under study, and they are named as such.
+
+\section{Security Problem}
+The property at stake is availability: the fraction of legitimate requests
+that finish. The failure is not congestion. It is exhaustion of the
+application's concurrent workers. A filter that accepts TCP/80 cannot tell the
+attack from an ordinary client, because both are established connections to
+the same port. A useful defense has to look at connection state. How many
+connections are open from one source, how long each has stayed in the header
+phase, and whether header bytes are trickling or arriving in a burst all
+matter. Flagging every slow source would also flag a client on a poor link
+that does eventually complete the request.
+
+\section{Threat Model}
+The protected system is one Apache HTTP service using the prefork
+multiprocessing module, together with the success rate experienced by
+legitimate clients. The attacker is one unprivileged host on the same virtual
+LAN. It can open many connections and can choose how complete each request is
+and how fast the bytes arrive. Its objective is to exhaust the prefork worker
+pool so legitimate requests fail, while sending little data. It cannot spoof
+addresses, amplify traffic, or
+obtain root on the victim. The laboratory network is isolated. At the start of
+the exercise the victim uses a small worker pool and does not impose a header
+timeout, so the attack can be observed before it is stopped.
+
+The defender sees connection metadata and timing, not the attacker's intent.
+In this lab the defender's agent runs on the victim. The proposal allows
+either a shared-segment capture or a lightweight on-host agent. A Docker
+bridge does not copy unicast frames to a fourth container, so the on-host
+agent is the mechanism that can actually see the sockets. The monitor host
+remains in the topology for analysis after the logs are copied to it. The
+violated property is availability.
+
+\section{Laboratory Architecture}
+Four graded containers share \texttt{SLNET}, 172.25.0.0/24. The attacker runs
+the Slowloris client. The benign generator runs fast and honest-slow clients.
+The victim runs Apache and the detector. The monitor runs the offline summary
+script. Host octets and the HTTP port are drawn per student. The port is in
+18080--18090 rather than a fixed port 80, so a solution cannot depend on one
+address or one port.
+
+An optional extension adds HAProxy on the same client LAN and on a backend
+network, 172.25.3.0/24. Two or three prefork backends sit on that network.
+Clients of the extension reach the backends only through the proxy. The proxy
+is in TCP mode, so it does not complete HTTP requests on behalf of the
+backends. Core goals do not read the proxy.
+
+\includegraphics[width=\linewidth]{figures/topology.png}
+
+Figure 1. The core lab uses a victim-side sensor and a separate host for
+offline analysis. The optional proxy cluster is outside this diagram.
+
+\section{Attack and Benign Traffic}
+\texttt{slowloris.py} is socket code written for the lab. It opens
+\texttt{NUM\_CONNECTIONS} connections in batches, sends an incomplete header,
+and never sends the blank line. A further header line is written every
+\texttt{DRIP\_INTERVAL} seconds. Sockets the server closes are reopened. Both
+quantities, plus a ramp interval, are replaced per student. The program
+contacts only the victim address that parameterization writes into it.
+
+\texttt{clients.py} is the legitimate population. Three fast workers send
+complete requests. Six honest-slow workers send a complete request slowly:
+five header lines about 1.5 seconds apart, then a blank line on its own TCP
+segment. The header therefore stays incomplete for about 7.5 seconds and is
+often split across packets. A phase lasts 30 seconds. The generator records
+fast and slow success counts and emits a verdict only after at least 10 fast
+and 6 slow attempts. Fewer attempts are marked \texttt{INSUFFICIENT} and do
+not satisfy the graded strings. The combined success rate is \texttt{OK} at
+60 percent or above and \texttt{DEGRADED} below that. Fast and slow verdicts
+are recorded separately, because a large fast population could otherwise hide
+a failing slow population in the average. The during-phase must be recorded
+before the detector starts, because the detector turns on the defense when it
+flags a source.
+
+\section{Detection and Defense}
+\texttt{detector.py} sniffs the interface that owns the victim address. It
+reassembles each flow until it sees the header blank line, including the case
+where that blank line is split across packets. For each source it counts
+incomplete flows older than \texttt{slow\_seconds}, the mean header byte rate
+of those flows, and how many requests have completed. A source is
+\texttt{DETECTED} only when the aged incomplete count reaches
+\texttt{conc\_threshold} and, when a rate limit is configured, the mean rate
+is at or below \texttt{max\_byte\_rate}. A fast incomplete flood is therefore
+not labeled Slowloris. A source that has completed a request and stays under
+the concurrency threshold is \texttt{BENIGN}. Silence produces no label.
+
+The shipped thresholds are themselves parameters: concurrency 8--20, age 2--4
+seconds, and maximum rate 30--80 bytes per second. The student may override
+them in \texttt{detector.conf}. The configured concurrency range is above
+the six honest-slow workers. That is a design choice, not a guarantee for
+every client mix or timing. The known role of an address is written into
+the log for grading. It is not the condition that turns on the defense. Any
+source the rule marks \texttt{DETECTED} receives the same response.
+
+Parked attack sockets may send nothing for many seconds. A detector started
+after the during-phase measurement would otherwise see an idle flow. The agent
+therefore reads established sockets from \texttt{/proc/net/tcp}. Those seeded
+flows are timestamped when the detector records them. The reported detection
+delay is the time from that timestamp, or from the first sniffed packet, until
+the decision. It is not the time since the attacker opened the first socket,
+and the log says which origin was used. A decision later than 60 seconds is
+outside the documented window and does not satisfy the detection goal.
+
+The defense uses \texttt{mod\_reqtimeout} \cite{apache} with \texttt{header=12-25,MinRate=1}
+and an iptables \texttt{connlimit} of 12 on the service port. Twelve sits
+above the nine legitimate sockets from the benign host and below the 28
+workers and the smallest attack size. The header budget is longer than the
+7.5 seconds an honest-slow client needs. \texttt{MinRate=1} avoids cutting a
+client only because its byte rate is low. The agent writes
+\texttt{MITIGATION\_VERIFIED} only after the module is enabled, the
+enabled configuration contains that header budget, the restart succeeded,
+the iptables rule is present and the local listener accepts a connection.
+These are configuration and readiness checks, not proof of successful
+requests. The recovery phase measures that separately. A failed activation
+can retry after 15 seconds if the detection persists.
+
+For grading, the latest baseline starts an attempt lasting at most one hour.
+The instructor hook checks the phase order, target, file stem, sample counts
+and recorded verdicts. It matches the window to the actual decision and
+requires a verification in the current detector summary before recovery
+starts. These checks assume a shared container clock and unaltered logs.
+The stem identifies a student instance, not a retry.
+
+\section{Experimental Methodology}
+The questions follow the proposal. Q1 asks whether the detector separates
+Slowloris from honest-slow clients. Q2 asks for detection delay, with the
+definition above. Q3 asks for legitimate success before, during, and after
+mitigation. Q4 asks how the during-phase changes with attack size and drip
+interval. Q5 asks how often the detector flags benign sources.
+Q6, the extension, asks whether an edge cap, a backend header timeout, and a
+backend copy of \texttt{detector.py} restore access through an L4 proxy.
+
+Metrics are fast and slow success counts, detection delay and its origin,
+worker state where a status page answered, and a source-level confusion
+matrix. True positive means the attacker role was detected. False positive
+means the benign role was detected. True negative means the benign role was
+labeled benign and not detected. False negative means the attacker role was
+not detected. Precision, recall, and F1 are computed only when a detector log
+has usable decisions. A missing, empty or stale log is unknown, not a false negative. These are
+source-level decisions. They are not the same quantity as the fraction of
+client requests that succeed.
+
+The evidence sets below are not interchangeable.
+\texttt{eval/results\_docker.csv} records a Docker integration against prefork
+Apache with 28 workers. During-phase rates and detection delay were parsed
+from the same 22 December run. Recovery counts from that process were not
+written to the CSV, so this report does not quote them. The earlier CSV,
+kept as \texttt{eval/results\_docker\_retained\_before\_delay\_sweep.csv},
+had delay only on the \(N{=}40\) row.
+\texttt{eval/saved/labtainer-2026-12-16/} holds the artifacts
+\texttt{checkwork} collected and graded on 16 December for \texttt{student@example.com}.
+Labtainers wrote the archive and passed all five goals then in use, including
+\texttt{MITIGATION\_VERIFIED}. That host was macOS with Docker Desktop, not
+the course Linux VM. An earlier bundle,
+\texttt{eval/saved/labtainer-2026-12-08/}, was assembled by hand and graded
+under \texttt{MITIGATION\_ON}. Its counts illustrate partial recovery.
+
+\includegraphics[width=\linewidth]{figures/docker-during-availability.png}
+
+Figure 2. During-phase success in the six Docker records. Both groups
+recorded 0 percent.
+
+\includegraphics[width=\linewidth]{figures/docker-detection-delay.png}
+
+Figure 3. Detection delay on the same six Docker records. The clock starts
+when the detector seeds sockets that are already open.
+
+\section{Results}
+\includegraphics[width=\linewidth]{figures/labtainer-availability.png}
+
+Figure 4. Completed requests and success rates from the 16 December
+Labtainers log. The denominators differ between measurement windows.
+
+On the 16 December Labtainers instance the victim was 172.25.0.13, the
+service port was 18085, the attack size was 42, the drip was 19 seconds, and
+the shipped detector used concurrency 17 and an age of 4 seconds. Baseline
+success was 100 percent fast (1664/1664) and 100 percent honest-slow (18/18).
+During the attack, before the detector started, fast success was 0 percent
+(0/18) and honest-slow success was 0 percent (0/6), so the verdict was
+\texttt{DEGRADED}. The summary then records a start line, 42 seeded sockets,
+a detection of \texttt{role=attacker} with \texttt{detection\_delay=4.0s},
+\texttt{origin=seeded}, and \texttt{detection\_within\_window=yes}. It later
+records \texttt{BENIGN role=benign}. No line detects the benign role. After
+mitigation, fast success was 100 percent (1407/1407) and honest-slow success
+was 100 percent (18/18). For this single source-level outcome, TP is 1, FP
+is 0, TN is 1, and FN is 0. Precision, recall and F1 are each 1.00.
+The source-level false-positive rate is FP/(FP+TN) = 0/1, not 0/18:
+both legitimate groups shared one address. Equal success rates do not
+imply equal throughput. The client log drops from 42 open sockets to 12,
+but socket counts do not measure busy Apache workers. Core worker
+utilization was not retained.
+
+The 8 December logs, for the same seed, are the case where recovery is only
+partial. After mitigation, honest-slow success was 66.7 percent (12/18),
+which passes 60 percent and is not the baseline. That after phase began one
+second after the old mitigation marker. Overlap with the Apache restart
+is plausible but unconfirmed. No packet capture was retained. The benign host holds
+six slow and three fast sockets, nine in all, and the cap is twelve, so the
+cap does not by itself explain a loss confined to the slow class. A passing
+slow verdict is not full restoration. The 16 December after phase started
+once the listener was back, and both classes returned to 100 percent.
+
+All six Docker records report zero success for both groups. Only the
+size-40 condition includes both intervals. Each row also records a seeded
+detection of the attacker: 4.0 s on five rows and 3.9 s at \(N{=}50\).
+The benign label was not remeasured on the sweep rows, because the
+during-phase clients had already stopped. The retained low-threshold
+summary is \texttt{eval/docker\_low\_threshold.summary}.
+\texttt{eval/results\_fp.csv} records four further Docker conditions on
+the same single benign address. With threshold 12 and age 3 s, honest-slow
+traffic alone was labeled benign and not detected. The mixed attack was
+detected in 4.0 s and the benign source was not flagged. Threshold 4
+flagged the honest-slow source. Age 12 s still detected the mixed attack,
+at 12.0 s. That is one benign address under four conditions, not a
+population rate. The graded Labtainers summary remains the one-source
+FPR of 0/1. The delay values sit near the 3 s age threshold because the
+clock starts at seed time. They do not show a trend with \(N\) or drip.
+
+For Q6, an open TCP proxy \cite{haproxy} in front of two 28-worker backends, with 80 attack
+connections, accepted 0 of 10 probes and both status pages timed out. Enabling
+only the backend header timeout restored 10 of 10 probes, with 13 busy
+workers on each backend. The edge stick-table cap of 12, with the backend
+timeout removed, also restored 10 of 10 probes, with 1 busy worker on each
+backend. These snapshots correspond to 13/28 (46.4 percent) and 1/28
+(3.6 percent) busy workers per backend, not time averages. The
+comparison uses two backends, one attack size, and ten probes. It does not
+include the third backend. The earlier three-row table is unchanged in
+\texttt{eval/results\_haproxy.csv}. A later run started
+\texttt{detector.py} on both backends behind the same open proxy, with
+\(N{=}80\). HAProxy presented \texttt{172.25.3.1} as the client address.
+Each backend flagged that source in 4.0 s, wrote
+\texttt{MITIGATION\_VERIFIED}, and then accepted 10 of 10 probes, with 13
+busy workers on each backend
+(\texttt{eval/results\_haproxy\_detector.csv}). That busy count matches
+the timeout-only row, not the edge-cap row. This seed's laboratory proxy did start, with
+leastconn and the two backends above, on port 18085. That is a startup
+check, not a new probe table. Separately, 40 ordinary health requests
+succeeded across eight proxy configurations with isolated HTTP stubs
+(\texttt{eval/PROXY\_HEALTH.md}). They verify routing, not protection under load.
+
+After the December collection we revised the grader. Replaying the saved
+logs and the local archive with the new checks passed all five goals.
+Negative fixtures reject
+a false positive, a late detection, a missing attacker, a reversed phase
+order, a thin sample, a failed mitigation, a partial recovery, and an empty
+submission.
+
+\section{Discussion and Limitations}
+The laboratory is specific to prefork Apache and cleartext HTTP. Event-driven
+servers and TLS terminators change both the resource that is exhausted and
+what an on-host agent can read. One attacker address is assumed. The
+false-positive result is one benign address, measured under four Docker
+conditions and one graded Labtainers run, not a population study. Detection
+delay for the usual student order, detector started after the attack, is
+decision latency after the sensor records existing sockets. Teaching that
+number as time since the first attack connection would be wrong.
+
+A defense that restarts Apache can pass a 60 percent rule while dropping
+requests that were open during the restart. The 8 December logs are
+consistent with that explanation. Instructors should read the slow
+count, not treat \texttt{OK} as a return to baseline.
+
+Docker during-phase zeros and the two Labtainers runs were collected under
+different timing. The 22 December Docker sweep kept the attack in place,
+measured the during phase, then started the detector. The 16 December archive is the
+graded before, during, and after record. HAProxy's first startup on that
+run aborted: the safety check spelled the parameter tokens, Labtainers
+replaced every copy, and the check then matched a correct file. The check
+now requires a numeric bind and a listening socket. On this host the
+generated file passed \texttt{haproxy -c} and the process listened on 18085.
+A live grade of the extension is not a core goal. The probe counts were not
+repeated.
+
+Parameter draws are reproducible for a seed. They are not multiples of five.
+Labtainers' integer helper adds one to the configured upper bound, so the
+lab sets that field one less than the inclusive maximum documented for
+students. Connection counts therefore fall in 30 through 90. Host octets
+use disjoint bands, and the proxy enums use the same compensation so that
+balance IDs stay in 0 or 1 and backend counts stay in 2 or 3. Across 1,000
+offline framework seeds, addresses were distinct within each topology and
+all four proxy combinations occurred. This is not 1,000 live trials.
+Replaying an old record does not imply that a new draw reproduces its port
+or addresses after the bounds changed.
+
+\section{Reproducibility}
+Another student should be able to obtain the laboratory and run it without
+asking the authors for a private fix. The files required for that are the
+container definitions, \texttt{start.config}, \texttt{parameter.config}, the
+three student programs, the goal files, and the two guides. Generated
+archives, \texttt{.pydeps}, editor caches, and the macOS path adjustments
+under \texttt{scripts/labtainer-student} and
+\texttt{scripts/labtainer-instructor} are not part of the laboratory.
+
+On a Linux Labtainers host the intended sequence is \texttt{rebuild -f
+slowloris-detect}, then \texttt{labtainer slowloris-detect}, then the order
+in the student manual, then \texttt{checkwork} and \texttt{stoplab} on the
+host. The offline test \texttt{eval/verify\_local.sh} checks structure,
+seeds, and negative grades. It does not boot the lab. The 16 December run
+did boot the lab: GNU tar 1.35 built the images, the eight containers
+started, and one \texttt{checkwork} invocation collected the archive and
+printed five yes grades. That host was macOS. Docker Desktop still required
+a stderr filter for its platform warning, and the terminal programs
+Labtainers launches are stubs on this machine. Those limits are in
+\texttt{eval/VERIFY\_LINUX.md}. A network-disabled Linux grader subsequently
+processed an existing archive, not a fresh collection. The revised detector
+and assessment have not been tested end to end on a clean Linux course VM.
+
+\section{Conclusion}
+\texttt{slowloris-detect} gives a future student a prefork victim, a custom
+incomplete-request client, a concurrent honest-slow population, and a
+connection-state detector that must not treat slowness as sufficient. The
+defense is a header timeout and a per-address cap, recorded only when both
+are in place. Automated goals fail closed on missing, reordered, late, or
+false-positive evidence. The retained measurements support a saturation
+result for a full worker pool, recovery on the graded Labtainers instance,
+an earlier after-phase that passed with 66.7 percent honest-slow success,
+a one-address false-positive check under four Docker conditions, a
+seeded delay near 4 s on six Docker intensity rows, and a two-backend
+comparison of edge, timeout, and backend-detector controls. Within those
+limits, the laboratory is a reusable teaching exercise for
+application-layer availability.
+
+\section*{Ethics and attribution}
+All attacks run only inside the isolated laboratory and only against the
+laboratory victim. External systems are out of scope. The Slowloris attack
+pattern is prior work and is acknowledged as background. The laboratory
+client, benign generator, detector, assessment, and evaluation scripts were
+written for this course. Apache, HAProxy, and Labtainers are existing
+projects and are used under their own licenses. The author of this
+laboratory is Halil Hilmi \c{C}akanel.
+
+\begin{thebibliography}{9}
+\bibitem{labtainers}
+Naval Postgraduate School, \emph{Labtainers}, framework and designer documentation.
+\url{https://nps.edu/web/c3o/labtainers}
+\bibitem{apache}
+Apache Software Foundation, \emph{Apache HTTP Server 2.4}, prefork and request timeouts.
+\url{https://httpd.apache.org/docs/2.4/mod/prefork.html}
+\url{https://httpd.apache.org/docs/2.4/mod/mod_reqtimeout.html}
+\bibitem{haproxy}
+HAProxy Project, \emph{HAProxy 2.0 Configuration Manual}, stick tables and
+TCP connection rules. \url{https://docs.haproxy.org/2.0/configuration.html}
+\bibitem{slowloris}
+Apache Software Foundation, \emph{Security Tips}, denial-of-service protection.
+\url{https://httpd.apache.org/docs/2.4/misc/security_tips.html}
+\end{thebibliography}
+
+\end{document}

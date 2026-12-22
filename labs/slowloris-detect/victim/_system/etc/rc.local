@@ -1,0 +1,3 @@
+#!/bin/bash
+# One LAN. Victim, attacker, and benign-gen share SLNET, so no extra route.
+exit 0

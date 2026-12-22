@@ -1,0 +1,28 @@
+2026-12-22 08:53:06 SLOWLORIS start target=172.25.0.31:18086 connections=79 drip=10s ramp=2s
+2026-12-22 08:53:06 SLOWLORIS ramp open=15/79 bytes_sent=1611
+2026-12-22 08:53:08 SLOWLORIS ramp open=30/79 bytes_sent=3221
+2026-12-22 08:53:10 SLOWLORIS ramp open=45/79 bytes_sent=4830
+2026-12-22 08:53:12 SLOWLORIS ramp open=60/79 bytes_sent=6441
+2026-12-22 08:53:14 SLOWLORIS ramp open=75/79 bytes_sent=8051
+2026-12-22 08:53:16 SLOWLORIS ramp open=79/79 bytes_sent=8481
+2026-12-22 08:53:16 SLOWLORIS opened 79 sockets bytes_sent=8481
+2026-12-22 08:53:16 SLOWLORIS keep-alive drip on 79 sockets bytes_sent=8481
+2026-12-22 08:53:26 SLOWLORIS keep-alive drip on 79 sockets bytes_sent=9331
+2026-12-22 08:53:36 SLOWLORIS keep-alive drip on 79 sockets bytes_sent=10187
+2026-12-22 08:53:46 SLOWLORIS keep-alive drip on 79 sockets bytes_sent=11040
+2026-12-22 08:53:56 SLOWLORIS keep-alive drip on 79 sockets bytes_sent=11894
+2026-12-22 08:54:06 SLOWLORIS keep-alive drip on 40 sockets bytes_sent=13485
+2026-12-22 08:54:16 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=13617
+2026-12-22 08:54:26 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=13748
+2026-12-22 08:54:36 SLOWLORIS keep-alive drip on 24 sockets bytes_sent=15167
+2026-12-22 08:54:46 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=15298
+2026-12-22 08:54:56 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=15429
+2026-12-22 08:55:06 SLOWLORIS keep-alive drip on 24 sockets bytes_sent=16845
+2026-12-22 08:55:16 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=16973
+2026-12-22 08:55:26 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=17104
+2026-12-22 08:55:36 SLOWLORIS keep-alive drip on 24 sockets bytes_sent=18524
+2026-12-22 08:55:46 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=18652
+2026-12-22 08:55:56 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=18782
+2026-12-22 08:56:06 SLOWLORIS keep-alive drip on 24 sockets bytes_sent=20201
+2026-12-22 08:56:16 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=20330
+2026-12-22 08:56:26 SLOWLORIS keep-alive drip on 12 sockets bytes_sent=20461

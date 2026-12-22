@@ -1,0 +1,6 @@
+
+2026-12-16 08:57:44 DETECTOR start watching victim=172.25.0.13:18085 iface=eth0 conc_threshold=17 slow_seconds=4s
+2026-12-16 08:57:44 DETECTOR seeded 42 established sockets
+2026-12-16 08:57:48 DETECTOR DETECTED SLOWLORIS role=attacker src=172.25.0.44 slow_open_conns=42 conc_threshold=17 slow_seconds=4s detection_delay=4.0s origin=seeded detection_within_window=yes
+2026-12-16 08:57:49 DETECTOR MITIGATION_VERIFIED port=18085 cap=12
+2026-12-16 08:57:51 DETECTOR BENIGN role=benign src=172.25.0.112 completed_conns=6 slow_open_conns=0

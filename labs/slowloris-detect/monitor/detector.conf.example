@@ -1,0 +1,9 @@
+# Copy to /home/ubuntu/detector.conf. Choose values from MEASURE lines.
+# conc_threshold sits above the benign aged_incomplete count and at or
+# below the attacker's.
+# slow_seconds is shorter than an honest-slow request.
+# max_byte_rate is above the attacker's byte_rate and below a fast flood.
+#
+# conc_threshold=
+# slow_seconds=
+# max_byte_rate=

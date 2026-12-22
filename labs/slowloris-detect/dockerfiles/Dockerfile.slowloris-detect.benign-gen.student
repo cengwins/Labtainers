@@ -1,6 +1,5 @@
 #
-# benign-gen: generates ordinary fast requests plus some slow-but-legitimate
-# clients, to give the detector an honest-slow population to avoid flagging.
+# benign-gen: concurrent fast + honest-slow HTTP clients.
 #
 ARG registry
 FROM $registry/labtainer.network2
@@ -12,9 +11,8 @@ ARG password
 ARG apt_source
 ENV APT_SOURCE $apt_source
 RUN /usr/bin/apt-source.sh
-RUN apt-get update && apt-get install -y --no-install-recommends python3
-#
-# Install the system files found in the _system directory
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 net-tools iproute2
 #
 ADD $labdir/$imagedir/sys_tar/sys.tar /
 ADD $labdir/sys_$lab.tar.gz /

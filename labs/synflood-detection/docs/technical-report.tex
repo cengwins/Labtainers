@@ -129,11 +129,11 @@ For three workloads we repeated one trial with the same schedule and seed while 
 \begin{center}\includegraphics[width=.94\linewidth]{figures/overhead.pdf}\par{\small Figure 4. CPU time and peak resident memory with and without live detection.}\end{center}
 Live detection added 0.43--1.77 CPU seconds per run. Peak memory changed by $-92$ to $+4{,}488$ KiB. The largest observed memory increase occurred in the steady 200 SYN/s case. One pair per workload on a shared host gives only a rough estimate of these costs.
 \section{Mitigation and service availability}
-The detector flags unusual traffic at the service level. An operator then identifies the source and applies a firewall rule that blocks new SYN packets from that source. In a separate demonstration, the firewall counter recorded \DemoBlocked\ blocked SYN packets while all 60 legitimate HTTP requests succeeded. After removing the rule, we verified that the service was still reachable.
+The monitor flags a service anomaly. An operator selects a source to filter. The original demonstration blocked \DemoBlocked\ SYN packets and the 22 December validation blocked 811. Each run served all 60 legitimate requests and confirmed reachability after cleanup.
 \section{Defense trial with a service outage}
-In the main study SYN cookies kept the server available, so we could not measure what a defense restores. We therefore added a 40-second trial with SYN cookies off. The server's queue then holds only a few unfinished connections. The client sends four requests per second and a burst of 100 per second before the attack, which runs at 200 SYN/s for 20 seconds. The monitor passes the outcomes for each source to a rule that the student writes, and blocks the source the rule selects.
+The main study observed no outage with SYN cookies enabled. We therefore measured service recovery separately in five 40-second trials without SYN cookies. The monitor evaluated a per-source decision rule. The reference rule supplied the benchmark for grading.
 
-We ran five trials with the reference rule. It ignored the burst and blocked the attacker 2.6--3.2 seconds after onset. None of the 48 requests sent between 0.5 seconds after onset and the block succeeded. The last failed request started about 6.0 seconds after onset. From six seconds after the block until the attack ended, all 222 requests succeeded. A rule based only on the attempt rate blocked the legitimate client during its burst and failed the assessment.
+The reference rule preserved the legitimate burst and intervened 2.63--3.25 seconds after onset. From 0.5 seconds after onset until intervention, none of 48 requests succeeded. From six seconds after intervention until the end of the event, all 222 succeeded. These windows exclude the transition. A rate-only rule blocked the client and failed. A fraction-only rule passed once despite ambiguous evidence, so a passing grade alone cannot establish that the rule generalizes.
 \section{Automated assessment}
 The Labtainers \texttt{checkwork} command evaluates five objectives. A validation script checks the configured port and seed, then recalculates each result from the saved packet capture.
 
@@ -152,7 +152,7 @@ In a separate test, the grader rejected all five objectives when the required ev
 \section{Reproducibility of the study}
 The original local Labtainers validation [5] removed the four project containers and images but retained the base image and Docker cache. All \UnitTestCount\ local tests passed. We checked connectivity after restart and reused saved evidence for the grading check.
 
-On 22 December 2026 we cloned the repository on a separate Ubuntu 24.04 host and built revision \texttt{333fd1d} without the Docker cache. All 49 source tests, the network checks and the demonstration passed. The grader rejected all five objectives without evidence and passed all five with newly generated evidence. We did not repeat the 60 study trials on this host.
+On 22 December, a fresh Ubuntu 24.04 checkout of \texttt{333fd1d} built without the Docker cache. All 49 source tests passed. The grader rejected all five goals without evidence and accepted all five with fresh evidence from the reference rule. The original 60 study trials were separate.
 \section{Operational context}
 A campus registration service may receive a sudden rise in genuine connections. A rate alarm alone cannot tell an operator whether those connections succeeded. The handshake measure supplies that context, although a monitor that sees only one direction of traffic may mistake missing observations for failed connections.
 

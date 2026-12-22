@@ -6,11 +6,11 @@ This four-container Labtainers study compares two ways to distinguish a surge in
 
 On 22 December 2026 we cloned the repository on an Ubuntu 24.04 host and built revision `333fd1d` without the Docker cache. All 49 source tests, the network checks and the demonstration passed. `checkwork` rejected all five objectives without evidence and passed all five with newly generated evidence, using the reference rule. The results are in [clean-checkout-validation.json](data/clean-checkout-validation.json).
 
-The 60 study trials come from the original December measurements and were not repeated.
+The 60 original study trials were not repeated. The original demonstration counted 838 blocked packets and the 22 December run counted 811. Both served 60 of 60 HTTP requests. The recorded five-goal pass used the reference solution. The starter exercise intentionally leaves the student rule unfinished.
 
 ## Student defense task
 
-Students complete `student_rule.py` on the monitor. A 40-second trial turns SYN cookies off, so the attack causes a real outage, and checks whether the rule restores service. In five trials with the reference rule, all 222 requests in the recovery period succeeded while the attack continued. See [defense-trials.json](data/defense-trials.json), which also records an unfinished rule and two flawed ones.
+Students complete `student_rule.py` on the monitor. A 40-second trial turns SYN cookies off, so the attack causes a real outage, and checks whether the rule restores service. In five trials with the reference rule, all 222 requests in the recovery period succeeded while the attack continued. See [defense-trials.json](data/defense-trials.json), which also records an unfinished rule and two alternative rules. The rate-only rule failed. The fraction-only rule passed once despite an ambiguous choice, so the instructor guide also calls for a justification.
 
 After updating the lab files, build with `rebuild synflood-detection -f`.
 

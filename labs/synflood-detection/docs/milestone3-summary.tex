@@ -46,9 +46,9 @@ Each 120-second trial used one of two patterns of legitimate traffic. Under stea
 
 We tested both patterns at four rates of additional SYN traffic (0, 50, 200 and 500 SYN/s). When present, the SYN source ran from second 30 to second 90. Two further conditions introduced delay and loss into legitimate traffic alone, one for each pattern. A software relay simulated a target delay of 50 ms and packet loss of 1\% in each direction. The resulting ten conditions allowed us to examine both legitimate bursts and incomplete connections.
 \section{Mitigation and service availability}
-The detector flags unusual traffic at the service level. An operator then identifies the source and applies a firewall rule that blocks new SYN packets from that source. In a separate demonstration, the firewall counter recorded \DemoBlocked\ blocked SYN packets while all 60 legitimate HTTP requests succeeded. After removing the rule, we verified that the service was still reachable.
+The monitor flags a service anomaly. An operator selects a source to filter. The original demonstration blocked \DemoBlocked\ SYN packets and the 22 December validation blocked 811. Each run served all 60 legitimate requests and confirmed reachability after cleanup.
 
-A separate 40-second trial switches SYN cookies off, so an attack at 200 SYN/s stops the service. A rule written by the student selects the source to block. In five trials with our reference rule, requests failed until about six seconds after onset and then succeeded while the attack continued.
+In five separate 40-second defense trials, the reference rule preserved legitimate bursts. During the measured outages, 0 of 48 requests succeeded. Starting six seconds after filtering, all 222 recovery requests succeeded while the disruption continued.
 \section{Calibration and evaluation}
 We used \CalCount\ trials, one per condition, to select the thresholds. Recall is the proportion of attack intervals that trigger an alert. The false-positive rate is the proportion of benign intervals that trigger one. For each rule, we maximized recall while keeping the false-positive rate at or below 5\%.
 
@@ -86,7 +86,7 @@ Each of 30 attack trials contributed 47 attack and 46 benign seconds. Each of 20
 \section{Effect of legitimate bursts on detection}
 As Figure~2 shows, the handshake-aware rule missed intervals in only one condition. All 52 occurred in burst trials at 50 SYN/s. Recall in this condition fell to 77.87\%. For example, if 50 attempts remain unresolved while 102 legitimate connections complete, the unresolved fraction is $50/152$, or about 33\%. This falls below the 50\% threshold even though the SYN source is active.
 \section{Reproducibility}
-On 22 December 2026 we cloned the repository on a separate Ubuntu 24.04 host and built revision \texttt{333fd1d} without the Docker cache. All 49 source tests passed. The grader rejected missing evidence and passed all five objectives with newly generated evidence.
+On 22 December, a fresh Ubuntu 24.04 checkout of \texttt{333fd1d} built without the Docker cache. All 49 source tests passed. The grader rejected all five goals without evidence and accepted all five with fresh evidence from the reference rule.
 \section{Consistency across trials}
 At 50 SYN/s with legitimate bursts, the five trial recalls ranged from 74.47\% to 78.72\%, with a mean of 77.87\% and a sample standard deviation of 1.90 percentage points. At the same rate under steady load, the handshake-aware rule detected every scored attack interval. Both rules achieved 100\% recall at 200 and 500 SYN/s.
 

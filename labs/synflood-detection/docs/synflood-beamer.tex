@@ -159,15 +159,15 @@ Median extra wait for the handshake rule in the 20 episodes both detected.
 One alert identifies an episode. Across all 30 episodes the handshake rule took a median of 2.968 seconds to alert and at most 4.141 seconds.
 \src{We measured live delay from the first abnormal SYN, including transitions.}
 \end{frame}
-\begin{frame}{The service stayed available during attack trials}
+\begin{frame}{The main study recorded no service outage}
 \point{Service measurements}
 The client completed 86,993 of 87,000 requests. All seven failures occurred during benign bursts with simulated delay and loss.
 \point{Separate filtering demonstration}
-The operator selected a source to filter. The firewall counted 838 blocked SYNs and all 60 ordinary requests succeeded. The service remained reachable after the operator removed the rule.
+The original demonstration blocked 838 SYNs. The 22 December validation blocked 811. All 60 ordinary requests succeeded in each run.
 \point{Interpretation}
 The server had SYN cookies enabled. We observed no outage in the main study, so these measurements cannot establish how many failures filtering prevented.
 \end{frame}
-\begin{frame}{Without SYN cookies, blocking restored the service}
+\begin{frame}{Service recovered in five separate defense trials}
 \begin{columns}[onlytextwidth,T]
 \column{.48\linewidth}
 {\Huge\color{sea}0 of 48}\par\smallskip
@@ -179,7 +179,7 @@ Requests served from six seconds after the block, while the attack continued.
 \bigskip
 \point{The student writes the rule}
 It must ignore a legitimate burst and choose the right source, even though the client's own requests also fail during the outage.
-\src{Five 40-second trials with the reference rule, separate from the main study.}
+\src{Five 40-second trials without SYN cookies, using the reference rule. The counts exclude the transition.}
 \end{frame}
 \begin{frame}{Labtainers verifies five objectives}
 The grader checks the instance settings and recalculates results from saved packet evidence.
@@ -190,7 +190,7 @@ Reachability & Successful web requests & PASS\\
 Abnormal behavior & Unfinished connections & PASS\\
 Detection & Recall and alert timing & PASS\\
 Benign traffic & Low false-alarm rate during bursts & PASS\\
-Defense & Outage ended by the student's rule & PASS\\\bottomrule
+Defense & Service recovery with reference rule & PASS\\\bottomrule
 \end{tabular}
 \end{center}
 When we removed the evidence, the grader rejected all five objectives.

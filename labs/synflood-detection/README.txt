@@ -19,7 +19,7 @@ Held-out FPR: rate-only 0.00%; enhanced 0.00%.
 These are pooled eligible-cohort values, not independent-trial confidence
 estimates. Read condition-level results, episode misses and limitations.
 
-The December study validation included 45 source tests, a clean scoped rebuild,
+The original 12 December validation included 45 source tests, a clean scoped rebuild,
 native missing/forged-evidence rejection, four passing native goals at that time, a live
 defense demonstration and normal framework stop/start. The base image and
 Docker layer cache were retained for that project build. A later no-cache
@@ -34,7 +34,6 @@ Artifacts
   docs/student-guide.pdf          Investigation without reference answers
   docs/instructor-guide.pdf       Reference workflow, assessment and limits
   docs/synflood-beamer.pdf         Current presentation
-  docs/SYN-Flood-Detection.pptx    Earlier editable deck, without the defense task
   docs/BUILDING.txt               LaTeX and analysis reproduction
   docs/DEMO_RUNBOOK.txt            Live demonstration steps
   data/                          Compact study records and generated trace slice

@@ -1,0 +1,20 @@
+#!/bin/bash
+#
+# Start the DHCP server with the lab configuration.
+# faux_init runs this after parameterization completes.
+#
+# Reproducibility: clear any stale lease state so every run starts from an
+# empty pool.  Without this, leases held by a previous run would leave the
+# pool partly (or fully) exhausted before the experiment begins, and results
+# would not be reproducible from a clean start.  dnsmasq recreates the file
+# empty when it starts.
+rm -f /var/lib/misc/dnsmasq.leases
+#
+# Also clear the detector's own outputs at boot, for the same reason: a stray
+# alert or an old metrics/CSV file from a previous run must not satisfy an
+# assessment goal.  The student regenerates these when they run the detector.
+rm -f /var/log/detector_alerts.log /var/log/detector_metrics.json \
+      /var/log/detector_windows.csv
+#
+/usr/sbin/dnsmasq --conf-file=/etc/dnsmasq.conf
+exit 0

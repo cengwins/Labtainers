@@ -1,0 +1,250 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Student Laboratory Manual -- dhcp-starvation
+% This document MUST NOT reveal the solution: it describes how to run the lab,
+% what to observe and what to answer, not how the detector works internally
+% nor the expected metric values.
+% ---------------------------------------------------------------------------
+
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\input{glyphtounicode}
+\pdfgentounicode=1
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{codebg}{gray}{0.96}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  breaklines=true,
+  frame=single,
+  framesep=4pt,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small DHCP Starvation Laboratory}
+\rhead{\small Student Manual}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\title{\textbf{DHCP Starvation Detection Laboratory\\ Student Manual}}
+\author{Lab name: \texttt{dhcp-starvation}}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\section{Learning Objectives}
+After completing this laboratory you should be able to:
+\begin{itemize}[leftmargin=1.5em]
+  \item Explain how DHCP assigns addresses and why a finite address pool is a
+    security-relevant resource.
+  \item Reproduce a DHCP starvation denial-of-service attack and observe its
+    effect on legitimate clients.
+  \item Distinguish, at the level of network behaviour, a flood of malicious DHCP
+    requests from normal client activity.
+  \item \emph{Evaluate} a behavioural detector: interpret its per-window feature
+    values and measure how well it separates attack from benign traffic
+    (precision, recall, detection delay).
+  \item Reason about false positives, detection delay, and the conditions under
+    which such a detector would fail.
+\end{itemize}
+
+\section{Background}
+DHCP (Dynamic Host Configuration Protocol) lets a host obtain an IP address
+automatically. A normal exchange has four messages, often called \textbf{DORA}:
+the client broadcasts a \textsc{discover}, the server replies with an
+\textsc{offer}, the client sends a \textsc{request} for the offered address, and
+the server confirms with an \textsc{ack}. Only at the \textsc{ack} does the server
+commit (lease) the address.
+
+A DHCP server hands out addresses from a \emph{finite pool}. Because the protocol
+does not authenticate clients, a host that pretends to be many different clients
+(by forging many client hardware addresses) can obtain many leases and
+\textbf{exhaust the pool}. When the pool is empty, legitimate clients can no longer
+get an address---a denial of service. This is the \emph{DHCP starvation} attack you
+will reproduce and then try to detect.
+
+The detection challenge is that, packet by packet, malicious requests look just
+like legitimate ones. A good detector must therefore separate them using
+\emph{behaviour}, not any single ``forbidden'' field.
+
+\section{Laboratory Topology}
+The lab runs four containers on one LAN (\texttt{192.168.1.0/24}):
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}llp{7.2cm}@{}}
+\toprule
+\textbf{Container} & \textbf{IP} & \textbf{Role} \\
+\midrule
+\texttt{server}   & .2  & The DHCP server. A detector program is available here. \\
+\texttt{client}   & .10 & Runs a benign traffic generator (several virtual clients; new clients occasionally join and leave). \\
+\texttt{attacker} & .5  & Runs the starvation attack. \\
+\texttt{monitor}  & .3  & Passively captures all DHCP packets to a pcap file. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Note: the exact size of the address pool and the number of benign
+clients are individualised---your instance may differ from a classmate's.
+
+\section{Getting Started}
+Copy the \texttt{dhcp-starvation} folder into \texttt{\$LABTAINER\_DIR/labs}. Then
+run the lab commands from the \texttt{labtainer-student} directory:
+\begin{lstlisting}
+cd $LABTAINER_DIR/scripts/labtainer-student
+rebuild dhcp-starvation     # first time only: builds the images and starts the lab
+labtainer dhcp-starvation   # every later start
+\end{lstlisting}
+Do not run \texttt{rebuild} again once you have started working: it recreates the
+containers, so any work inside them is lost.
+Each container opens its own terminal. You will mostly use the \texttt{server},
+\texttt{client} and \texttt{attacker} terminals. Commands that send raw packets or
+read system logs must be run with \texttt{sudo}.
+
+\section{Tasks}
+The detector program (\texttt{detector.py}) on the server measures five
+behavioural features per sliding window and alerts when at least three exceed
+their thresholds. Its three count thresholds---on the request rate, the number
+of distinct client addresses, and the number of never-before-seen client
+addresses---are generated \emph{automatically} for your instance (scaled to your
+pool size and benign-client count); the entropy and pool-utilisation thresholds
+are fixed. You do not configure the detector: your job is to run it, reproduce
+the attack, confirm it fires, and \textbf{evaluate} how well it tells attack
+traffic from benign traffic.
+
+\subsection*{Task 1 --- Observe normal operation}
+On the \texttt{client}, start the benign traffic generator:
+\begin{lstlisting}
+sudo python3 traffic_gen.py --renew 15
+\end{lstlisting}
+On the \texttt{server}, run the detector in verbose mode and watch the per-window
+feature values:
+\begin{lstlisting}
+sudo python3 detector.py --verbose
+\end{lstlisting}
+Each line shows \texttt{rate}, \texttt{unique}, \texttt{new}, \texttt{H}
+(entropy) and \texttt{util} for that window. \textbf{Observe and write down} how
+high \texttt{rate}, \texttt{unique} and \texttt{new} get during \emph{normal}
+operation. The benign network is realistic: besides the steady clients that renew
+their leases, new legitimate devices occasionally join and then leave, so
+\texttt{unique} and \texttt{new} stay small but are not always zero. The detector
+should still stay \emph{silent}: a renewal burst may briefly touch the
+request-rate threshold, but the client-diversity features (\texttt{unique},
+\texttt{new}, entropy) stay well below theirs, so the score never reaches the
+three points an alert needs. Let the benign generator run for \textbf{at least one minute} of
+benign-only activity (and keep it running through the later tasks): the
+evaluation in Task~4 needs a good stretch of benign traffic to score, and the
+assessment requires more than $20$ benign windows.
+
+\subsection*{Task 2 --- Reproduce the attack}
+Leave benign traffic and the verbose detector running. The generator and the
+detector keep their terminals busy, so \emph{first} open a second terminal for
+each from the host:
+\begin{lstlisting}
+moreterm.py dhcp-starvation client
+moreterm.py dhcp-starvation server
+\end{lstlisting}
+With those terminals ready, launch the attack on the \texttt{attacker}:
+\begin{lstlisting}
+sudo python3 attack.py
+\end{lstlisting}
+\textbf{Observe:} the attacker acquiring many leases in quick succession and the
+lease table on the server filling up. \textbf{Run the probe immediately after the
+attack finishes}, while the pool is still exhausted, to check whether a
+\emph{brand-new} legitimate client (one that has never held a lease) can still
+join. In the new server terminal, count the leases (one line per lease):
+\begin{lstlisting}
+sudo wc -l /var/lib/misc/dnsmasq.leases
+\end{lstlisting}
+In the new client terminal, run the probe:
+\begin{lstlisting}
+sudo python3 traffic_gen.py --probe
+\end{lstlisting}
+It should be \textbf{denied} (``no address available'')---the concrete denial of
+service the attack causes. (A client that already holds a lease would simply renew
+it; only a new client exposes the exhaustion.) In the detector's verbose output,
+\textbf{observe} \texttt{rate}, \texttt{unique} and \texttt{new} rise sharply
+\emph{during the attack}, and the detector raise an \texttt{ALERT} as the score
+crosses $3/5$---while it stayed silent on the benign traffic of Task~1.
+
+\subsection*{Task 3 --- Inspect the evidence}
+The \texttt{monitor} captures all DHCP packets. Inspect the capture (on the monitor):
+\begin{lstlisting}
+sudo tcpdump -r /home/ubuntu/pcap/dhcp.pcap -n | less
+\end{lstlisting}
+\textbf{Observe:} the full DORA exchanges, and the difference in volume and
+variety of client addresses between the benign and attack periods.
+
+\subsection*{Task 4 --- Evaluate the detector}
+A scoring script replays the detector over the saved log and compares its
+per-window verdicts against ground truth. Run it over a log that contains both
+benign and attack activity:
+\begin{lstlisting}
+sudo python3 detector.py --once /var/log/dnsmasq.log \
+        --csv /var/log/detector_windows.csv
+sudo python3 analyze.py --csv /var/log/detector_windows.csv \
+        --log /var/log/dnsmasq.log --json /var/log/detector_metrics.json
+cat /var/log/detector_metrics.json
+\end{lstlisting}
+\textbf{Observe:} the confusion matrix (TP/FP/TN/FN) and the derived precision,
+recall, $F_1$, false-positive rate and detection delay. A correct run reports the
+attack as \texttt{detected} with \texttt{FP} equal to zero. These are the values
+the automated assessment checks. Make sure the log you score covers both a
+substantial benign stretch (more than $20$ benign windows, as in Task~1) and the
+attack period, so the no-false-alarm result is earned against real benign
+traffic.
+
+\section{Expected Observations}
+\begin{itemize}[leftmargin=1.5em]
+  \item During normal operation the lease count stays small; \texttt{rate},
+    \texttt{unique} and \texttt{new} are low.
+  \item During the attack the lease table fills to the pool size, a new
+    legitimate client fails to obtain an address, and the three feature values
+    rise sharply.
+  \item The detector alerts quickly once the attack starts and does not alert on
+    benign-only traffic.
+  \item Your evaluation reports the attack as detected with no false positives.
+\end{itemize}
+
+\section{Questions to Answer}
+\begin{enumerate}[leftmargin=1.6em]
+  \item Why must the attack complete the full DORA exchange (not just send
+    \textsc{discover} messages) in order to exhaust the pool?
+  \item Open \texttt{detector.py} and identify the behavioural features it uses.
+    Why does it deliberately \emph{not} look at the client MAC prefix or the
+    hostname? What would be wrong with a detector that did?
+  \item The benign clients and the attacker both send ordinary DHCP requests.
+    Which measurable properties of the traffic actually differ, and why do those
+    differences let the detector separate them?
+  \item From your evaluation, report the confusion matrix, precision, recall,
+    $F_1$ and detection delay for the detector. Were there any misclassified
+    windows? Explain where and why they occur.
+  \item Describe an attack strategy that would \emph{evade} this detector. What
+    would the attacker have to give up to do so?
+  \item Propose one active defence (beyond detection) that would reduce the
+    attack's success, and explain its drawbacks.
+\end{enumerate}
+
+\section{Cleaning Up}
+When finished, stop the lab and collect your results:
+\begin{lstlisting}
+stoplab dhcp-starvation
+checkwork dhcp-starvation    # shows which objectives were achieved
+\end{lstlisting}
+
+\end{document}

@@ -1,0 +1,21 @@
+{
+  "windows": 6,
+  "attack_windows": 6,
+  "benign_windows": 0,
+  "TP": 6,
+  "FP": 0,
+  "TN": 0,
+  "FN": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "false_positive_rate": null,
+  "attack_start": 1797953422.0,
+  "first_true_alert": 1797953422.0,
+  "detection_delay_s": 0.0,
+  "detected": true,
+  "peak_pool_util": 0.8864,
+  "window_s": 10.0,
+  "attack_prefix": "02:aa",
+  "attacker_packets": 156
+}

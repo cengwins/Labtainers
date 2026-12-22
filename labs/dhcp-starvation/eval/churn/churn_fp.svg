@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="420" font-family="Helvetica,Arial,sans-serif" font-size="13">
+<rect width="820" height="420" fill="white"/>
+<text x="64" y="26" font-size="16" font-weight="bold" fill="#1e293b">Benign churn: detector false-positive rate vs new-client rate K</text>
+<line x1="64" y1="364.0" x2="750" y2="364.0" stroke="#e2e8f0"/>
+<text x="56" y="368.0" text-anchor="end" fill="#475569">0.0</text>
+<text x="758" y="368.0" text-anchor="start" fill="#475569">0.0</text>
+<line x1="64" y1="302.0" x2="750" y2="302.0" stroke="#e2e8f0"/>
+<text x="56" y="306.0" text-anchor="end" fill="#475569">0.2</text>
+<text x="758" y="306.0" text-anchor="start" fill="#475569">0.2</text>
+<line x1="64" y1="240.0" x2="750" y2="240.0" stroke="#e2e8f0"/>
+<text x="56" y="244.0" text-anchor="end" fill="#475569">0.4</text>
+<text x="758" y="244.0" text-anchor="start" fill="#475569">0.4</text>
+<line x1="64" y1="178.0" x2="750" y2="178.0" stroke="#e2e8f0"/>
+<text x="56" y="182.0" text-anchor="end" fill="#475569">0.6</text>
+<text x="758" y="182.0" text-anchor="start" fill="#475569">0.6</text>
+<line x1="64" y1="116.0" x2="750" y2="116.0" stroke="#e2e8f0"/>
+<text x="56" y="120.0" text-anchor="end" fill="#475569">0.8</text>
+<text x="758" y="120.0" text-anchor="start" fill="#475569">0.8</text>
+<line x1="64" y1="54.0" x2="750" y2="54.0" stroke="#e2e8f0"/>
+<text x="56" y="58.0" text-anchor="end" fill="#475569">1.0</text>
+<text x="758" y="58.0" text-anchor="start" fill="#475569">1.0</text>
+<line x1="64.0" y1="364" x2="64.0" y2="368" stroke="#475569"/>
+<text x="64.0" y="384" text-anchor="middle" fill="#475569">0</text>
+<line x1="132.6" y1="364" x2="132.6" y2="368" stroke="#475569"/>
+<text x="132.6" y="384" text-anchor="middle" fill="#475569">2</text>
+<line x1="201.2" y1="364" x2="201.2" y2="368" stroke="#475569"/>
+<text x="201.2" y="384" text-anchor="middle" fill="#475569">4</text>
+<line x1="269.8" y1="364" x2="269.8" y2="368" stroke="#475569"/>
+<text x="269.8" y="384" text-anchor="middle" fill="#475569">6</text>
+<line x1="338.4" y1="364" x2="338.4" y2="368" stroke="#475569"/>
+<text x="338.4" y="384" text-anchor="middle" fill="#475569">8</text>
+<line x1="407.0" y1="364" x2="407.0" y2="368" stroke="#475569"/>
+<text x="407.0" y="384" text-anchor="middle" fill="#475569">10</text>
+<line x1="475.6" y1="364" x2="475.6" y2="368" stroke="#475569"/>
+<text x="475.6" y="384" text-anchor="middle" fill="#475569">12</text>
+<line x1="544.2" y1="364" x2="544.2" y2="368" stroke="#475569"/>
+<text x="544.2" y="384" text-anchor="middle" fill="#475569">14</text>
+<line x1="612.8" y1="364" x2="612.8" y2="368" stroke="#475569"/>
+<text x="612.8" y="384" text-anchor="middle" fill="#475569">16</text>
+<line x1="681.4" y1="364" x2="681.4" y2="368" stroke="#475569"/>
+<text x="681.4" y="384" text-anchor="middle" fill="#475569">18</text>
+<line x1="750.0" y1="364" x2="750.0" y2="368" stroke="#475569"/>
+<text x="750.0" y="384" text-anchor="middle" fill="#475569">20</text>
+<text x="407.0" y="410" text-anchor="middle" fill="#1e293b">K = new legitimate clients per 10 s window</text>
+<text x="18" y="209.0" text-anchor="middle" fill="#dc2626" transform="rotate(-90 18 209.0)">false-positive rate</text>
+<text x="804" y="209.0" text-anchor="middle" fill="#2563eb" transform="rotate(90 804 209.0)">peak pool utilisation</text>
+<line x1="64" y1="116.0" x2="750" y2="116.0" stroke="#9333ea" stroke-dasharray="6 4"/>
+<text x="744" y="110.0" text-anchor="end" fill="#9333ea">pool_util alert threshold 0.8</text>
+<line x1="407.0" y1="54" x2="407.0" y2="364" stroke="#f59e0b" stroke-dasharray="4 3"/>
+<text x="407.0" y="48" text-anchor="middle" fill="#f59e0b">FP onset K=10</text>
+<polyline points="64.0,364.0 132.6,364.0 201.2,364.0 269.8,364.0 338.4,364.0 407.0,282.8 475.6,223.8 544.2,157.3 612.8,120.4 681.4,120.4 750.0,113.1" fill="none" stroke="#dc2626" stroke-width="2.5"/>
+<circle cx="64.0" cy="364.0" r="3" fill="#dc2626"/>
+<circle cx="132.6" cy="364.0" r="3" fill="#dc2626"/>
+<circle cx="201.2" cy="364.0" r="3" fill="#dc2626"/>
+<circle cx="269.8" cy="364.0" r="3" fill="#dc2626"/>
+<circle cx="338.4" cy="364.0" r="3" fill="#dc2626"/>
+<circle cx="407.0" cy="282.8" r="3" fill="#dc2626"/>
+<circle cx="475.6" cy="223.8" r="3" fill="#dc2626"/>
+<circle cx="544.2" cy="157.3" r="3" fill="#dc2626"/>
+<circle cx="612.8" cy="120.4" r="3" fill="#dc2626"/>
+<circle cx="681.4" cy="120.4" r="3" fill="#dc2626"/>
+<circle cx="750.0" cy="113.1" r="3" fill="#dc2626"/>
+<polyline points="64.0,302.0 132.6,295.8 201.2,289.6 269.8,283.4 338.4,277.2 407.0,277.2 475.6,271.0 544.2,264.8 612.8,258.6 681.4,252.4 750.0,252.4" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+<circle cx="64.0" cy="302.0" r="3" fill="#2563eb"/>
+<circle cx="132.6" cy="295.8" r="3" fill="#2563eb"/>
+<circle cx="201.2" cy="289.6" r="3" fill="#2563eb"/>
+<circle cx="269.8" cy="283.4" r="3" fill="#2563eb"/>
+<circle cx="338.4" cy="277.2" r="3" fill="#2563eb"/>
+<circle cx="407.0" cy="277.2" r="3" fill="#2563eb"/>
+<circle cx="475.6" cy="271.0" r="3" fill="#2563eb"/>
+<circle cx="544.2" cy="264.8" r="3" fill="#2563eb"/>
+<circle cx="612.8" cy="258.6" r="3" fill="#2563eb"/>
+<circle cx="681.4" cy="252.4" r="3" fill="#2563eb"/>
+<circle cx="750.0" cy="252.4" r="3" fill="#2563eb"/>
+<rect x="78" y="64" width="190" height="46" fill="white" stroke="#e2e8f0"/>
+<line x1="86" y1="80" x2="108" y2="80" stroke="#dc2626" stroke-width="2.5"/>
+<text x="114" y="84" fill="#1e293b">false-positive rate</text>
+<line x1="86" y1="98" x2="108" y2="98" stroke="#2563eb" stroke-width="2.5"/>
+<text x="114" y="102" fill="#1e293b">peak pool utilisation</text>
+</svg>

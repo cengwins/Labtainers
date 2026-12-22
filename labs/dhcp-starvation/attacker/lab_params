@@ -1,0 +1,5 @@
+# Per-student lab parameters, filled in by Labtainers parameterization
+# (the tokens below are replaced with the seeded random values at lab start).
+# fixlocal.sh sources this file to configure this container.
+POOL_SIZE=POOLSIZEVAL
+BENIGN_COUNT=BENIGNCNTVAL

@@ -1,0 +1,406 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Technical Report -- dhcp-starvation Labtainers laboratory
+% Numbers and facts are taken from the finished project:
+%   config/parameter.config, config/start.config, server/detector.py,
+%   attacker/attack.py, client/traffic_gen.py, instr_config/{goals,results}.config,
+%   eval/scenarioA/metrics.json, eval/scenarioB/metrics.json and the checkwork output.
+% ---------------------------------------------------------------------------
+
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\input{glyphtounicode}
+\pdfgentounicode=1
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\emergencystretch=3em
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small DHCP Starvation Detection Laboratory}
+\rhead{\small Technical Report}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\title{\textbf{A Reusable Labtainers Laboratory for\\ DHCP Starvation: Attack, Benign Traffic, and\\ Behavioural Detection}}
+\author{Author: \texttt{Yürekçe Altın, 2526085} \\ Graduate Network Security --- Term Project}
+\date{Lab name: \texttt{dhcp-starvation}}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+\noindent This report presents \texttt{dhcp-starvation}, a laboratory for the
+Labtainers framework~\cite{labtainers}. In the lab, an attacker uses forged MAC
+addresses to take every free address of a real \texttt{dnsmasq} DHCP server while
+normal clients are using it. A detector on the server tries to recognise the attack
+from behaviour alone. It never looks at the MAC prefix or the hostname. All code was
+made by a student directing an AI agent. The detector caught every fast attack in its
+first or second $2$~s check and raised no false alarm in $264$ benign windows. In the
+main attack scenario, precision is $1.0$, recall is $0.667$ and $F_1$ is $0.8$. The
+detector also has clear limits: it missed all four slow attacks, and it can raise
+false alarms when ten or more new clients join within $10$~s.
+\end{abstract}
+
+\section{Introduction}
+DHCP~\cite{rfc2131} gives devices an IP address from a limited pool. The server does
+not check who is asking. An attacker who forges many client hardware (MAC) addresses
+can therefore take every free address, and new clients can no longer join the network.
+This is the \emph{DHCP starvation} attack. The course Labtainers repository had no lab
+about it, so this project adds one.
+
+The lab follows the usual teaching steps: normal operation, attack, observation,
+detection and verification. Each student gets a different pool size and a different
+number of clients, and Labtainers checks six objectives automatically. The attack, the
+benign (normal) traffic generator, the detector and the evaluation scripts were all
+made by a student directing an AI agent. Section~\ref{sec:conclusion} gives the details.
+
+\section{Security Problem}
+The lab is about the \textbf{availability} of the DHCP service. A server leases an
+address to any well-formed request until the pool is empty. After that, new clients get
+no address and cannot join the network. Clients that already hold a lease can still
+renew it.
+
+Detection is hard because each attack packet looks like a normal client joining the
+network. A MAC prefix or a missing hostname is not a reliable sign, because an attacker
+can change both. The detector has to use \emph{behaviour}.
+
+\section{Threat Model}
+\begin{description}[leftmargin=1.5em,itemsep=2pt]
+  \item[Protected system] One LAN with one \texttt{dnsmasq} server and a limited address
+    pool.
+  \item[Attacker] A host on the same LAN with no credentials and no leases. It can send
+    any layer-2 frame, including full DHCP exchanges with forged MAC addresses. Its goal
+    is to empty the pool.
+  \item[Defender] Runs on the server and can read the DHCP log and the lease table. It is
+    not told which requests are malicious. It must raise an alert during the attack and
+    stay silent in normal operation.
+  \item[Assumptions] The attack stays inside the isolated lab network, and
+    \texttt{dnsmasq} is configured correctly.
+\end{description}
+
+\section{Laboratory Architecture}
+The lab has four containers on one virtual LAN, \texttt{192.168.1.0/24}
+(Table~\ref{tab:containers}).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Container} & \textbf{IP} & \textbf{Role} \\
+\midrule
+\texttt{server}   & .2  & \texttt{dnsmasq} DHCP server; the detector also runs here \\
+\texttt{client}   & .10 & benign traffic; some new clients join and leave \\
+\texttt{attacker} & .5  & the starvation attack \\
+\texttt{monitor}  & .3  & records all DHCP packets to a pcap file \\
+\bottomrule
+\end{tabular}
+\caption{Containers, addresses and roles.}
+\label{tab:containers}
+\end{table}
+
+The server runs \texttt{dnsmasq}~\cite{dnsmasq} only for DHCP, with one-hour leases. The
+lease file is deleted at every clean start, so each run begins with an empty pool. The
+ping check is turned off (\texttt{no-ping}) so that the timing is repeatable. The DHCP
+log is \texttt{/var/log/dnsmasq.log} and the lease table is
+\texttt{/var/lib/misc/dnsmasq.leases}.
+
+\paragraph{Individualization.}
+Two values are drawn for each student (Table~\ref{tab:params}), and
+\texttt{fixlocal.sh} computes everything else from them. The pool is always at least
+$25$ addresses larger than the number of regular clients, so benign traffic alone cannot
+exhaust it. This report uses an instance with $\texttt{POOL\_SIZE}=44$ and
+$\texttt{BENIGN\_COUNT}=10$.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Range} & \textbf{Used for} \\
+\midrule
+\texttt{POOL\_SIZE}    & $40\text{--}80$ & address range, attack size, pool-use feature \\
+\texttt{BENIGN\_COUNT} & $10\text{--}15$ & number of regular clients, attack size, detector thresholds \\
+\bottomrule
+\end{tabular}
+\caption{Per-student parameters.}
+\label{tab:params}
+\end{table}
+
+\section{Attack Implementation}
+The attack (\texttt{attacker/attack.py}, based on Scapy~\cite{scapy}) sends full DHCP
+exchanges (\textsc{discover}, \textsc{offer}, \textsc{request}, \textsc{ack}) from many
+forged MAC addresses and keeps every lease. The full exchange is necessary, because
+\texttt{dnsmasq} reserves an address only at the \textsc{ack}. Each forged client also
+uses its forged address as the Ethernet source, as a real host would.
+
+The number of forged clients is limited to
+$\texttt{ATTACK\_COUNT}=\texttt{POOL\_SIZE}-\texttt{BENIGN\_COUNT}+5$, which is $39$ in
+this instance. This is enough to take all free addresses. By default the attack runs as
+fast as the server allows and stops when several requests in a row get no address. The
+\texttt{-{}-gap} option adds a wait between forged clients. Section~\ref{sec:robust} uses
+it for slow attacks.
+
+All forged addresses start with \texttt{02:aa}. This prefix is only a label for scoring
+the results afterwards. The detector never uses it.
+
+\section{Detection / Defense}
+The detector (\texttt{server/detector.py}) runs on the server and reads the
+\texttt{dnsmasq} log. Every $2$~s it looks at the last $10$~s and computes the five
+features in Table~\ref{tab:features}. A feature that reaches its threshold gives one
+point, and three points raise an alert.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Feature} & \textbf{Meaning (per window)} & \textbf{Threshold} \\
+\midrule
+\texttt{req\_rate}      & number of client requests & $\texttt{BENIGN\_COUNT}+5$ ($15$) \\
+\texttt{unique\_chaddr} & number of different MAC addresses & $\texttt{BENIGN\_COUNT}+3$ ($13$) \\
+\texttt{new\_chaddr}    & MAC addresses never seen before & $\texttt{BENIGN\_COUNT}+2$ ($12$) \\
+\texttt{entropy}        & how varied the MAC addresses are & $4.0$ bits \\
+\texttt{pool\_util}     & share of the pool in use & $0.8$ \\
+\bottomrule
+\end{tabular}
+\caption{Detector features and thresholds. The values in brackets are for this instance.}
+\label{tab:features}
+\end{table}
+
+The first three thresholds are computed at lab start: the number of regular clients plus
+a small margin. Every student therefore gets a detector that fits their own instance.
+Benign traffic can sometimes reach the request threshold, because regular clients renew
+their leases close together, but one point is not enough for an alert.
+
+The detector can also replay a saved log (\texttt{-{}-once}) and write one row per window
+(\texttt{-{}-csv}). The evaluation uses this output.
+
+\section{Experimental Methodology}
+We ask three questions. Can the detector separate the attack from benign traffic? How
+quickly does it react? Does benign traffic ever cause a false alarm? We ran two scenarios
+and a series of attacks at different speeds on a freshly rebuilt lab:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Scenario A (benign only):} benign traffic for about $4$~minutes, no
+    attacker.
+  \item \textbf{Scenario B (benign + attack):} benign traffic runs before, during and for
+    at least three minutes after a fast attack.
+  \item \textbf{Scenario C (attack speed):} nine attacks, each on an empty pool. Five fast
+    and two slow attacks ran on a quiet network. The two slow attacks were then repeated
+    with benign traffic.
+\end{itemize}
+
+Benign traffic comes from ten regular clients that renew their leases, and from new
+clients that join, keep a lease for a short time and leave. New clients arrive at random
+times, on average one every $12$~s. The random sequence is fixed, so it is the same in
+every run.
+
+\paragraph{Scoring.}
+\texttt{server/analyze.py} labels a window as \emph{attack} if it contains at least one
+forged (\texttt{02:aa}) request, and as \emph{benign} otherwise. It then compares the
+labels with the detector's alerts. The detector never sees the labels. A window is scored
+every $2$~s, so windows overlap. A window is \emph{idle} if it contains no client request.
+Idle windows are counted separately, because the detector cannot raise an alert there.
+
+\paragraph{Saved data.}
+For Scenarios~A and~B the monitor pcap, the server log and the detector's per-window CSV
+are saved. The three Scenario~A runs are kept under \texttt{eval/scenarioA\_runs/}, with
+the reason for each discarded run. The pcap of the first run was not kept. For the nine
+Scenario~C runs, the score file and the attacker output are kept under
+\texttt{eval/attack\_robustness/}. Their server logs and packet captures were not saved.
+
+An earlier Scenario~A run (commit \texttt{02a04585}) had a gap of over a minute with no
+client packets in its pcap. Warming up the traffic generator before the run removed the
+gap. This points to a delay in Scapy's first socket use, not to a detector fault.
+
+\section{Results}
+Table~\ref{tab:results} shows the results of Scenarios~A and~B.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Metric} & \textbf{A (benign only)} & \textbf{B (benign + attack)} \\
+\midrule
+Windows (total)        & 117   & 156 \\
+\quad active / idle    & 101 / 16 & 130 / 26 \\
+\quad attack / benign  & 0 / 117 & 9 / 147 \\
+TP / FP / TN / FN      & 0 / 0 / 117 / 0 & 6 / 0 / 147 / 3 \\
+Precision              & ---  & $1.000$ \\
+Recall                 & ---  & $0.667$ \\
+$F_1$                  & ---  & $0.800$ \\
+False-positive rate    & $0.000$ & $0.000$ \\
+Detection delay        & ---  & within $2$~s \\
+Peak pool use          & $0.318$ & $1.00$ \\
+Attacker packets seen  & 0    & 140 \\
+\bottomrule
+\end{tabular}
+\caption{Results. Scenario~A has no attack windows, so precision, recall, $F_1$ and delay
+are not defined for it.}
+\label{tab:results}
+\end{table}
+
+\textbf{Scenario A.} There was no false alarm in $117$ windows. The score never went above
+$1/5$.
+
+\textbf{Scenario B.} The alert came within $2$~s of the start of the attack
+(Figure~\ref{fig:scoreB}). No benign window raised an alert, although benign traffic
+continued during the attack and for three minutes after it. The three false negatives come
+right after the attack. These windows still contain a forged packet from the last $10$~s,
+so they are labelled as attack, but the attack has already stopped. The attack itself was
+not missed.
+
+Figures~\ref{fig:featB} and~\ref{fig:featA} show why the two are easy to separate at this
+speed. During the attack one window has up to $39$ different MAC addresses, while benign
+traffic has at most $10$.
+
+In total there was no false alarm in $264$ benign windows, which is about nine minutes of
+light traffic. Section~\ref{sec:churn} tests heavier traffic.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figs/B_score.pdf}
+\caption{Scenario~B: detector score. The attack is shaded and the dashed line is the
+alert threshold.}
+\label{fig:scoreB}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figs/B_features.pdf}
+\caption{Scenario~B: requests and different MAC addresses per window. Both rise sharply
+during the attack.}
+\label{fig:featB}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figs/A_features.pdf}
+\caption{Scenario~A: the same two features without an attack. The vertical scale is four
+times smaller than in Figure~\ref{fig:featB}.}
+\label{fig:featA}
+\end{figure}
+
+\paragraph{Automated assessment.}
+Labtainers checks six objectives when the student runs \texttt{stoplab} and
+\texttt{checkwork}. All six pass on this instance:
+\begin{enumerate}[leftmargin=1.6em,itemsep=1pt]
+  \item The attack emptied the pool: a forged client was refused an address.
+  \item Benign traffic ran: more than $8$ leases were held by benign clients.
+  \item The denial of service was visible: a new benign client was refused an address.
+  \item The detector detected the attack.
+  \item The detector raised no false alarm.
+  \item More than $20$ benign windows were scored, so objective~5 cannot be passed with an
+    attack-only log.
+\end{enumerate}
+
+\section{Benign-Churn Experiment}
+\label{sec:churn}
+This experiment asks how many new benign clients the detector can handle. We generated
+\texttt{dnsmasq} logs with the usual regular clients plus $K$ new benign clients in every
+$10$~s window, and no attacker (\texttt{eval/churn/churn\_gen.py}). The new clients leave
+after a short time, so the pool never fills up. The detector and its thresholds were not
+changed. The pool had $50$ addresses in this test.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{$K$ (new clients per window)} & $0\text{--}8$ & $10$ & $12$ & $14$ & $16$ & $18$ & $20$ \\
+\midrule
+False-positive rate & $0.00$ & $0.26$ & $0.45$ & $0.67$ & $0.79$ & $0.79$ & $0.81$ \\
+Peak pool use       & $0.20\text{--}0.28$ & $0.28$ & $0.30$ & $0.32$ & $0.34$ & $0.36$ & $0.36$ \\
+\bottomrule
+\end{tabular}
+\caption{Benign-churn sweep. There is no attacker, so every alert is a false alarm.}
+\label{tab:churn}
+\end{table}
+
+There is no false alarm up to $K=8$ (Table~\ref{tab:churn}). At $K=10$, $26\%$ of the
+windows raise a false alarm, and at $K=20$ it is $81\%$. The number of different clients
+and the request rate reach their thresholds first. Entropy gives the third point when a
+window has about $16$ different clients. The new-client feature does not fire here,
+because an address counts as new only at the first check that sees it.
+
+The benign traffic in the lab has about $0.86$ new clients per window, more than ten times
+below this limit. A busier network would need a feature that can handle many new
+benign clients.
+
+\section{Attack-Robustness Sweep}
+\label{sec:robust}
+Here we change the speed of the attack. A fast attack does not wait between forged
+clients. A slow attack waits $2$~s or $5$~s.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lccccr@{}}
+\toprule
+\textbf{Run} & \textbf{Gap} & \textbf{Benign traffic} & \textbf{Detected} & \textbf{Delay} & \textbf{Peak pool use} \\
+\midrule
+fast $\times 5$ & $0$~s & off & yes ($5/5$) & 1st or 2nd check & $0.886$ \\
+slow            & $2$~s & off & \textbf{no} & ---              & $0.886$ \\
+slow            & $5$~s & off & \textbf{no} & ---              & $0.886$ \\
+slow            & $2$~s & on  & \textbf{no} & ---              & $1.00$ \\
+slow            & $5$~s & on  & \textbf{no} & ---              & $1.00$ \\
+\bottomrule
+\end{tabular}
+\caption{Attack-speed sweep. Without benign traffic the attack takes at most $39$ of the
+$44$ addresses ($0.886$).}
+\label{tab:robust}
+\end{table}
+
+All five fast attacks were detected, and all four slow attacks were missed
+(Table~\ref{tab:robust}). With a wait of $2$~s or $5$~s, only a few forged clients fall
+into one window, so the features that count clients never reach their thresholds. The
+score was at most $1/5$ without benign traffic (pool use) and $2/5$ with it (pool use and
+request rate). With benign traffic the slow attacks still filled the pool completely. This
+is a successful denial of service without an alert. No run was discarded.
+
+\section{Discussion and Limitations}
+\label{sec:limits}
+\begin{itemize}[leftmargin=1.5em,itemsep=3pt]
+  \item \textbf{Slow attacks are missed.} One forged client every few seconds stays under
+    the thresholds. The attacker pays with time: the pool fills in minutes, not seconds. A
+    possible fix is to count new clients over a longer time, or to give more weight to a
+    pool that stays full.
+  \item \textbf{Busy networks can cause false alarms.} This starts at about ten new benign
+    clients in $10$~s.
+  \item \textbf{The thresholds depend on the number of regular clients.} In the lab this
+    number is known. In a real network it has to be measured first. A value that is too low
+    gives more false alarms, and a value that is too high makes slow attacks even harder to
+    see.
+  \item \textbf{The lab only detects.} Anomaly detection is one of the defences that the
+    project requirements accept. Blocking or rate-limiting new clients would be the next
+    step.
+\end{itemize}
+
+\section{Conclusion}
+\label{sec:conclusion}
+In this lab a student runs a DHCP starvation attack on a real server, sees new clients
+being refused, and evaluates a detector. The detector catches fast attacks within seconds
+and stays silent in light benign traffic. It misses slow attacks and can raise false
+alarms on a busy network. The lab is built with \texttt{rebuild dhcp-starvation} and is
+ready to be used by other students.
+
+\paragraph{Use of AI.}
+All code in this project was made by the author directing an AI agent, Claude Code. AI was
+also used to draft, edit and review this report. The author is responsible for all content.
+
+\begin{thebibliography}{9}
+\bibitem{rfc2131} R.~Droms, ``Dynamic Host Configuration Protocol,'' RFC~2131, March 1997.
+\bibitem{labtainers} C.~E.~Irvine, M.~F.~Thompson, M.~McCarrin, and J.~Khosalim, ``Labtainers: A Docker-based Framework for Cybersecurity Labs,'' USENIX Workshop on Advances in Security Education (ASE~'17), August 2017.
+\bibitem{dnsmasq} S.~Kelley, ``dnsmasq'' manual page, \url{https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html}.
+\bibitem{scapy} P.~Biondi and the Scapy community, ``Scapy,'' \url{https://scapy.net}.
+\end{thebibliography}
+
+\end{document}

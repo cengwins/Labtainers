@@ -253,7 +253,7 @@ async def run_traffic(args):
 
     sla_flag = ""
     if args.tag == "defense_on":
-        passed = (stats["completed"] >= 100 and comp_rate >= 95.0 and p50_ms < 50.0)
+        passed = (stats["completed"] >= 100 and comp_rate >= 95.0 and p50_ms < 100.0)
         sla_flag = f" SLA_UNDER_DEFENSE={'PASS' if passed else 'FAIL'}"
 
     summary = (

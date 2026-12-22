@@ -150,7 +150,7 @@ In a separate test, the grader rejected all four objectives when the required ev
 \section{Reproducibility of the study}
 The original local Labtainers validation [5] removed the four project containers and images but retained the base image and Docker cache. All \UnitTestCount\ local tests passed. We checked connectivity after restart and reused saved evidence for the grading check.
 
-A fresh checkout of the public revision \texttt{d8540bd} passed 38 available tests and reproduced the statistical tables. The executable grading hook rejected missing evidence. The rebuild stopped before container startup because the lab startup configuration was absent. The four passes above therefore describe the local study. A positive end-to-end assessment from GitHub remains unverified.
+We checked out GitHub revision \texttt{cbde12d} in a fresh Ubuntu directory. It included the startup and parameterization files, four container definitions and four Dockerfiles. All 38 tests we ran passed (25 detector, 7 assessment, 2 evaluation and 4 benign workload tests). We reproduced the trial statistics and confirmed that the grading hook rejected all four objectives without evidence. These checks did not establish whether the four containers build and pass a fresh end-to-end assessment.
 \newpage
 \section{Operational context}
 A campus registration service may receive a sudden rise in genuine connections. A rate alarm alone cannot tell an operator whether those connections succeeded. The handshake measure supplies that context, although a monitor that sees only one direction of traffic may mistake missing observations for failed connections.

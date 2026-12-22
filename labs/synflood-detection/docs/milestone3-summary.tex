@@ -85,7 +85,7 @@ Each of 30 attack trials contributed 47 attack and 46 benign seconds. Each of 20
 \section{Effect of legitimate bursts on detection}
 As Figure~2 shows, the handshake-aware rule missed intervals in only one condition. All 52 occurred in burst trials at 50 SYN/s. Recall in this condition fell to 77.87\%. For example, if 50 attempts remain unresolved while 102 legitimate connections complete, the unresolved fraction is $50/152$, or about 33\%. This falls below the 50\% threshold even though the SYN source is active.
 \section{Reproducibility}
-A fresh checkout of public revision \texttt{d8540bd} passed 38 tests and reproduced the statistics. The grading hook rejected missing evidence. The build stopped at a missing lab startup configuration, so the four local passes on page 3 remain unverified on a clean deployment.
+A fresh checkout of \texttt{cbde12d} included all four Dockerfiles and both configuration files. All 38 tests we ran passed, the statistics matched and the grader rejected missing evidence. A clean build and a fresh positive assessment remain unverified.
 \newpage
 \section{Consistency across trials}
 At 50 SYN/s with legitimate bursts, the five trial recalls ranged from 74.47\% to 78.72\%, with a mean of 77.87\% and a sample standard deviation of 1.90 percentage points. At the same rate under steady load, the handshake-aware rule detected every scored attack interval. Both rules achieved 100\% recall at 200 and 500 SYN/s.

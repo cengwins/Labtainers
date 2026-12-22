@@ -1,0 +1,14 @@
+[Unit]
+Description=Workstation peer file share (HTTP 8081)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/mkdir -p /srv/share
+ExecStart=/usr/bin/python3 -m http.server 8081 --directory /srv/share
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

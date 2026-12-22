@@ -1,0 +1,226 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{times}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{fancyvrb}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage[htt]{hyphenat}
+\emergencystretch=3em
+\hypersetup{pdfborder={0 0 0}, colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\setlist{nosep}
+\newcommand{\cmd}[1]{\texttt{#1}}
+
+\begin{document}
+\begin{center}
+{\Large\bfseries Horizontal vs.\ Vertical Port-Scan Detection and Classification}\\[0.3em]
+{\large Milestone 3 --- Technical Summary of the Labtainers lab \texttt{scan-classify}}\\[0.3em]
+Mirac Kaan Arslan (2580249) \quad Havvanur Din\c{c}er (2589950)\\
+CENG 519 Network Security, METU \quad --- \quad
+Repository: \url{https://github.com/mirackaanarslan/Labtainers}, branch \texttt{project/2580249-2589950-scan-classify}
+\end{center}
+
+\section{Problem and threat model}
+Port scanning is the usual first step of an attack. Its \emph{shape} tells the defender what is at
+risk: a \textbf{vertical} scan (many ports, one host) means one host has been targeted, a
+\textbf{horizontal} scan (one port, many hosts) means one service is hunted network-wide, and a
+\textbf{mixed} scan probes many ports on several hosts. The lab lets students build a detector
+that finds scans in live traffic, labels their shape, ignores legitimate traffic, and blocks the
+scanner.
+\textbf{Protected system:} a small company network (web, file and database servers and a
+management host) behind a gateway. \textbf{Attacker:} an external host without an account
+that can send arbitrary TCP connection attempts at any rate and in any order; its goal is
+reconnaissance (violated property: confidentiality of the network layout and services).
+\textbf{Assumptions:} one scanner per source address, no spoofing, trusted gateway and monitor,
+and the monitor sees all traffic crossing the gateway. \textbf{Defender:} an IDS on a monitor
+host that detects and labels scans without false alarms and has the scanner blocked at the gateway.
+
+\section{Final architecture}
+\begin{figure}[h]
+\centering\includegraphics[width=0.80\textwidth]{topology.pdf}
+\caption{Final topology: 8 containers on 4 virtual networks.}
+\end{figure}
+
+The lab has 8 containers on 4 networks. Compared with the proposal (3 networks), the mgmt host
+was moved to its own management network: traffic inside one subnet never crosses the gateway,
+so the monitor could not have seen the health checks that serve as the hardest legitimate traffic.
+\begin{itemize}
+\item \textbf{gateway} routes between EXT, INT and MGMT. An \cmd{iptables} \texttt{TEE} rule in the
+  \texttt{mangle/PREROUTING} chain copies every packet entering from EXT, INT or MGMT to the
+  monitor (10.0.0.2) before any filtering. Forwarded traffic first passes a \texttt{SCAN\_BLOCK}
+  chain that a small agent (\cmd{block\_agent.py}, TCP 10.0.0.1:7070) fills on request of the
+  monitor. The agent accepts requests only from the monitor, honours an allow-list and logs
+  every decision.
+\item \textbf{web, fileserver, dbserver} run a service emulator (\cmd{portd.py}) with realistic
+  open ports, plus \cmd{sshd} on web and fileserver.
+\item \textbf{monitor} receives the mirrored traffic (with IP forwarding disabled) and runs the
+  student detector \cmd{detector.py} and \cmd{blocker.py}.
+\end{itemize}
+\textbf{Docker $\geq$ 28 compatibility.} New Docker versions drop packets addressed to a
+Docker-assigned container address that arrive from another Docker bridge. This silently breaks
+routing through a gateway container. End hosts therefore receive helper addresses from Docker and
+switch to their real lab address at boot (\cmd{lab\_ip.sh}), which keeps the lab working on old and
+new Docker versions without any host configuration.
+
+\section{Attack and benign traffic}
+\textbf{Attack.} Our \cmd{scanner.py} performs TCP \texttt{connect()} probes from a thread pool in
+three modes (vertical, horizontal, mixed) with a configurable rate or fixed delay (slow scans) and
+optional random order. It logs every probe and run, which is the ground truth for evaluation.
+\cmd{run\_campaign.sh} runs the student's individual scenario (\texttt{basic}: vertical scan of
+ports 1--5000 of the target, then a sweep of 192.168.1.1--100 on the student's port;
+\texttt{full}: adds mixed, shuffled and slow scans). \cmd{nmap} is also available.
+\textbf{Benign traffic} runs all the time: the \textbf{client} browses the web server, logs in to
+the file server over SSH and sometimes mistypes a port. The \textbf{mgmt} host checks the agent
+port and port 22 on every server and on a decommissioned address every 10\,s. Its traffic is
+one port on several hosts, with failures, like a small horizontal scan.
+
+\section{Detection and defence design}
+For each source the detector keeps its recent TCP \texttt{SYN} probes and the \texttt{SYN/ACK}
+answers it received (kernel BPF filter on SYN packets). Every second it computes, over a sliding
+window, the distinct ports per destination host, the distinct hosts per destination port and the
+\emph{failure ratio} (probes without \texttt{SYN/ACK}). The classification rule is:
+no alert if the failure ratio is below 0.6; \texttt{VERTICAL} for a host with $\geq 15$ ports;
+\texttt{HORIZONTAL} for a port with $\geq 10$ hosts; \texttt{MIXED} when two or more hosts show
+vertical evidence. A short window (30\,s) gives fast detection; a second window (300\,s) catches
+slow scans. A source that stays silent for a whole window starts a new \emph{episode}, so
+consecutive scans are not merged. Alerts use the planned format
+\texttt{ALERT <time> <TYPE> src= dst= port= n=}.
+\textbf{Defence} is separate from labelling: \cmd{blocker.py} follows the alert log and asks the
+gateway agent to drop each alerting source. Allow-listed hosts (client, mgmt, internal networks)
+are never blocked. Such refusals are logged, and the false alarm still counts as an error.
+Because mirroring happens before filtering, a blocked scanner is still observed.
+\textbf{Student part.} Students receive \cmd{detector.py} with capture, windows, alert output and
+an offline mode already implemented, and complete three functions: \cmd{build\_stats},
+\cmd{fail\_ratio} and \cmd{classify}. The reference solution is kept outside the containers.
+
+\section{Automated assessment}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+Goal & Assessed condition (Labtainers artifact)\\
+\midrule
+\cmd{attack\_generated} & a vertical and a horizontal scan were run (\texttt{SCAN\_DONE} lines in the attacker's captured stdout)\\
+\cmd{vertical\_detected} & a \texttt{VERTICAL} alert for the attacker names the student's individual target (\cmd{alerts.log} vs.\ parameter)\\
+\cmd{horizontal\_detected} & a \texttt{HORIZONTAL} alert for the attacker names the student's individual port\\
+\cmd{no\_false\_alarms} & the attacker was alerted and the client and mgmt host never were\\
+\cmd{attacker\_blocked} & the gateway drops the attacker \emph{and} at the same moment the client still reaches the web server (\texttt{prestop} scripts on gateway and client)\\
+\cmd{offline\_scanners} & offline mode reports the correct number of scanners in the student's own capture\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\begin{minipage}[t]{0.40\textwidth}
+Sample \cmd{checkwork} output (reference solution, after \cmd{run\_campaign.sh basic},
+\cmd{blocker.py} and the offline analysis):
+\end{minipage}\hfill
+\begin{minipage}[t]{0.55\textwidth}
+\vspace{-0.6em}
+\begin{Verbatim}[fontsize=\footnotesize]
+Student: student1_at_metu.edu.tr
+ Y -  attack_generated
+ Y -  vertical_detected
+ Y -  horizontal_detected
+ Y -  attacker_blocked
+ Y -  offline_scanners
+ Y -  no_false_alarms
+\end{Verbatim}
+\end{minipage}
+
+With the unmodified student file the detection goals are \texttt{N}. A single alert on the
+mgmt host turns \cmd{no\_false\_alarms} to \texttt{N} (both verified). The script
+\cmd{tests/reference\_test.sh} runs the whole flow in real lab terminals and calls
+\cmd{checkwork} automatically.
+
+\section{Parameterization}
+Values are derived from the student's e-mail address with \cmd{parameter.config}:
+the vertical-scan target (one of three servers), the horizontal-scan port (8100--9000; also the
+agent port on every server and the port the mgmt host checks), one extra open port per server
+(1100--2000), and an individual offline capture generated at first start (2--7 scanners of random
+shape, size, speed and order, hidden among seven kinds of benign sources; random seed). The
+generator's parameters are deleted after use, so the answer cannot be read in the container. The
+\cmd{vertical\_detected}, \cmd{horizontal\_detected} and \cmd{offline\_scanners} goals compare
+against these individual values.
+
+\section{Experimental methodology}
+The questions were: (Q1) how well do the features separate scans from benign traffic,
+(Q2) how do the window and thresholds trade false alarms against misses, (Q3) can slow or
+shuffled scans evade the detector, (Q4) how effective is blocking? Ground truth comes from the
+scanner's run log and the benign generators' logs. A scan run is a \textbf{TP} if an alert for its
+source appears between its first probe and 35\,s after its last probe, otherwise a \textbf{FN}.
+Benign traffic is cut into 30\,s windows per source; a window with an alert is a \textbf{FP},
+otherwise a \textbf{TN}. Detection delay is the time from the first probe to the first alert.
+\begin{itemize}
+\item \textbf{A --- live lab:} a 22-minute capture on the monitor during 15 labelled scans:
+  11 fast or medium (3 vertical, 3 horizontal, 2 mixed, 1 shuffled vertical, \texttt{nmap -sS}
+  vertical and horizontal) and 4 slow (one probe every 2, 3, 4 and 8\,s), with the normal
+  client and mgmt traffic.
+\item \textbf{B --- offline:} 20 captures from the lab's generator (80 scans including small and
+  slow ones; benign: web users, office NAT, FTP client with passive data ports, an administrator
+  on several services, a backup job, two monitoring systems).
+\item \textbf{C --- blocking:} live detector + blocker during a 5\,000-port vertical scan and a
+  later horizontal sweep.
+\end{itemize}
+Detection was replayed from the captures through the reference detector (\cmd{eval/evaluate.py}),
+changing one parameter at a time around the defaults.
+
+\section{Results}
+\begin{center}\small
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Dataset (defaults) & TP & FP & TN & FN & Precision & Recall & F1 & Type acc.\\
+\midrule
+A --- live lab & 15 & 0 & 90 & 0 & 1.00 & 1.00 & 1.00 & 1.00\\
+B --- 20 offline captures & 80 & 0 & 5277 & 0 & 1.00 & 1.00 & 1.00 & 1.00\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.66\textwidth]{fig_delay.pdf}\\[0.3em]
+\includegraphics[width=0.66\textwidth]{fig_sweep.pdf}
+\caption{Top: detection delay vs.\ scan speed (dataset A). Bottom: one-parameter-at-a-time
+sweep (dataset B); W = window, LW = long window, V/H = vertical/horizontal threshold.}
+\end{figure}
+
+\textbf{Q1, Q2.} With the defaults every scan was found and labelled correctly with no false
+alarm. The sweep shows why each feature is needed. Ignoring the failure ratio produced 85 false
+alarms (F1 0.65), from the FTP client (many data ports on one host) and the second monitoring
+system (one port on twelve hosts), both of which mostly \emph{succeed}. A low vertical threshold
+($V=5$) caught the administrator using several services (35 FP). High thresholds ($V=30$,
+$H=20$) missed the small scans (9--10 FN). In the live lab the client and mgmt traffic only caused
+alerts when the failure ratio was dropped \emph{and} a threshold was lowered ($V=5$ or $H=3$).
+Longer short windows (60--120\,s) merged consecutive scans of the attacker into one episode:
+later scans were labelled \texttt{MIXED} or not reported again (type accuracy 0.60--0.67).
+
+\textbf{Q3.} Fast scans, including shuffled and \texttt{nmap} scans, were reported about 1\,s
+after their first probe (median 1.1\,s). Probe order had no effect, because the features are
+counts. Slow scans escape the 30\,s window: without the long window, 12 of 80 offline scans were
+missed (recall 0.85). With it, delay grows linearly with the probe interval (28\,s at 2\,s per
+probe, 112\,s at 8\,s per probe). A scan slower than about one probe per 20\,s evades both
+windows, at the cost of a single 1\,000-port host taking more than 5\,hours.
+
+\textbf{Q4.} During experiment C the attacker was blocked about 1\,s after its first probe: 356 of
+5\,000 probes got through, 4\,644 (93\,\%) were dropped, and the attacker learned no open port.
+The later horizontal sweep was dropped entirely but still detected. All 61 legitimate client
+connections in the same period succeeded. The detector used about 2\,s of CPU over 3 minutes.
+
+\section{Known limitations}
+\begin{itemize}
+\item Only TCP SYN-based probing is analysed; UDP and ICMP sweeps and stealth scans
+  (FIN/NULL/Xmas/ACK) are not detected.
+\item One source = one actor: distributed or spoofed scans and scanners behind a NAT shared with
+  legitimate users are out of scope (blocking would hit the whole NAT).
+\item Scans slower than roughly one probe per 20\,s evade both windows.
+\item The allow-list prevents self-inflicted denial of service but would also protect an
+  attacker using an allow-listed address.
+\item Benign traffic is generated, not recorded; the offline benign mix is synthetic but
+  designed around realistic hard cases.
+\item The Python detector suits the lab's rates (hundreds of probes/s), not production
+  line rates.
+\end{itemize}
+\end{document}

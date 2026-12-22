@@ -1,0 +1,2 @@
+blocker: following /home/ubuntu/alerts_c.log
+13:34:27 BLOCK 203.0.113.66 (VERTICAL) -> OK blocked 203.0.113.66

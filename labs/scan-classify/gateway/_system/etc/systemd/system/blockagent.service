@@ -1,0 +1,12 @@
+[Unit]
+Description=scan-classify block agent (accepts block requests from the monitor)
+After=gwsetup.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/sbin/block_agent.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

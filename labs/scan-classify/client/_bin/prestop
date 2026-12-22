@@ -1,0 +1,14 @@
+#!/bin/bash
+# Records whether the legitimate client can still use the web server.
+python3 - <<'PY'
+import socket
+ok = False
+try:
+    s = socket.create_connection(("192.168.1.10", 80), timeout=5)
+    s.sendall(b"GET / HTTP/1.0\r\n\r\n")
+    ok = s.recv(64).startswith(b"HTTP/1.0 200")
+    s.close()
+except OSError:
+    pass
+print("CLIENT_WEB_CHECK " + ("WEB_REACHABLE" if ok else "WEB_UNREACHABLE"))
+PY

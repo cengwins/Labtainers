@@ -1,0 +1,12 @@
+[Unit]
+Description=scan-classify service emulator (portd)
+After=waitparam.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/sbin/portd.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

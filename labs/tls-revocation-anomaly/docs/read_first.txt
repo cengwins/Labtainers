@@ -1,0 +1,117 @@
+TLS Certificate Revocation Anomaly Lab (tls-revocation-anomaly)
+Run guide (Milestone 3)
+
+WHAT THIS LAB SHOWS
+A client connects to shop.lab.test. An attacker-controlled gateway redirects the connection to a rogue
+HTTPS server that presents a revoked certificate, and it blocks OCSP (and optionally the CRL server).
+Three revocation policies are compared: soft-fail (vulnerable), hard-fail, and validated OCSP-CRL
+fallback with a CRL cache. An IDS flags revoked certificates, and an analysis script computes the
+evaluation metrics. Benign traffic runs alongside the attack.
+
+CONTAINERS
+  tls-client      benign traffic, attack runs, revocation policies     (terminal)
+  net-gateway     attacker switch: attack_mode.sh on | on-crl | off    (terminal)
+  revocation-ids  detector and analysis                                (terminal)
+  https-server    legitimate server (4433) and rogue server (4444)     (service)
+  ocsp-server     lab CA, OCSP responder (8888), CA export (8080)      (service)
+  crl-server      CRL publication (8000), exposure log                 (service)
+
+PER-STUDENT VALUES
+Labtainers gives each student different values when the lab starts (see config/parameter.config):
+serial base, OCSP timeout, CRL cache lifetime, CRL publication delay, and IDS repeat threshold.
+Labtainers draws each value between the lower bound and the upper bound + 1, so the upper value
+can appear once more than the bound written in config/parameter.config. Check them (each command in the
+container named in brackets):
+  [tls-client]     cat ~/lab_params.txt        -> OCSP_TIMEOUT=1..4, CRL_CACHE_TTL=120..601
+  [ocsp-server]    cat ~/lab_params.txt        -> SERIAL_BASE=<hex, from 1000 up to 8001>
+  [crl-server]     cat ~/lab_params.txt        -> CRL_PUBLISH_DELAY=0..31
+  [revocation-ids] cat ~/lab_params.txt        -> IDS_REPEAT=2..5
+No placeholder may remain: grep "@@" ~/lab_params.txt must print nothing.
+Note: CRL_CACHE_TTL decides how long the cached CRL may be used after the CRL server is blocked.
+
+BUILD (clean)
+1. On the Labtainers host, in the container shell:
+     export LABTAINER_DIR=/home/labtainer/labtainer/trunk
+     export PATH="$PATH:/home/labtainer/labtainer/trunk/scripts/labtainer-student/bin"
+     cd /home/labtainer/labtainer/trunk/scripts/labtainer-student
+     rebuild tls-revocation-anomaly
+   Expected: six images are built, with no ERROR lines.
+2. Start the lab:
+     labtainer -r tls-revocation-anomaly
+   Enter an e-mail address if asked. Wait for "6 completed initialization. Done.", then press Enter
+   at "Press <enter> to start the lab". Wait about two minutes for the services.
+
+CHECK THE SERVICES
+  [ocsp-server]     tail -n 2 ~/logs/ca_events.log        -> REVOKED serial=... and CRL_ISSUED lines
+  [https-server]    tail -n 1 ~/logs/https_server.out     -> listening on 4433 (legit) and 4444 (rogue)
+  [crl-server]      tail -n 1 ~/logs/crl_publisher.log    -> PUBLISHED ... exposure_s=...
+  [tls-client]      ls ~/certs                            -> ca.crt
+  [revocation-ids]  tail -n 1 ~/logs/revocation_ids.out   -> revocation-ids listening on UDP 5514
+
+RUN THE EXPERIMENT (in this order)
+Step 1 [tls-client] benign traffic on the normal network (20 connections at random intervals):
+  python3 traffic_generator.py --count 20 --mean-interval 3 --seed 7
+  Expected: "success_rate": 1.0. Each line: served_by=legit, ocsp=good, decision=accept.
+
+Step 2 [net-gateway] attack with OCSP blocked:
+  ./attack_mode.sh on
+  Expected: ATTACK_ON condition=ocsp-down ...
+
+Step 3 [tls-client] the three policies under the attack:
+  python3 experiment_runner.py --scenario attack --policy soft-fail --condition ocsp-down --port 4433 --count 10 --interval 1
+  python3 experiment_runner.py --scenario attack --policy hard-fail --condition ocsp-down --port 4433 --count 10 --interval 1
+  python3 experiment_runner.py --scenario attack --policy validated --condition ocsp-down --port 4433 --count 10 --interval 1
+  Expected: soft-fail decision=accept (vulnerable); hard-fail and validated decision=reject;
+  validated shows crl=listed and fills the CRL cache.
+
+Step 4 [net-gateway] also block the CRL server, within the cache lifetime of Step 3:
+  ./attack_mode.sh on-crl
+  Expected: ATTACK_ON condition=crl-blocked ...
+
+Step 5 [tls-client] validated policy with the CRL server blocked:
+  python3 experiment_runner.py --scenario attack --policy validated --condition crl-blocked --port 4433 --count 10 --interval 1
+  Expected: decision=reject, crl=listed, and the note shows "(cached, age Ns)".
+  If the note shows "fetch failed" instead, the cache expired. Run Step 3 (validated) again, then Step 5.
+
+Step 6 [net-gateway] turn the attack off:
+  ./attack_mode.sh off
+  Expected: ATTACK_OFF
+
+Step 7 [revocation-ids] detector report:
+  python3 revocation_ids.py --report
+  Expected: CRITICAL R1 (accepted revoked, soft-fail) and HIGH R5 (blocked revoked, hard-fail and validated).
+  Benign traffic produces no R1 or R5 alerts.
+
+Step 8 [revocation-ids] evaluation metrics:
+  python3 analyze.py
+  Expected: tables with TP, FP, TN, FN, precision, recall, F1, revoked acceptance rate, and latency.
+  Written to ~/results/metrics.json. Expected for a normal run: FP = 0, precision = 1.0, recall = 1.0.
+
+Step 9 [tls-client] exposure window and the CRL log:
+  [crl-server]  grep PUBLISHED ~/logs/crl_publisher.log   -> lastupdate, published, exposure_s, delay_s
+  exposure_s is the time from CRL issue to availability: about the CRL_PUBLISH_DELAY plus the poll interval.
+
+STOP AND ASSESS
+  stoplab tls-revocation-anomaly
+  checkwork tls-revocation-anomaly
+  Expected: the goals attack_demonstrated, defense_verified, anomaly_detected, cache_fallback and
+  evaluation_completed are reported as True.
+
+WHAT THE ASSESSMENT CHECKS (instr_config/goals.config)
+  attack_demonstrated    soft-fail accepts the revoked certificate under OCSP blocking
+  defense_verified       hard-fail and validated reject it, and benign HTTPS succeeds
+  anomaly_detected       the IDS raised R1 or R5
+  cache_fallback         with the CRL blocked, the cached CRL is used and still rejects the serial
+  evaluation_completed   the metrics file was written
+
+KNOWN LIMITATIONS
+- The revocation exposure window is measured from the CRL publication delay (crl-server log). Revoking a
+  certificate during a live experiment is not implemented; the revocation happens at lab start.
+- The detector keeps its own CRL cache (default 300 s, not parameterized), so it can still flag a
+  connection that the client rejects because its cache expired.
+- The expired-CRL case (nextUpdate passed) is handled by the code (R4) but is not part of the assessment.
+- The rogue key is served to https-server over plain HTTP inside the lab (simplification, see report).
+- The traffic generator is a fixed-seed model of benign use, not a measured user population.
+
+STOP THE VM / LAB (outside the lab)
+  Attack off first: ./attack_mode.sh off on net-gateway.

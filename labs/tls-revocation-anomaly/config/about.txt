@@ -1,0 +1,3 @@
+TLS certificate revocation anomaly detection under adversarial network conditions.
+A client applies OCSP/CRL revocation policies while an attacker-controlled gateway redirects
+traffic to a rogue HTTPS endpoint presenting a revoked certificate and drops OCSP traffic.

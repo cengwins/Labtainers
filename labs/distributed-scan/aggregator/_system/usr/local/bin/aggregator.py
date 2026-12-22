@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Aggregator: receives sensor events over MGMT_LAN (UDP JSON), stores them
 in /var/log/aggregator/events.jsonl, correlates them across hosts and sources,
-and writes alerts in C1 JSONL format to /var/log/aggregator/alerts.jsonl.
+and writes alerts in JSONL format to /var/log/aggregator/alerts.jsonl.
 """
 import argparse
 import json
@@ -138,7 +138,7 @@ class CentralDetector:
         return sorted(group)
 
     def update(self, ev):
-        """Ingest one sensor event and return a list of C1 alert dicts."""
+        """Ingest one sensor event and return a list of alert dicts."""
         ts = float(ev['ts'])
         src = ev['src']
         dst = ev['dst']

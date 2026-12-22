@@ -105,7 +105,7 @@ def load_local_alert_logs(paths, start_ts=None, end_ts=None, utc=False):
 
 
 def load_blocks_log(path, start_ts=None, end_ts=None, utc=False):
-    """Replay router blocks.log (C2 format) up to end_ts and return the
+    """Replay router blocks.log up to end_ts and return the
     earliest active BLOCK timestamp per IP during [start_ts, end_ts]."""
     if not os.path.exists(path):
         raise FileNotFoundError('Router blocks log not found: %s' % path)

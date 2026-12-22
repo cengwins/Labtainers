@@ -1,0 +1,615 @@
+\documentclass[11pt,a4paper]{article}
+
+% ============================================================
+% Packages (standard TeX Live / MiKTeX / TeXit compatible)
+% ============================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper, margin=2cm, headheight=14pt]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{xcolor}
+\usepackage{booktabs, tabularx, array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, fit, backgrounds, calc}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage[colorlinks=true, linkcolor=navy, urlcolor=accent, citecolor=navy]{hyperref}
+\usepackage{float}
+
+% ============================================================
+% Colors & Typography
+% ============================================================
+\definecolor{navy}{RGB}{24, 48, 89}
+\definecolor{accent}{RGB}{32, 112, 168}
+\definecolor{softbg}{RGB}{244, 247, 251}
+\definecolor{warnbg}{RGB}{255, 248, 235}
+\definecolor{warnborder}{RGB}{204, 140, 20}
+\definecolor{bordergray}{RGB}{205, 214, 224}
+\definecolor{codebg}{RGB}{246, 248, 250}
+\definecolor{codegreen}{RGB}{34, 110, 62}
+\definecolor{codered}{RGB}{175, 45, 45}
+\definecolor{zonegreen}{RGB}{40, 140, 75}
+\definecolor{zoneyellow}{RGB}{210, 150, 20}
+\definecolor{zonered}{RGB}{185, 45, 45}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlist[itemize]{itemsep=2pt, topsep=3pt, leftmargin=1.4em}
+\setlist[enumerate]{itemsep=3pt, topsep=3pt, leftmargin=1.6em}
+
+\titleformat{\section}
+  {\large\bfseries\color{navy}}
+  {\thesection}{0.6em}{}
+  [\vspace{-4pt}\textcolor{accent}{\rule{\textwidth}{0.9pt}}]
+
+\titleformat{\subsection}
+  {\normalsize\bfseries\color{accent}}
+  {\thesubsection}{0.5em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textcolor{gray}{Labtainers Laboratory Manual}}
+\rhead{\small\textcolor{gray}{\texttt{http2-rapidreset}}}
+\cfoot{\small\textcolor{gray}{Page \thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% Listings style for shell commands
+\lstdefinestyle{shell}{
+  language=bash,
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{bordergray},
+  framerule=0.5pt,
+  framesep=6pt,
+  xleftmargin=2pt,
+  xrightmargin=2pt,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  commentstyle=\color{codegreen}\itshape,
+  keywordstyle=\color{navy}\bfseries,
+  aboveskip=5pt,
+  belowskip=6pt
+}
+
+% Simple dependency-free callout boxes
+\newcommand{\notebox}[2]{%
+  \vspace{4pt}\noindent
+  \fcolorbox{accent}{softbg}{%
+    \begin{minipage}{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}
+      \textbf{\color{navy}#1}\par\vspace{2pt}
+      \small #2
+    \end{minipage}%
+  }\vspace{4pt}%
+}
+
+\newcommand{\warnbox}[2]{%
+  \vspace{4pt}\noindent
+  \fcolorbox{warnborder}{warnbg}{%
+    \begin{minipage}{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}
+      \textbf{\color{warnborder!80!black}#1}\par\vspace{2pt}
+      \small #2
+    \end{minipage}%
+  }\vspace{4pt}%
+}
+
+\newcommand{\prompt}[1]{\noindent\textbf{\small\textcolor{navy}{Terminal: \texttt{#1}}}\vspace{-2pt}}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% ============================================================
+% Document Begin
+% ============================================================
+\begin{document}
+
+% ---------- Compact Labtainers Header Block ----------
+\thispagestyle{plain}
+\begin{center}
+  {\LARGE\bfseries\color{navy} HTTP/2 Rapid Reset \& Over-Concurrency Lab}\\[4pt]
+  {\large\color{accent} Layer-7 Stream-Abuse Reproduction and Stateful Connection Defense (\texttt{http2-rapidreset})}\\[8pt]
+  \rule{0.85\textwidth}{0.6pt}\\[6pt]
+  {\small
+    \textbf{Author:} Sourena Basaran \quad|\quad
+    \textbf{Framework:} Labtainers (Docker) \quad|\quad
+    \textbf{Lab Name:} \texttt{http2-rapidreset}
+  }\\[4pt]
+  {\footnotesize\color{gray}
+    Developed for the open-source Labtainers framework and contributed under the course repository license.
+    All offensive exercises in this manual are strictly confined to the isolated virtual container networks.
+  }
+\end{center}
+\vspace{4pt}
+
+% ============================================================
+% 1. Overview & Learning Objectives
+% ============================================================
+\section{Overview and Learning Objectives}
+
+In this laboratory, you will investigate two Layer-7 Denial-of-Service (DoS) vectors targeting HTTP/2 reverse proxies: the \textbf{Rapid Reset} attack (CVE-2023-44487) and \textbf{Over-Concurrency} stream-limit abuse. Unlike volumetric Layer-3/4 floods, these attacks operate inside encrypted TLS~1.3 connections by exploiting HTTP/2 stream multiplexing and control-frame semantics, allowing a small number of connections to exhaust backend worker threads and degrade service for legitimate users.
+
+Following the workflow
+\[
+  \text{Benign Baseline} \;\longrightarrow\; \text{Attack (Defense OFF)} \;\longrightarrow\; \text{Observation} \;\longrightarrow\; \text{Defense Calibration} \;\longrightarrow\; \text{Verification}
+\]
+you will collect quantitative latency and reliability telemetry, compare undefended and defended behavior under concurrent benign noise, and verify your results with Labtainers' automated assessment utility (\texttt{checkwork}).
+
+\subsection{Learning Objectives}
+By the end of this laboratory, you will be able to:
+\begin{enumerate}
+  \item Explain how HTTP/2 stream multiplexing separates connection lifetime from individual request lifetimes, and why \texttt{RST\_STREAM} frames can trigger orphaned backend work (\emph{phantom streams}).
+  \item Distinguish between a \textbf{Rapid Reset} stream-cancellation flood and an \textbf{Over-Concurrency} attack that violates \texttt{SETTINGS\_MAX\_CONCURRENT\_STREAMS}.
+  \item Execute controlled benchmarks using concurrent, multiplexed benign traffic that includes realistic natural cancellation noise, and interpret completion rate alongside median (\texttt{P50}) and tail (\texttt{P95}/\texttt{P99}) latency.
+  \item Configure and calibrate a per-connection, stateful Layer-7 defense so abusive connections are throttled and isolated without dropping legitimate clients sharing the service.
+  \item Analyze trade-offs between sensitivity, false positives on benign bursts, and residual resource exhaustion across different attack patterns.
+\end{enumerate}
+
+% ============================================================
+% 2. Background Information
+% ============================================================
+\section{Background}
+
+\subsection{HTTP/2 Multiplexing and Stream Limits}
+HTTP/2 (RFC~9113) transmits binary frames over a single persistent TCP/TLS connection, assigning each request--response exchange a unique stream identifier (odd integers for client-initiated streams: 1, 3, 5, \dots). Servers bound concurrent resource usage by advertising \texttt{SETTINGS\_MAX\_CONCURRENT\_STREAMS} (commonly set to \texttt{100}), which limits how many streams may be simultaneously open on one connection.
+
+To keep interactive clients responsive (for example, when a user closes a browser tab or cancels an API call), HTTP/2 lets a client abort an in-flight stream immediately by sending a \texttt{RST\_STREAM} frame with an error code such as \texttt{CANCEL}. Crucially, cancelling a stream frees its concurrency slot on the wire while leaving the parent TCP/TLS connection open.
+
+\subsection{Rapid Reset (CVE-2023-44487) and Phantom Streams}
+A \textbf{Rapid Reset} client opens a request by sending a \texttt{HEADERS} frame and follows it almost immediately with \texttt{RST\_STREAM (CANCEL)} over the same connection. From the reverse proxy's framing perspective, the active stream count stays close to zero, so \texttt{SETTINGS\_MAX\_CONCURRENT\_STREAMS} is never violated. However, if the reverse proxy has already dispatched the request upstream before processing the reset---and does not abort the backend task---each cancelled stream still consumes backend threads, sockets, and CPU time as a \emph{phantom stream}. Repeating this cycle across parallel connections generates massive request rates using modest bandwidth.
+
+\subsection{Over-Concurrency Abuse}
+An \textbf{Over-Concurrency} client ignores the server's advertised \texttt{SETTINGS\_MAX\_CONCURRENT\_STREAMS} value and continues sending \texttt{HEADERS} frames without cancelling earlier streams. A RFC-compliant server rejects streams exceeding its active concurrency limit with a protocol error (such as \texttt{TooManyStreamsError}), yet the burst of accepted streams opened prior to rejection can still occupy upstream workers and sockets, especially if the attacker reconnects continuously.
+
+\subsection{Why Naive Defenses Fall Short}
+\begin{itemize}
+  \item \textbf{Zero-tolerance reset blocking:} Legitimate browsers, CDNs, and gRPC clients naturally cancel a small percentage of in-flight streams. Dropping connections on the first \texttt{RST\_STREAM} produces false positives.
+  \item \textbf{Flow-level inspection alone:} TLS~1.3 encrypts HTTP/2 frames, preventing Layer-4 packet monitors from distinguishing legitimate multiplexing from Rapid Reset control frames without TLS termination.
+\end{itemize}
+To address these gaps, the proxy in this lab includes a built-in, \textbf{toggleable per-connection stateful defense} (switched off during Tasks~1--3 to observe the unmitigated attacks, and enabled in Task~4) that tracks each connection's reputation across completed and reset streams, applies progressive throttling (reducing advertised concurrency and pacing inbound requests) when abuse begins, and terminates persistently abusive connections via HTTP/2 \texttt{GOAWAY (ENHANCE\_YOUR\_CALM)}.
+% ============================================================
+% 3. Lab Environment & Network Topology
+% ============================================================
+\section{Lab Environment and Network Topology}
+
+\subsection{Starting the Laboratory}
+From your \texttt{labtainer-student} directory on the Labtainers VM, start the exercise with:
+\begin{lstlisting}[style=shell]
+labtainer http2-rapidreset
+\end{lstlisting}
+Four virtual terminal windows open automatically---one for each container: \texttt{proxy}, \texttt{attacker}, \texttt{benign-client}, and \texttt{backend}.
+
+\warnbox{Host Performance Tip (VirtualBox)}{
+  Because the reverse proxy serves both legitimate and attack traffic within the same VM environment, ensure adequate host CPU resources are available (for example, avoid power-saving CPU throttling and pause heavy concurrent workloads) while running latency benchmarks. Host CPU contention can inflate measured P50/P99 latency independently of the defense.
+}
+
+\subsection{Network Topology and Components}
+The laboratory isolates external client traffic from the internal application service across two virtual subnets bridged only by the dual-homed reverse proxy (Figure~\ref{fig:topology}).
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\small,
+  host/.style={
+    rectangle, rounded corners=4pt, draw=navy, line width=1.1pt,
+    fill=softbg, align=center, minimum height=1.55cm, inner sep=6pt
+  },
+  proxyhost/.style={
+    rectangle, rounded corners=4pt, draw=accent, line width=1.4pt,
+    fill=blue!6, align=center, minimum height=2.2cm, inner sep=7pt
+  },
+  bus/.style={line width=2.2pt, color=navy!75},
+  link/.style={line width=1.0pt, color=navy!80, -{Stealth[length=2.2mm]}},
+  lbl/.style={font=\scriptsize\ttfamily, fill=white, inner sep=1.5pt}
+]
+  % Nodes (widened gaps so labels never touch borders or buses)
+  \node[host, text width=3.4cm] (attacker) at (0, 1.5)
+    {\textbf{attacker}\\{\footnotesize \texttt{192.168.10.10}}\\{\scriptsize Rapid Reset \& Over-Conc.}};
+
+  \node[host, text width=3.4cm] (benign) at (0, -1.5)
+    {\textbf{benign-client}\\{\footnotesize \texttt{192.168.10.20}}\\{\scriptsize Multiplexed HTTPS client}};
+
+  % External Subnet Bus
+  \draw[bus] (3.1, -2.35) -- (3.1, 2.35);
+  \node[align=center, text=navy] at (3.1, 2.85)
+    {\textbf{\footnotesize EXTERNAL\_NET}\\{\scriptsize \texttt{192.168.10.0/24}}};
+
+  % Proxy Node (shifted right for a 3.6 cm gap)
+  \node[proxyhost, text width=3.9cm] (proxy) at (8.9, 0)
+    {\textbf{proxy}\\{\footnotesize Edge Reverse Proxy}\\{\scriptsize TLS 1.3 + ALPN \texttt{h2}}\\{\scriptsize Toggleable Layer-7 Defense}};
+
+  % Internal Subnet Bus (2.2 cm gap after proxy)
+  \draw[bus, color=accent] (13.3, -1.5) -- (13.3, 1.5);
+  \node[align=center, text=accent!90!black] at (13.3, 2.05)
+    {\textbf{\footnotesize INTERNAL\_NET}\\{\scriptsize \texttt{172.16.0.0/24}}};
+
+  % Backend Node (2.0 cm gap after bus)
+  \node[host, text width=3.3cm] (backend) at (17.2, 0)
+    {\textbf{backend}\\{\footnotesize \texttt{172.16.0.10:8080}}\\{\scriptsize HTTP/1.1 Thread Pool}};
+
+  % Links
+  \draw[line width=1.0pt, color=navy!80] (attacker.east) -- (3.1, 1.5);
+  \draw[line width=1.0pt, color=navy!80] (benign.east) -- (3.1, -1.5);
+  \draw[link] (3.1, 0) -- (proxy.west)
+    node[midway, above=4pt, lbl, text=navy]{192.168.10.2:8443};
+  \draw[line width=1.0pt, color=accent] (proxy.east) -- (13.3, 0)
+    node[midway, above=4pt, lbl, text=accent!90!black]{172.16.0.2};
+  \draw[link, color=accent] (13.3, 0) -- (backend.west)
+    node[midway, above=4pt, lbl, text=accent!90!black]{HTTP/1.1};
+\end{tikzpicture}%
+}
+\caption{Dual-subnet network topology for \texttt{http2-rapidreset}. Neither external node can reach \texttt{backend} directly; all requests pass through \texttt{proxy} on port \texttt{8443}.}
+\label{fig:topology}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Container roles, network addresses, scripts, and primary runtime logs.}
+\label{tab:nodes}
+\begin{tabularx}{\textwidth}{@{} L{2.35cm} L{3.15cm} L{3.15cm} Y @{}}
+\toprule
+\textbf{Container} & \textbf{IP / Port} & \textbf{Main Script} & \textbf{Logs / Configuration (in \texttt{\textasciitilde/})} \\
+\midrule
+\texttt{proxy} & \texttt{192.168.10.2:8443}\newline \texttt{172.16.0.2} & \texttt{proxy.py}\newline (auto-starts OFF) & \texttt{proxy.log}, \texttt{proxy\_events.csv}, \texttt{defense.log} (when enabled), \texttt{proxy.crt}, \texttt{proxy.key} \\
+\addlinespace[3pt]
+\texttt{attacker} & \texttt{192.168.10.10} & \texttt{attack.py} & \texttt{attack\_events.csv}, \texttt{attack\_profile.log}, \texttt{attack\_history.log} \\
+\addlinespace[3pt]
+\texttt{benign-client} & \texttt{192.168.10.20} & \texttt{benign\_client.py} & \texttt{lab\_params.conf}, \texttt{benign\_requests.csv}, \texttt{benign\_results.log}, \texttt{benign\_history.log} \\
+\addlinespace[3pt]
+\texttt{backend} & \texttt{172.16.0.10:8080} & \texttt{backend\_server.py}\newline (auto-starts) & \texttt{backend.log} (fixed thread pool, simulated request service time) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Normal vs.\ Rapid Reset Stream Lifecycle}
+Figure~\ref{fig:sequence} contrasts a legitimate request--response exchange against a Rapid Reset phantom stream on the same proxy architecture.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.85\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  lifeline/.style={dashed, color=gray!80, line width=0.8pt},
+  msg/.style={-{Stealth[length=2.1mm]}, line width=0.9pt, color=navy},
+  rst/.style={-{Stealth[length=2.1mm]}, line width=1.0pt, color=codered},
+  ok/.style={-{Stealth[length=2.1mm]}, line width=0.9pt, color=codegreen},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1.2pt},
+  hdr/.style={draw=navy, fill=softbg, rounded corners=2pt, minimum width=1.7cm, minimum height=0.6cm, font=\sffamily\footnotesize\bfseries}
+]
+  % ---- Left Panel: Normal Stream ----
+  \node[font=\sffamily\small\bfseries, text=codegreen!90!black] at (2.8, 0.85) {(a) Normal HTTP/2 Stream};
+  \node[hdr] (c1) at (0, 0) {Client};
+  \node[hdr] (p1) at (2.8, 0) {Proxy};
+  \node[hdr] (b1) at (5.6, 0) {Backend};
+
+  \draw[lifeline] (c1.south) -- (0, -3.55);
+  \draw[lifeline] (p1.south) -- (2.8, -3.55);
+  \draw[lifeline] (b1.south) -- (5.6, -3.55);
+
+  \draw[msg] (0, -0.75) -- (2.8, -0.95) node[midway, above=2pt, lbl]{\texttt{HEADERS} (SID=1)};
+  \draw[msg] (2.8, -1.15) -- (5.6, -1.35) node[midway, above=2pt, lbl]{HTTP/1.1 GET};
+  \draw[ok]  (5.6, -2.25) -- (2.8, -2.45) node[midway, above=2pt, lbl]{200 OK};
+  \draw[ok]  (2.8, -2.7) -- (0, -2.9) node[midway, above=2pt, lbl]{\texttt{HEADERS+DATA}};
+
+  % Divider
+  \draw[gray!50, line width=0.8pt] (7.1, 1.0) -- (7.1, -3.65);
+
+  % ---- Right Panel: Rapid Reset (widened spacing between lifelines) ----
+  \node[font=\sffamily\small\bfseries, text=codered] at (12.0, 0.85) {(b) Rapid Reset (Phantom Stream)};
+  \node[hdr, draw=codered, fill=red!5] (a2) at (8.5, 0) {Attacker};
+  \node[hdr] (p2) at (12.0, 0) {Proxy};
+  \node[hdr] (b2) at (15.5, 0) {Backend};
+
+  \draw[lifeline] (a2.south) -- (8.5, -3.55);
+  \draw[lifeline] (p2.south) -- (12.0, -3.55);
+  \draw[lifeline] (b2.south) -- (15.5, -3.55);
+
+  \draw[msg] (8.5, -0.7) -- (12.0, -0.9) node[midway, above=2pt, lbl]{\texttt{HEADERS} (SID=1)};
+  \draw[rst] (8.5, -1.25) -- (12.0, -1.45) node[midway, below=2pt, lbl]{\texttt{RST\_STREAM (CANCEL)}};
+  \draw[msg, color=codered] (12.0, -1.25) -- (15.5, -1.5) node[midway, above=2pt, lbl]{Orphaned GET};
+  \node[lbl, text=codered, align=center] at (13.75, -2.15)
+    {Active stream slot = 0\\but worker stays busy!};
+  \draw[dashed, color=codered, -{Stealth[length=1.9mm]}] (15.5, -2.75) -- (12.0, -2.95)
+    node[midway, below=2pt, lbl]{Wasted reply dropped};
+  \node[lbl, text=navy, align=center] at (10.25, -2.85)
+    {Repeats immediately\\with SID=3, 5, 7, \dots};
+\end{tikzpicture}%
+}
+\caption{Comparison between (a) a legitimate HTTP/2 stream and (b) a Rapid Reset cycle that immediately frees the proxy's wire stream slot while leaving backend work in flight.}
+\label{fig:sequence}
+\end{figure}
+
+% ============================================================
+% 4. Lab Tasks
+% ============================================================
+\section{Lab Tasks}
+
+Keep all four container terminals visible side by side. Notice the terminal prompt shown before every command block (\texttt{ubuntu@proxy}, \texttt{ubuntu@benign-client}, \texttt{ubuntu@attacker}, or \texttt{ubuntu@backend}).
+
+\notebox{Individualized Lab Parameter}{
+  Every Labtainers instance assigns a unique benign cancellation percentage in \texttt{\textasciitilde/lab\_params.conf} on \texttt{benign-client}. The client reads this value automatically as its natural \texttt{RST\_STREAM} rate. You will need this exact value when calibrating the defense in Task~4.
+}
+
+% ------------------------------------------------------------
+\subsection{Task 0: Verify Startup Services and Your Lab Parameter}
+
+Confirm that the backend and baseline reverse proxy started automatically, and record your individualized \texttt{BENIGN\_CANCEL\_PCT} value.
+
+\prompt{ubuntu@backend:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cat ~/backend.log
+\end{lstlisting}
+
+\prompt{ubuntu@proxy:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cat ~/proxy.log
+\end{lstlisting}
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cat ~/lab_params.conf
+\end{lstlisting}
+
+Confirm that \texttt{backend} is listening on port \texttt{8080} with a bounded thread pool, and that \texttt{proxy} starts in \texttt{DEFENSE=OFF (Baseline)} mode on port \texttt{8443}. Record your \texttt{BENIGN\_CANCEL\_PCT} integer $k$ (for example, compute the decimal cancel rate $p = k / 100$).
+
+% ------------------------------------------------------------
+\subsection{Task 1: Establish the Unattacked Benign Baseline}
+
+With the defense still \textbf{OFF} and no attack running, generate 15 seconds of multiplexed open-loop benign traffic (sending requests on a steady schedule regardless of slowdowns) and save a copy of the per-request CSV.
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+python3 ~/benign_client.py --duration 15 --tag baseline
+cp ~/benign_requests.csv ~/benign_baseline.csv
+\end{lstlisting}
+
+Record \texttt{COMPLETED}, \texttt{CANCELLED}, \texttt{ERRORS}, \texttt{COMPLETION\_RATE}, \texttt{MEAN\_MS}, \texttt{P50\_MS}, \texttt{P95\_MS}, and \texttt{P99\_MS} in a notes file or table for later comparison.
+
+% ------------------------------------------------------------
+\subsection{Task 2: Rapid Reset Attack (Defense OFF)}
+
+Run the benign client and the Rapid Reset attacker simultaneously while \texttt{proxy} remains undefended. \textbf{Start \texttt{benign-client} first, wait 1--2 seconds, then start \texttt{attacker}} so the attack lands squarely inside the 15-second measurement window.
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+python3 ~/benign_client.py --duration 15 --tag rr_off
+\end{lstlisting}
+
+\prompt{ubuntu@attacker:\textasciitilde\$ \textnormal{(1--2 seconds later)}}
+\begin{lstlisting}[style=shell]
+python3 ~/attack.py --mode rapid-reset --connections 16 --rate 0 --duration 10
+\end{lstlisting}
+
+Wait until \textbf{both} commands finish, then preserve both CSV logs:
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cp ~/benign_requests.csv ~/benign_rr_off.csv
+\end{lstlisting}
+
+\prompt{ubuntu@attacker:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cp ~/attack_events.csv ~/attack_rr_off.csv
+\end{lstlisting}
+
+Inspect the printed \texttt{[ATTACK]} line carefully, especially \texttt{CONNECTIONS}, \texttt{SENT}, \texttt{RECONNECTS}, and \texttt{RATE\_RPS}, and compare the benign client's errors and tail latency against Task~1.
+
+% ------------------------------------------------------------
+\subsection{Task 3: Over-Concurrency Attack (Defense OFF)}
+
+Repeat the concurrent experiment using \texttt{--mode over-concurrency}, which attempts to open more than \texttt{100} simultaneous streams per connection without sending \texttt{RST\_STREAM}. Again, start \texttt{benign-client} 1--2 seconds before \texttt{attacker}.
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+python3 ~/benign_client.py --duration 15 --tag oc_off
+\end{lstlisting}
+
+\prompt{ubuntu@attacker:\textasciitilde\$ \textnormal{(1--2 seconds later)}}
+\begin{lstlisting}[style=shell]
+python3 ~/attack.py --mode over-concurrency --connections 8 --rate 0 --duration 10
+\end{lstlisting}
+
+After both finish, save the CSVs:
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cp ~/benign_requests.csv ~/benign_oc_off.csv
+\end{lstlisting}
+
+\prompt{ubuntu@attacker:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cp ~/attack_events.csv ~/attack_oc_off.csv
+\end{lstlisting}
+
+Compare \texttt{RECONNECTS} and \texttt{RATE\_RPS} against Task~2. You may optionally inspect the end of \texttt{\textasciitilde/proxy.log} on \texttt{proxy} to see upstream socket or protocol error messages generated during the undefended attacks.
+
+% ------------------------------------------------------------
+\subsection{Task 4: Enable and Calibrate the Layer-7 Defense}
+
+Before restarting the proxy, inspect the defense options exposed by \texttt{proxy.py}:
+
+\prompt{ubuntu@proxy:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+python3 ~/proxy.py --help
+\end{lstlisting}
+
+Read the descriptions for \texttt{--defense}, \texttt{--p-benign}, \texttt{--burst-mult}, \texttt{--max-pace-ms}, \texttt{--cold-start}, \texttt{--max-strikes}, and \texttt{--decay-s}. Next, stop the baseline proxy and relaunch it with \texttt{--defense} enabled, passing \textbf{your own} decimal benign cancellation rate from Task~0 ($p = \texttt{BENIGN\_CANCEL\_PCT} / 100$) to \texttt{--p-benign}.
+
+\warnbox{Run Strictly Inside the \texttt{proxy} Terminal}{
+  Make sure you run \texttt{pkill} and relaunch \texttt{proxy.py} \textbf{only} inside \texttt{ubuntu@proxy:\textasciitilde\$}. Also leave this defended proxy process running continuously through \textbf{both} Task~5 and Task~6---restarting it truncates \texttt{\textasciitilde/defense.log}.
+}
+
+\prompt{ubuntu@proxy:\textasciitilde\$ \textnormal{(replace \texttt{<p>} with your decimal value from Task 0)}}
+\begin{lstlisting}[style=shell]
+pkill -f "[p]roxy.py"
+python3 ~/proxy.py --defense --p-benign <p> > ~/proxy.log 2>&1 &
+sleep 1
+head -n 2 ~/proxy.log
+\end{lstlisting}
+
+Verify that \texttt{proxy.log} reports \texttt{DEFENSE=ON} along with your chosen \texttt{p\_benign} value (and displays a derived multiplier $\gamma$). If you see a harmless bash warning about \texttt{unary operator expected} after \texttt{pkill}, ignore it as long as \texttt{head -n 2 \textasciitilde/proxy.log} prints the listening line.
+
+% ------------------------------------------------------------
+\subsection{Task 5: Rapid Reset Attack (Defense ON)}
+
+Re-run the Rapid Reset attack concurrently with \texttt{benign-client} using \texttt{--tag defense\_on}. Starting \texttt{benign-client} 1--2 seconds before \texttt{attacker} ensures the entire attack overlaps with the benign SLA benchmark.
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+python3 ~/benign_client.py --duration 15 --tag defense_on
+\end{lstlisting}
+
+\prompt{ubuntu@attacker:\textasciitilde\$ \textnormal{(1--2 seconds later)}}
+\begin{lstlisting}[style=shell]
+python3 ~/attack.py --mode rapid-reset --connections 16 --rate 0 --duration 10
+\end{lstlisting}
+
+Wait until both complete, then save the defended CSVs:
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cp ~/benign_requests.csv ~/benign_rr_on.csv
+\end{lstlisting}
+
+\prompt{ubuntu@attacker:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cp ~/attack_events.csv ~/attack_rr_on.csv
+\end{lstlisting}
+
+Check the SLA verdict printed at the end of the \texttt{benign-client} output (\texttt{SLA\_UNDER\_DEFENSE=PASS} requires at least 100 completed requests, a completion rate of at least 95.0\%, and median latency \texttt{P50\_MS < 100.0}). Note: If you run this step more than once, ensure the attacker is actively running during the benchmark window.
+
+% ------------------------------------------------------------
+\subsection{Task 6: Over-Concurrency Attack (Defense ON)}
+
+Without restarting \texttt{proxy}, test how the same defense responds to Over-Concurrency.
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+python3 ~/benign_client.py --duration 15 --tag oc_on
+\end{lstlisting}
+
+\prompt{ubuntu@attacker:\textasciitilde\$ \textnormal{(1--2 seconds later)}}
+\begin{lstlisting}[style=shell]
+python3 ~/attack.py --mode over-concurrency --connections 8 --rate 0 --duration 10
+\end{lstlisting}
+
+Save the resulting CSVs:
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cp ~/benign_requests.csv ~/benign_oc_on.csv
+\end{lstlisting}
+
+\prompt{ubuntu@attacker:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cp ~/attack_events.csv ~/attack_oc_on.csv
+\end{lstlisting}
+
+\textit{Optional exploration:} \texttt{attack.py} also accepts \texttt{--mode madeyoureset} (inspired by CVE-2025-8671, which sends malformed zero-increment \texttt{WINDOW\_UPDATE} frames to elicit server-side resets). If time permits after completing Task~7, test how the proxy's HTTP/2 library handles that mode and note how \texttt{SERVER\_RST} and reconnect behavior differ from Rapid Reset.
+
+% ------------------------------------------------------------
+\subsection{Task 7: Inspect Logs and Run Automated Assessment}
+
+First review the experiment histories and per-connection defense decisions across Tasks~1--6:
+
+\prompt{ubuntu@benign-client:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cat ~/benign_history.log
+\end{lstlisting}
+
+\prompt{ubuntu@attacker:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+cat ~/attack_history.log
+\end{lstlisting}
+
+\prompt{ubuntu@proxy:\textasciitilde\$}
+\begin{lstlisting}[style=shell]
+# Inspect all transitions and summaries for the benign client (192.168.10.20)
+grep "192.168.10.20" ~/defense.log
+
+# Count protocol-level stream-limit violations triggered during Over-Concurrency
+grep -c "TooManyStreamsError" ~/defense.log
+
+# Summarize final zone classifications across all attacker connections (192.168.10.10)
+grep "CONN_SUMMARY PEER=192.168.10.10" ~/defense.log | grep -oE "FINAL_ZONE=[A-Z]+" | sort | uniq -c
+\end{lstlisting}
+
+Next, return to the \textbf{VM host terminal} (outside the containers, before stopping the lab) and run Labtainers' automated checker:
+
+\prompt{student@Labtainer-VirtualBox:\textasciitilde/labtainer/labtainer-student\$}
+\begin{lstlisting}[style=shell]
+checkwork http2-rapidreset
+\end{lstlisting}
+
+Verify that all four assessment goals pass (\texttt{Y}):
+\begin{itemize}
+  \item \texttt{attack\_executed}: Attacker executed a sufficient HTTP/2 stream flood.
+  \item \texttt{defense\_throttled}: The defense downgraded an abusive connection into the Yellow zone (clamping and pacing).
+  \item \texttt{defense\_isolated}: The defense isolated an abusive connection via forceful \texttt{GOAWAY} in the Red zone.
+  \item \texttt{benign\_preserved}: Benign traffic met the SLA criteria under active attack with the defense enabled ($\ge 95\%$ completion and \texttt{P50 < 100~ms}).
+\end{itemize}
+
+\clearpage
+% ============================================================
+% 5. Expected Observations (Qualitative)
+% ============================================================
+\section{Expected Observations}
+
+Use the checklist below to confirm your experiments behaved as intended before answering the analysis questions (exact latency values vary with VirtualBox CPU load and your assigned \texttt{BENIGN\_CANCEL\_PCT}):
+
+\begin{itemize}
+  \item \textbf{Task 1 (Baseline):} Completion rate is near or at 100\% with zero errors, a small count of natural \texttt{CANCELLED} streams consistent with \texttt{lab\_params.conf}, and tight median/tail latencies.
+  \item \textbf{Task 2 (Rapid Reset, OFF):} Because \texttt{RST\_STREAM} frees each stream slot immediately, the attacker sustains thousands of requests per second over persistent sockets (\texttt{RECONNECTS} remains close to the initial \texttt{--connections} count). Meanwhile, benign completion rate drops substantially, errors (timeouts and/or HTTP~502 responses) appear, and tail latency (\texttt{P95}/\texttt{P99}) rises by roughly an order of magnitude or more.
+  \item \textbf{Task 3 (Over-Concurrency, OFF):} The proxy rejects connections exceeding \texttt{100} concurrent streams, forcing higher \texttt{RECONNECTS} than Task~2 and lower peak request rate, yet accepted pre-rejection streams still cause noticeable benign latency inflation and occasional errors.
+  \item \textbf{Task 5 (Rapid Reset, ON):} Attacker \texttt{RECONNECTS} jumps sharply (each connection serves only tens of streams before isolation rather than thousands), and \texttt{defense.log} shows attacker sockets entering \texttt{YELLOW} and terminating in \texttt{RED} with \texttt{GOAWAY}. Benign completion rebounds toward 95--100\% with median latency returning well below 100~ms, and any benign socket that briefly dips into \texttt{YELLOW} recovers to \texttt{GREEN} without being dropped (\texttt{DROPPED\_BY\_DEFENSE=False}).
+  \item \textbf{Task 6 (Over-Concurrency, ON):} \texttt{defense.log} records \texttt{TooManyStreamsError} entries and attacker rate drops compared to Task~3. Carefully observe whether benign errors and tail latency improve as strongly as in Task~5---if not, analyze why in Question~6.
+\end{itemize}
+
+% ============================================================
+% 6. Questions to Answer
+% ============================================================
+\section{Questions to Answer}
+
+Include concise, evidence-backed answers (citing exact figures from your logs) in your lab write-up:
+
+\begin{enumerate}
+  \item \textbf{Interpreting \texttt{RECONNECTS}:} In Task~2 (\texttt{--connections 16}), explain why \texttt{RECONNECTS=16} indicates zero mid-attack connection teardowns, whereas Task~5 produces hundreds or thousands of reconnects. Compute the average streams sent per attacker socket in both tasks.
+  \item \textbf{Phantom Streams vs.\ Wire Concurrency:} Using Figure~\ref{fig:sequence} and your Task~2 logs, explain how Rapid Reset degrades the backend even though the proxy's active stream counter per attacker connection rarely approaches \texttt{100}.
+  \item \textbf{Traffic Model \& Tail Latency:} Explain why measuring only \texttt{P50} latency can hide severe Denial-of-Service impact. Why does \texttt{benign\_client.py} report \texttt{P95}/\texttt{P99} alongside \texttt{COMPLETION\_RATE}, and why is an \emph{open-loop} arrival model preferable to a closed-loop batch model during DoS experiments?
+  \item \textbf{Handling Benign Noise and Calibration:} Look at \texttt{192.168.10.20} in \texttt{\textasciitilde/defense.log}. Did your benign client ever enter \texttt{YELLOW}? If so, how did it avoid being dropped? Predict what would happen to legitimate clients (false positives) and attacker isolation speed (false negatives / delayed detection) if \texttt{--p-benign} were set far \emph{lower} or far \emph{higher} than your true \texttt{lab\_params.conf} rate.
+  \item \textbf{Per-Connection State and Reconnection Evasion:} This defense tracks state strictly per TLS/HTTP/2 connection rather than per IP address. Explain one advantage of avoiding IP-based bans, what evasion strategy an attacker gains by opening fresh sockets, and how a production deployment could counter it.
+  \item \textbf{Rapid Reset vs.\ Over-Concurrency Effectiveness:} Compare your Task~5 and Task~6 metrics (completion rate, error counts, \texttt{P50}, \texttt{P95}, \texttt{P99}, and attacker RPS). Why is a reset-driven reputation defense generally more effective against Rapid Reset than against Over-Concurrency before stream~\#101 arrives? Suggest one concrete proxy-level mitigation to close that gap.
+  \item \textbf{Operational Hygiene:} Briefly explain why TLS~1.3 forces HTTP/2 frame defenses to sit at a TLS-terminating endpoint rather than on a passive Layer-4 monitor, and describe one way you could verify that host VM CPU load did not skew a latency benchmark.
+\end{enumerate}
+
+% ============================================================
+% 7. Submission and Safety Guidelines
+% ============================================================
+\section{Submission and Ethical Use}
+
+\subsection{Stopping the Lab and Submitting Results}
+After verifying all four \texttt{checkwork} goals and saving your notes/answers, return to the VM host terminal and stop the lab cleanly:
+\begin{lstlisting}[style=shell]
+stoplab http2-rapidreset
+\end{lstlisting}
+Labtainers will print the path to the generated \texttt{.lab} archive under \texttt{\textasciitilde/labtainer\_xfer/http2-rapidreset/}. Submit that archive (along with your written answers to Section~6, if requested by your instructor). If you want to start over from a clean container state, run \texttt{labtainer http2-rapidreset -r}.
+
+\subsection{Ethical and Safety Notice}
+All traffic generators in this exercise (\texttt{attack.py} and \texttt{benign\_client.py}) are provided strictly for controlled educational use inside the isolated Labtainers Docker subnets (\texttt{192.168.10.0/24} and \texttt{172.16.0.0/24}). Do \textbf{not} target external hosts, university networks, or production infrastructure without explicit written authorization.
+
+\subsection{References}
+\begin{enumerate}[label={[\arabic*]}]
+  \item M.\ Thomson and C.\ Benfield, \emph{HTTP/2}, RFC~9113, IETF, June 2022.
+  \item Google Cloud Security Blog, \emph{How it works: The novel HTTP/2 ``Rapid Reset'' DDoS attack} (CVE-2023-44487), October 2023.
+  \item National Vulnerability Database / MITRE, \emph{CVE-2023-44487 (HTTP/2 Rapid Reset)} and \emph{CVE-2025-8671 (MadeYouReset)}.
+  \item Naval Postgraduate School, \emph{Labtainers Framework Documentation}, Center for Cybersecurity and Cyber Operations.
+\end{enumerate}
+
+\end{document}

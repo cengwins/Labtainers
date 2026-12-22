@@ -9,6 +9,7 @@
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
 \usepackage{microtype}
+\DisableLigatures[-]{encoding = *, family = tt*}  % keep -- as two hyphens in \texttt
 \usepackage{xcolor}
 \usepackage{enumitem}
 \usepackage{tabularx}
@@ -178,7 +179,7 @@ infected differs from student to student: find it from the DNS traffic, then use
 \section{Getting Started}
 \begin{enumerate}
   \item Give the VM at least 2 CPUs and 4\,GB RAM (4 CPUs and 6\,GB recommended). With fewer resources containers stall and your timing results become meaningless.
-  \item On the VM host, in \texttt{labtainer-student}: \texttt{labtainer \labname}. Enter your email when asked; it determines your parameters (addresses, malware seed and speed).
+  \item On the VM host, in \texttt{\$LABTAINER\_DIR/scripts/}\allowbreak\texttt{labtainer-student}: \texttt{labtainer \labname}. Enter your email when asked; it determines your parameters (addresses, malware seed and speed).
         If the lab was not installed from the Labtainers registry (e.g.\ you build it from a repository clone), run \texttt{rebuild \labname} instead the first time.
   \item The user on every container is \texttt{ubuntu}; \texttt{sudo} does not ask for a password.
   \item \textbf{Start Part A right away.} The infection starts about three minutes after the lab boots, and the malware can find its C2 name a few minutes later.
@@ -261,7 +262,8 @@ sudo mitigate.sh release <infected-ip>      # on the resolver and on the router
 Stop the live detector (Ctrl-C). Then on the infected client run \texttt{dga\_experiment.sh}. It replays the malware at 2, 10, 30 and 60 lookups per minute,
 with dictionary words, as a fast ramp (2 to 60/min) and a slow drip (1 to 20/min), and ends with five minutes of benign traffic only, about 38 minutes in total. The replay uses other seeds, so it cannot find the C2 name.
 Part D is not graded. If you are short of time, run a subset instead, e.g.\ \texttt{dga\_experiment.sh r10 r30 dict30} (about 8 minutes: one slow rate,
-one fast rate and dictionary names); the questions of tasks 10 and 11 can be answered from those runs.
+one fast rate and dictionary names); that
+is enough for tasks 10 and 11, except the questions about the slow drip and the benign-only period.
 
 \task{10} On the resolver: \texttt{nx\_eval.py --csv \textasciitilde/logs/eval.csv}. It replays each run through all three detectors. Below the table it prints precision, recall, F1 and the
 false-positive rate, counting every client in every run as one case. Run it on the router too and compare.

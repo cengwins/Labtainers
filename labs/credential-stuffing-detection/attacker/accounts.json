@@ -1,0 +1,84 @@
+{
+  "accounts": [
+    {
+      "username": "user00",
+      "password": "BlueEmber21!"
+    },
+    {
+      "username": "user01",
+      "password": "IronEmber23!"
+    },
+    {
+      "username": "user02",
+      "password": "BlueWillow78!"
+    },
+    {
+      "username": "user03",
+      "password": "LuckyComet53!"
+    },
+    {
+      "username": "user04",
+      "password": "BlueHarbor27!"
+    },
+    {
+      "username": "user05",
+      "password": "CrimsonRidge52!"
+    },
+    {
+      "username": "user06",
+      "password": "GoldenHarbor10!"
+    },
+    {
+      "username": "user07",
+      "password": "IronFalcon86!"
+    },
+    {
+      "username": "user08",
+      "password": "IronFalcon10!"
+    },
+    {
+      "username": "user09",
+      "password": "CrimsonAnchor23!"
+    },
+    {
+      "username": "user10",
+      "password": "BlueFalcon95!"
+    },
+    {
+      "username": "user11",
+      "password": "SilverHarbor12!"
+    },
+    {
+      "username": "user12",
+      "password": "ShadowWillow83!"
+    },
+    {
+      "username": "user13",
+      "password": "QuietEmber70!"
+    },
+    {
+      "username": "user14",
+      "password": "BlueEmber53!"
+    },
+    {
+      "username": "user15",
+      "password": "LuckyAnchor36!"
+    },
+    {
+      "username": "user16",
+      "password": "WinterRidge82!"
+    },
+    {
+      "username": "user17",
+      "password": "CrimsonRiver60!"
+    },
+    {
+      "username": "user18",
+      "password": "LuckyWillow97!"
+    },
+    {
+      "username": "user19",
+      "password": "LuckyLantern72!"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+#!/usr/bin/python3
+"""Wait for Labtainers to replace the shared instance configuration."""
+import json
+import time
+from pathlib import Path
+
+for _ in range(120):
+    try:
+        config = json.loads(Path("/etc/synflood-lab.json").read_text())
+        if 8000 <= int(config["port"]) <= 8099:
+            break
+    except (OSError, ValueError, KeyError):
+        pass
+    time.sleep(1)
+else:
+    raise SystemExit("Instance configuration was not parameterized in 120 seconds")
+

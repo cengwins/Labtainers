@@ -1,0 +1,122 @@
+\input{preamble}
+\results
+\hypersetup{pdftitle={SYN Flood Detection: Instructor and Reference Guide}}
+\begin{document}\singlespacing\pagestyle{plain}
+\labreporttitle{SYN Flood Detection}{Instructor and reference guide}
+\section{Teaching purpose and prerequisites}
+This laboratory supports protocol-based security reasoning through controlled traffic, packet evidence and reproducible comparison. Its principal distinction is between connection volume, unresolved attempts and application availability. The student guide supplies tasks and questions; this guide supplies the reference interpretation and assessment design.
+Use a prepared Linux Labtainers host with Docker and a normal course account. The lab contribution contains Dockerfiles, boot services, parameterization, original traffic/observation code and native assessment definitions. A source-only Labtainers checkout also requires the framework's normal host setup and compiled logging helper; these are host prerequisites rather than manual lab-route repairs.
+\section{Architecture and threat model}
+\input{topology}
+The attacker controls one endpoint with raw TCP access. It cannot modify the protected service, benign client, observer or reference schedule. The model excludes spoofing, distributed sources, NAT, simultaneous open, Fast Open and fragmentation. The source/target restrictions are deliberate bounds for an isolated teaching experiment.
+Static routes put both directions through the monitor. The capture interface is selected by the route to the protected service, so interface numbering need not be assumed. The monitor's laboratory addresses differ from Docker bridge gateways. Per-boot services restore routes, remove defaults and enable controlled forwarding.
+\section{Original code and framework roles}
+Labtainers supplies the framework, base image, parameter engine, artifact collection and results/goals evaluation. The project implements SYN construction, legitimate scheduling, handshake tracking, live observation, impairment, trial control, evidence validation and analysis. These components provide the substantive custom contribution.
+\newpage
+\section{Reference startup and ordinary traffic}
+\begin{lstlisting}
+cd "$LABTAINER_DIR/scripts/labtainer-student"
+rebuild synflood-detection
+LAB="$LABTAINER_DIR/labs/synflood-detection"
+python3 "$LAB/tests/verify_runtime.py"
+\end{lstlisting}
+Expected evidence includes matching per-role configuration, correct addresses, no default routes, a client route through \texttt{10.77.1.1}, a server return route through \texttt{10.77.2.1}, successful HTTP responses and increasing monitor counters. Temporarily disabling forwarding must prevent a fresh connection, followed by recovery.
+The HTTP service runs as \texttt{ubuntu} under systemd. It returns a service marker and the observed peer address. Every legitimate request opens a fresh connection. The protected port comes from \path{/etc/synflood-lab.json}, not a fixed instructor example.
+The course revision's random-integer helper can include one above the declared upper bound. The lab configuration compensates for that behavior, with tests at both extrema and across role/instance seeds. Avoid removing the adjustment without checking the framework version.
+\section{Reference short cases}
+\begin{lstlisting}
+python3 "$LAB/tests/experiment.py" --output "$HOME/reference-steady" --duration 12
+python3 "$LAB/tests/experiment.py" --output "$HOME/reference-burst" --duration 12 --pattern burst
+python3 "$LAB/tests/experiment.py" --output "$HOME/reference-mixed" --duration 12 --syn-rate 200
+\end{lstlisting}
+The standalone controller uses the fixed assessment model. Steady traffic should provide completed handshakes. A legitimate burst raises the start rate while retaining completed outcomes. The mixed case should add many unresolved SYN attempts and support an enhanced alert.
+Check request logs, trace hashes, capture quality and live/replay agreement before interpreting classification. A failed capture is not a successful demonstration of quiet behavior. Run directories must be new; failed attempts remain available for diagnosis.
+\section{Source-side reset suppression}
+The raw generator does not create a kernel TCP connection. A scoped temporary rule therefore suppresses resets that the source kernel would otherwise send for SYN-ACK replies. The rule covers only the lab source, protected endpoint/port and generated source-port range. A settling interval preserves the final attempts through the analytical horizon. Interruption cleanup has a separate verification record.
+\newpage
+\section{Reference protocol reasoning}
+The attempt key contains the directional endpoint four-tuple and initial client sequence. Repeated initial SYNs retain one attempt. A matching SYN-ACK acknowledges the next client sequence; the completing ACK acknowledges the next observed server sequence and may carry data. Arithmetic wraps modulo $2^{32}$. A bounded set of server sequences handles changed SYN-ACK replies.
+Pre-completion matching resets are distinct from completion. A reset after completion must not increase the reset outcome count. A missing final ACK at the analytical horizon contributes to unresolved observations; it does not prove that the server retains a backlog entry.
+For a one-second cohort:
+\[
+R=N/(1\,\mathrm{s}),\quad U=(N-C-X)/N.
+\]
+The baseline's selected rate is \ModelBaselineRate/s. The enhanced rate is \ModelAwareRate/s with unresolved threshold \ModelUnresolved. Empty cohorts remain quiet. The reference horizon is two seconds.
+\section{Expected conceptual answers}
+A legitimate burst can exceed a low rate threshold while nearly all attempts complete. Handshake outcomes add evidence about connection progress. Waiting for outcomes also increases decision latency. Linux SYN cookies can preserve HTTP availability despite many observed unresolved attempts.
+Aggregate completed traffic can dilute $U$. With 50 unresolved attempts/s and approximately 102 completed attempts/s, the fraction is about 0.33. A 0.5 unresolved threshold can therefore miss that mixture even when the start-rate threshold is met. The experiment retains this failure case rather than tuning on the held-out traces.
+\section{Live observation}
+The monitor uses kernel packet timestamps and a bounded 250 ms reorder allowance. It emits baseline decisions at cohort close and enhanced decisions at close plus the horizon. Actual emission timestamps support measured delay. Offline replay reproduces the cohort results without claiming to measure live execution delay.
+The observer invalidates evidence for missing timestamps, capture drops, truncation, state/reorder overflow or inconsistent replay. Captured checksum fields are not blindly revalidated because virtual-interface offloading can expose incomplete checksums.
+\newpage
+\section{Native assessment design}
+The host assessment suite generates three cases with the fixed model and an instance-derived seed offset of 9000:
+\begin{lstlisting}
+python3 "$LAB/tests/run_assessment.py" --output "$HOME/reference-assessment"
+checkwork synflood-detection
+\end{lstlisting}
+The baseline has at least twenty legitimate requests. The burst case supplies at least one hundred complete benign cohorts. The mixed case uses an independent 200 SYN/s run. The suite publishes its evidence under the monitor's collected result directory.
+
+\noindent
+\begin{tabularx}{\linewidth}{@{}p{.29\linewidth}Y@{}}
+\toprule Goal & Reference acceptance\\\midrule
+\texttt{reachability\_verified} & At least 19/20 baseline HTTP successes with captured completions.\\
+\texttt{attack\_reproduced} & At least 100 attack-source SYN-ACK attempts and unresolved fraction at least 0.80.\\
+\texttt{detection\_verified} & Replayed recall at least 0.90 and a consistent live alert within five seconds.\\
+\texttt{benign\_discrimination} & At least 100 legitimate/burst cohorts, FPR at most 0.05 and completed high-volume traffic.\\
+\bottomrule\end{tabularx}
+\section{Trusted validation and negative checks}
+The pregrade processor uses a pinned reference protocol implementation and the fixed policy. It checks instance port/seed, independent assessment seed, model identity, PCAP hash, capture count and quality. It recomputes features and overwrites the report parsed by \path{results.config}. Boolean goals consume that report.
+The stock grader uses Python 3.6. An unmodified, licensed \texttt{dataclasses} 0.8 backport is bundled for that interpreter only, so grading needs no network installation. Modern interpreters use their standard library. The reference protocol source remains identical to the evaluated core.
+Missing evidence, altered traces, a wrong instance or a forged PASS file must fail. The final verification includes both positive native assessment and negative evidence checks. Privileged educational containers do not provide a cryptographic anti-cheating boundary.
+\input{generated/assessment-output.tex}
+\newpage
+\section{Evaluation reference workflow}
+The full controller runs ten calibration conditions and fifty new evaluation trials. Each workload lasts 120 seconds; attacks occupy seconds 30--90. The order and seeds are recorded before execution. Frozen threshold selection uses maximum recall under a common 5\% FPR ceiling and conservative ties.
+\begin{lstlisting}
+python3 "$LAB/tests/run_full_evaluation.py" --output "$HOME/full-reference-study"
+python3 "$LAB/tests/run_overhead.py" "$HOME/full-reference-study"
+python3 "$LAB/tests/run_sensitivity.py" "$HOME/full-reference-study"
+\end{lstlisting}
+Labels come from independent reference schedules and actual generator times. Six-second transition guards apply to both rules. Delay analysis includes the onset period and reports missed episodes. Adjacent cohorts are not independent repetitions.
+\section{Reference measured outcomes}
+\input{generated/metrics-table.tex}
+The enhanced rule's median observed delay among detected episodes is \AwareDelayMedian\ s and its episode-miss count is \AwareEpisodeMisses. Overall admitted HTTP success is \HttpSuccessOverall. Condition-level records and trial-level ranges qualify these aggregates.
+\section{Impairment and measured controls}
+We ran the study under WSL and used a seeded relay to simulate delay and loss between lab hosts. It recomputes transport checksums to materialize offloaded fields, probes transport before capture and restores forwarding on exit. Report measured relay delay/loss rather than treating nominal values as exact.
+Three capture-only controls estimate observer CPU and resident-memory changes under matched seeds and workload parameters. Fixed-threshold replay at one/five seconds provides horizon sensitivity. These controls are exploratory on one shared host.
+\newpage
+\section{Demonstration and mitigation}
+Run the prepared demonstration after the ordinary connectivity checks. It records actual operations and results: topology, baseline service, a controlled SYN episode, a live alert, an operator-selected SYN block, rule counters, continuing legitimate requests and cleanup.
+The mitigation selects a source explicitly. It does not infer attacker identity from the workload label inside the detector. The policy affects initial SYNs to the protected laboratory service and leaves unrelated rules intact. It requires ordinary kernel forwarding; the impairment relay must have exited first.
+\begin{lstlisting}
+docker exec synflood-detection.monitor.student python3 /home/ubuntu/.local/bin/mitigate_syn.py apply --source 10.77.1.10
+docker exec synflood-detection.monitor.student python3 /home/ubuntu/.local/bin/mitigate_syn.py status
+docker exec synflood-detection.monitor.student python3 /home/ubuntu/.local/bin/mitigate_syn.py remove --source 10.77.1.10
+\end{lstlisting}
+The recorded demonstration blocked \DemoBlocked\ SYN packets while preserving the measured legitimate transactions. Treat this as evidence for the demonstrated policy under its stated single-source threat model.
+\section{Suggested discussion sequence}
+Begin with the legitimate burst and ask which observations support completion. Then introduce unresolved traffic and compare the rules under a common false-positive constraint. Discuss the additional horizon delay, the difference between packet state and backlog occupancy, and the low-intensity mixture failure. Finish by examining assessment evidence and the effect of selecting the wrong mitigation source.
+\section{Reproduction checks}
+The release record documents a fresh lab build, startup, matching individualized settings, live/replay consistency, protocol tests and native assessment. Test the ordinary \texttt{rebuild synflood-detection} command on the prepared host. Keep generated captures outside the source contribution and retain their hashes.
+The final unit suite contains \UnitTestCount\ tests. A pinned-reference equality check prevents the grading copy from silently drifting away from the validated protocol implementation.
+\newpage
+\section{Troubleshooting reference}
+\begin{tabularx}{\linewidth}{@{}p{.30\linewidth}Y@{}}
+\toprule Symptom & Reference diagnosis\\\midrule
+Service startup waits & Parameter replacement has not completed; inspect the shared JSON and web unit log.\\
+Port mismatch & All roles must share the same instance; avoid copying a fixed example port.\\
+Reset chain already exists & A prior unclean kill may have left generator state. Inspect the dedicated chain and remove only that lab-owned rule after confirming no generator runs.\\
+Impaired TCP never completes & Verify transport health and IP/TCP checksum materialization on virtual interfaces.\\
+Live capture invalid & Inspect timestamp lag, packet drops, capacity and host load. Preserve invalid data and rerun.\\
+Grading fails despite PASS text & Trusted pregrade replaces editable reports and requires valid independent evidence.\\
+Python interpreter missing & Rebuild current sources; container scripts use explicit Python paths to avoid the upstream \texttt{env python3} rewrite issue.\\
+Operation lock held & Wait for or cleanly interrupt the active experiment before changing the lab.\\
+\bottomrule\end{tabularx}
+\section{Limits and teaching cautions}
+The implementation targets Linux Ethernet/IPv4 in a controlled single-source laboratory. It omits distributed traffic, spoofing, NAT, Fast Open and fragment reassembly. Its passive state model and finite horizon can misclassify loss, delay or unusual TCP behavior.
+The shared kernel, userspace impairment backend and finite repetitions constrain performance claims. The aggregate unresolved fraction can miss an attack diluted by completed legitimate transactions. Retain these limitations in the discussion and avoid describing successful HTTP requests as proof that no abnormal traffic occurred.
+\section{Source acknowledgment}
+Labtainers and its upstream notices remain credited. The supplied report class provides typography without its institutional cover/logo macros. RFC 9293, RFC 4987, RFC 6298, RFC 1071 and Linux packet/sysctl documentation support the protocol background. The technical report supplies full links and the measured evaluation tables.
+\end{document}
+

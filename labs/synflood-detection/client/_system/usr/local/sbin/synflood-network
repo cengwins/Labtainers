@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+# Docker recreates its default route on every start; remove it every boot.
+while ip -4 route del default 2>/dev/null; do :; done
+while ip -6 route del default 2>/dev/null; do :; done
+sysctl -qw net.ipv4.ip_forward=0
+ip route replace 10.77.2.0/24 via 10.77.1.1

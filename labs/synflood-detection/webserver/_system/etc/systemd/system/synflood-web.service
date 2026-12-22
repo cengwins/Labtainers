@@ -1,0 +1,18 @@
+[Unit]
+Description=SYN flood lab concurrent HTTP target
+Requires=synflood-network.service
+After=synflood-network.service
+
+[Service]
+User=ubuntu
+ExecStartPre=/usr/local/sbin/synflood-wait-config
+ExecStart=/usr/bin/python3 -u /usr/local/lib/synflood-lab/web_service.py
+Restart=on-failure
+RestartSec=1
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

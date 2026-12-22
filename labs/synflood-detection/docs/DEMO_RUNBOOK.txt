@@ -1,0 +1,80 @@
+Live demonstration runbook
+=========================
+
+Before presenting
+-----------------
+Use a prepared Labtainers Linux host and build the lab in advance. Keep the
+tested project revision, base image identity, reference evidence and reports.
+The main evaluation takes more than two hours; do not run it during a short
+presentation. Generate assessment evidence beforehand if checkwork is shown.
+Run no other lab experiment concurrently.
+
+1. Start and explain the environment
+-----------------------------------
+Use the normal framework startup from its student directory:
+  labtainer synflood-detection
+Show the four container roles and /etc/synflood-lab.json. Explain that the
+monitor alone joins the two subnets and that the protected port is dynamic.
+Do not substitute a memorized example port for the actual configuration.
+
+2. Establish ordinary behavior
+-----------------------------
+In the client shell:
+  python3 ~/.local/bin/check-http.py
+Show successful HTTP transactions and the service's observed client address.
+Explain the fresh connection per request. On the monitor, show forwarding
+counters. The host verify_runtime.py check is available before the demo, but
+it temporarily disables forwarding and should not overlap another run.
+
+3. Run the recorded detect/block/restore workflow
+------------------------------------------------
+On the Linux host, choose a new output directory:
+  LAB="$LABTAINER_DIR/labs/synflood-detection"
+  python3 "$LAB/tests/run_demonstration.py" --output "$HOME/demo-evidence-new"
+The controller starts continuous legitimate requests and live observation,
+then a bounded SYN episode. It waits for an actual handshake-aware alert.
+It applies the declared operator choice 10.77.1.10, samples a DROP counter,
+retains legitimate service measurements and removes the rule.
+This is an explicitly selected source block, not automatic source attribution.
+The mitigation uses normal kernel forwarding; the impairment relay must be off.
+
+4. Interpret evidence while it runs
+----------------------------------
+Explain the first SYN, SYN-ACK and omitted final ACK. Distinguish the one-second
+cohort from its additional two-second outcome horizon. Read emitted_at rather
+than treating offline decision availability as a measured live timestamp.
+The router's rule counter verifies enforcement; the alert alone does not.
+The raw source generator temporarily suppresses only its own kernel resets.
+
+5. Verify and discuss the result
+-------------------------------
+Open summary.json and timeline.json in the chosen output directory. Show the
+observed delay, blocked SYN count, successful/attempted HTTP operations and
+the explicit cleanup and post-cleanup HTTP checks. No fixed numbers should
+be promised before the current run finishes.
+
+6. Show reusable assessment
+--------------------------
+With independent assessment cases already published to the collected result
+directory, run:
+  checkwork synflood-detection
+Read the individual four goal results. Explain that trusted pregrade replays
+PCAPs and clears forged PASS text, including when validation cannot start.
+The checks are educational artifact verification, not privileged-user proctoring.
+
+7. State the limits and finish
+-----------------------------
+Discuss finite-horizon ambiguity, completed-traffic dilution, the shared host,
+SYN cookies and the difference between detected attempts and an HTTP outage.
+The report compares low and high attack rates, legitimate bursts and impaired
+benign traffic. Keep raw and invalid evidence after the demonstration.
+Stop normally if needed:
+  stoplab synflood-detection
+
+Fallback evidence
+-----------------
+The delivered demonstration.cast is a replay of an actual scripted execution
+timeline and its measured outputs. It is not a video or evidence of a personal
+presentation to the instructor. If used instead of a live run, identify it
+as a prior recording. Both team members should understand the implementation,
+evidence and limitations before presenting or submitting.

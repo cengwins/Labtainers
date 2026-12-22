@@ -1,7 +1,9 @@
 #!/bin/bash
-# attacker: route everything through the gateway's internal interface so that
-# traffic to the external target crosses (and is inspected by) the gateway.
 /usr/bin/set_default_gw.sh 172.25.10.10
-# drop the leftover route to the Docker host so the topology is clean
 route del -host 172.17.0.1 2>/dev/null
+CPORT=$(grep -E '^covert_port' /home/attacker/attacker.conf 2>/dev/null | awk -F= '{gsub(/ /,"",$2); print $2}')
+if [ -n "$CPORT" ]; then
+    iptables -A OUTPUT -p tcp --dport "$CPORT" --tcp-flags RST RST -j DROP 2>/dev/null
+fi
 exit 0
+

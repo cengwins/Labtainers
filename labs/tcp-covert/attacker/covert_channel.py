@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-
 PREAMBLE = 0xA5
 
 def crc8(data):
@@ -129,3 +128,4 @@ def decode(values, field):
     for v in values:
         bits.extend(_int_to_bits(v, db))
     return parse_frame_from_bits(bits)
+

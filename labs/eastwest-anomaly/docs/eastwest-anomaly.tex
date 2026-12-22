@@ -193,13 +193,33 @@ used. You do not need to install anything.
 \end{itemize}
 
 \section{Starting the Lab}
-From the \cmd{labtainer-student} directory on your Linux host, start the lab:
+\subsection{What you need}
+Use a normal Labtainers installation. On Windows and macOS this means the
+Labtainers virtual machine appliance (VirtualBox or VMware); on Linux you can
+also use a native Labtainers installation. Docker Desktop is not supported, as
+for Labtainers itself. The lab runs nine containers, so give the virtual machine
+at least 4 GB of memory.
+
+\subsection{Getting the lab}
+This lab is not yet part of the official Labtainers distribution, so you copy it
+into your installation first. In a terminal of your Labtainers system run:
 \begin{verbatim}
-labtainer eastwest-anomaly
+git clone --depth 1 --filter=blob:none --sparse \
+    -b project/2791036-eastwest-anomaly \
+    https://github.com/alperen-albayrak/Labtainers.git ew-lab
+cd ew-lab
+git sparse-checkout set labs/eastwest-anomaly
+cp -r labs/eastwest-anomaly $LABTAINER_DIR/labs/
 \end{verbatim}
-If you want to build the lab from source (for example when you review it), use
-this command instead. The first build takes several minutes.
+The Labtainers installation sets \cmd{LABTAINER\_DIR} for you.\newline In the
+virtual machine it is \cmd{\~{}/labtainer/trunk}.
+
+\subsection{Building and starting}
+Go to the \cmd{labtainer-student} directory (the \cmd{cdlab} alias does this) and
+build and start the lab. The images are built on your machine, so the first
+start takes a few minutes; later starts are fast.
 \begin{verbatim}
+cdlab
 rebuild eastwest-anomaly
 \end{verbatim}
 
@@ -368,6 +388,19 @@ If your observations differ a lot, see the troubleshooting notes below.
 
 \section{Troubleshooting}
 \begin{itemize}
+\item \textbf{A command was not run, or a check stays N.} Type one command at a
+      time and wait for the prompt before the next one. Labtainers records every
+      command for grading; lines pasted while a program is still running are read
+      as that program's input and are never executed.
+\item \textbf{rebuild cannot find the lab.} The directory
+      \cmd{\$LABTAINER\_DIR/labs/eastwest-anomaly} must exist. Repeat the copy
+      step of Section 4.2.
+\item \textbf{No terminals open.} The containers still run. Open a terminal on
+      your Labtainers system and enter a container, for example ws1 (use the
+      container name and login user from Table 1):
+\begin{verbatim}
+docker exec -it -u user eastwest-anomaly.ws1.student bash -l
+\end{verbatim}
 \item \textbf{No alerts at all, or attackers missing.} You probably attacked
       during the learning period, so the attack became part of the baseline.
       Restart the lab, wait at least three minutes, and attack again.

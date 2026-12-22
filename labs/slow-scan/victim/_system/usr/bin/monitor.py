@@ -28,7 +28,9 @@ Backends:
     monitor.py --victim 172.20.0.30 --pcap capture.pcap --out -     # offline
 """
 import argparse
+import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -138,7 +140,19 @@ def run_tcpdump(args, on_packet):
 
 
 # ---- scapy backend --------------------------------------------------------
+def point_scapy_at_tcpdump():
+    """Ubuntu 20.04's python3-scapy hard-codes conf.prog.tcpdump = /usr/sbin/tcpdump, but the
+    Labtainers network2 base image moves tcpdump to /usr/bin. scapy needs tcpdump to compile BPF
+    filters and checks for it once, when scapy.all is first imported, so set the path before that."""
+    from scapy.config import conf  # type: ignore
+    if not os.path.isfile(conf.prog.tcpdump):
+        found = shutil.which('tcpdump')
+        if found:
+            conf.prog.tcpdump = found
+
+
 def run_scapy(args, on_packet):
+    point_scapy_at_tcpdump()
     from scapy.all import IP, TCP, sniff  # type: ignore  # imported here so the rest works without scapy
 
     def cb(pkt):

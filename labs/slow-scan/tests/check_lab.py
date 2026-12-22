@@ -24,7 +24,8 @@ What is checked:
               fixlocal.sh enable/start order, /run/sshd on every boot, exec bits,
               every victim script parses as Python 3.8 (Ubuntu 20.04)
   detection   monitor/detector units (options, ordering, root for capture),
-              monitor.py output parsed by detector.py, unit settings accepted
+              monitor.py output parsed by detector.py, unit settings accepted,
+              slowscan-reset covers every detector
   attack      scan.py runs on the image's Python and is limited to the lab's
               network; nmap output is recorded for comparison
   hygiene     LF line endings, no BOM, shebangs, .gitattributes
@@ -104,6 +105,8 @@ DETECTION_UNITS = {
     'slowscan-proposed': ('/usr/bin/detector.py',
                           {'--mode': 'proposed', '--threshold': 'SS_PORT_THRESHOLD', '--window': '600', '--fail-ratio': '0.70',
                            '--follow': CONN_LOG, '--out': '/var/log/slowscan/proposed.log'}),
+    'slowscan-trw': ('/usr/bin/trw_detector.py',
+                     {'--follow': CONN_LOG, '--out': '/var/log/slowscan/trw.log'}),
 }
 BINARY_EXT = {'.pdf', '.docx', '.png', '.jpg', '.jpeg', '.gif', '.pcap', '.tar', '.gz', '.zip'}
 
@@ -552,9 +555,23 @@ def check_detection(lab, rep):
         else:
             after = ' '.join(u.get('Unit', {}).get('After', [])).split()
             rep.check('slowscan-monitor.service' in after, g, label + ': After=slowscan-monitor.service')
-            if want['--mode'] == 'baseline':
+            if want.get('--mode') == 'baseline':
                 rep.check('--fail-ratio' not in opts, g, label + ': baseline has no --fail-ratio')
             rep.check(opts.get('--out') not in (None, CONN_LOG), g, label + ': does not write into conn.log')
+
+    # A detector that keeps its state, or a log without the marker, spoils the next experiment and its grading
+    p = os.path.join(sysdir, 'usr', 'share', 'slowscan', 'slowscan-reset')
+    reset = read(p) if os.path.isfile(p) else ''
+    marked = re.search(r'^for log in (.*); do$', reset, re.M)
+    for unit, (_, want) in DETECTION_UNITS.items():
+        if '--follow' not in want:
+            continue
+        for action in ('stop', 'start'):
+            rep.check(re.search(r'^systemctl %s\b.* %s\.service\b' % (action, unit), reset, re.M) is not None, g,
+                      'slowscan-reset: %ss %s' % (action, unit))
+        log = os.path.basename(want['--out'])[:-len('.log')]
+        rep.check(marked is not None and log in marked.group(1).split(), g,
+                  'slowscan-reset: writes a RESET marker to %s.log' % log)
 
     # monitor and detectors must agree on the frozen conn.log format (plan 7.1)
     mon_p = os.path.join(sysdir, 'usr', 'bin', 'monitor.py')

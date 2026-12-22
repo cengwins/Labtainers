@@ -7,10 +7,10 @@
 #   labs/slow-scan/tests/runtime_check.sh [--rebuild] [--no-scan] [--slow]
 #
 #   --rebuild   run `rebuild slow-scan -f` first
-#   --no-scan   skip the fast scan (attacker, nmap 1-200): both detectors must alert
+#   --no-scan   skip the fast scan (attacker, nmap 1-200): every detector must alert
 #   --slow      also run a ~2.5 min slow scan from the attacker (two closed ports
 #               more than the student's threshold, 10 s apart), after a
-#               slowscan-reset: baseline must stay silent, proposed must alert
+#               slowscan-reset: baseline must stay silent, proposed and trw must alert
 #
 # The scans leave the detectors with state (one alert per source, then a
 # cooldown of one window). Restart with `labtainer -r slow-scan` before a demo.
@@ -197,7 +197,7 @@ check "attacker: nmap output is recorded" dx attacker grep -qx /usr/bin/nmap /ho
 echo "== monitor and detectors (Steps 4-5)"
 LOGDIR=/var/log/slowscan
 CONN=$LOGDIR/conn.log
-for s in slowscan-monitor slowscan-baseline slowscan-proposed; do
+for s in slowscan-monitor slowscan-baseline slowscan-proposed slowscan-trw; do
     check "victim: $s.service is active"  dx victim systemctl is-active --quiet "$s"
     check "victim: $s.service is enabled" dx victim systemctl is-enabled --quiet "$s"
 done
@@ -206,7 +206,7 @@ info "monitor: ${b:-no start line in the journal}"
 dx victim journalctl -u slowscan-monitor --no-pager -o cat 2>/dev/null | grep -q 'backend scapy failed' \
     && info "monitor: scapy failed and the tcpdump fallback is in use (journalctl -u slowscan-monitor)"
 check "victim: $CONN exists" dx victim test -f "$CONN"
-for m in baseline proposed; do
+for m in baseline proposed trw; do
     dx victim grep -q "HEARTBEAT mode=$m " "$LOGDIR/$m.log" 2>/dev/null \
         && ok "victim: $m.log has HEARTBEAT lines" || bad "victim: $m.log has HEARTBEAT lines"
 done
@@ -251,7 +251,7 @@ wait_for_new_match 5 "$CONN" "$closed_port_match" "$n" \
 line=$(dx victim tail -n 1 "$CONN" 2>/dev/null)
 [[ "$line" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\ src=[0-9.]+\ sport=[0-9]+\ dst=$V\ dport=[0-9]+\ result=(OK|FAIL|TIMEOUT)$ ]] \
     && ok "conn.log: lines follow the frozen format" || bad "conn.log: lines follow the frozen format (last: ${line:-none})"
-for m in baseline proposed; do
+for m in baseline proposed trw; do
     dx victim grep -q "ALERT mode=$m src=$C " "$LOGDIR/$m.log" 2>/dev/null \
         && bad "$m: no alert for the client's normal traffic" || ok "$m: no alert for the client's normal traffic"
 done
@@ -270,9 +270,9 @@ check "victim: firewall responder is available and starts only on request" \
 if [ $do_scan = 1 ]; then
     echo "== fast scan: attacker nmap -sT -Pn -T4 -p 1-200 (Steps 4-5)"
     declare -A before
-    for m in baseline proposed; do before[$m]=$(count "$LOGDIR/$m.log" "ALERT mode=$m src=$A "); done
+    for m in baseline proposed trw; do before[$m]=$(count "$LOGDIR/$m.log" "ALERT mode=$m src=$A "); done
     dx attacker nmap -sT -Pn -T4 -p 1-200 "$V" >/dev/null 2>&1
-    for m in baseline proposed; do
+    for m in baseline proposed trw; do
         if wait_for 10 "$LOGDIR/$m.log" "ALERT mode=$m src=$A " && \
            [ "$(count "$LOGDIR/$m.log" "ALERT mode=$m src=$A ")" -gt "${before[$m]}" ]; then
             ok "$m: ALERT for the fast scan"
@@ -296,13 +296,15 @@ if [ $do_slow = 1 ]; then
         # only alerts added from here on count.
         sleep 3     # let the restarted detectors open conn.log
         declare -A slow_before
-        for m in baseline proposed; do slow_before[$m]=$(count "$LOGDIR/$m.log" "ALERT mode=$m src=$A "); done
+        for m in baseline proposed trw; do slow_before[$m]=$(count "$LOGDIR/$m.log" "ALERT mode=$m src=$A "); done
         check "attacker: slow scan completed" dx attacker python3 /home/ubuntu/scan.py "$V" \
             --ports "1001-$((1000 + proposed_threshold + 2))" --delay 10
-        if wait_for_new_match 10 "$LOGDIR/proposed.log" "ALERT mode=proposed src=$A " "${slow_before[proposed]}"; then
-            ok "proposed: ALERT for the slow scan"
-            info "$(dx victim grep "ALERT mode=proposed src=$A " "$LOGDIR/proposed.log" | tail -1)"
-        else bad "proposed: ALERT for the slow scan"; fi
+        for m in proposed trw; do
+            if wait_for_new_match 10 "$LOGDIR/$m.log" "ALERT mode=$m src=$A " "${slow_before[$m]}"; then
+                ok "$m: ALERT for the slow scan"
+                info "$(dx victim grep "ALERT mode=$m src=$A " "$LOGDIR/$m.log" | tail -1)"
+            else bad "$m: ALERT for the slow scan"; fi
+        done
         check "baseline: running during the slow scan" dx victim systemctl is-active --quiet slowscan-baseline
         [ "$(count "$LOGDIR/baseline.log" "ALERT mode=baseline src=$A ")" -gt "${slow_before[baseline]}" ] \
             && bad "baseline: silent during the slow scan" || ok "baseline: silent during the slow scan"

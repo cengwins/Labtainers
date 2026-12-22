@@ -247,6 +247,27 @@ class MutationTests(unittest.TestCase):
         os.remove(self.path('victim/_system/etc/systemd/system/slowscan-proposed.service'))
         self.assertFails('detection', 'slowscan-proposed.service exists')
 
+    def test_missing_trw_unit(self):
+        os.remove(self.path('victim/_system/etc/systemd/system/slowscan-trw.service'))
+        self.assertFails('detection', 'slowscan-trw.service exists')
+
+    def test_trw_writes_into_another_detectors_log(self):
+        self.edit('victim/_system/etc/systemd/system/slowscan-trw.service', 'trw.log', 'proposed.log')
+        self.assertFails('detection', '--out /var/log/slowscan/trw.log')
+
+    def test_reset_forgets_a_detector(self):
+        path = 'victim/_system/usr/share/slowscan/slowscan-reset'
+        for old, new, needle in (
+                ('systemctl stop slowscan-baseline.service slowscan-proposed.service slowscan-trw.service',
+                 'systemctl stop slowscan-baseline.service slowscan-proposed.service', 'stops slowscan-trw'),
+                ('systemctl start slowscan-baseline.service slowscan-proposed.service slowscan-trw.service',
+                 'systemctl start slowscan-baseline.service slowscan-proposed.service', 'starts slowscan-trw'),
+                ('baseline proposed trw response', 'baseline proposed response', 'RESET marker to trw.log')):
+            with self.subTest(needle):
+                self.edit(path, old, new)
+                self.assertFails('detection', needle)
+                self.edit(path, new, old)
+
     def test_monitor_wrong_victim(self):
         self.edit('victim/_system/etc/systemd/system/slowscan-monitor.service',
                   '--victim 172.20.0.30', '--victim 172.20.0.20')
@@ -299,8 +320,8 @@ class MutationTests(unittest.TestCase):
         self.assertFails('attack', 'attacker/scan.py exists')
 
     def test_scanner_newer_than_image(self):
-        self.edit('attacker/scan.py', 'def parse_port(text):', 'def _f(x):\n    match x:\n        case _:\n'
-                  '            pass\n\n\ndef parse_port(text):')
+        self.edit('attacker/scan.py', 'def parse_ports(text):', 'def _f(x):\n    match x:\n        case _:\n'
+                  '            pass\n\n\ndef parse_ports(text):')
         self.assertFails('attack', 'compiles as Python 3.8')
 
     def test_scanner_allows_another_network(self):

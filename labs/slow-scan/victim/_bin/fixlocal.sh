@@ -8,7 +8,7 @@
 #  Enables the victim's services for this and later starts. The firewall
 #  responder is started separately with slowscan-defense.
 #
-UNITS="httpserver testsvc1 testsvc2 slowscan-monitor slowscan-baseline slowscan-proposed slowscan-cluster"
+UNITS="httpserver testsvc1 testsvc2 slowscan-monitor slowscan-baseline slowscan-proposed slowscan-trw slowscan-cluster"
 UNIT_DIR=/etc/systemd/system
 PERMLOCKDIR=/var/labtainer/did_param
 

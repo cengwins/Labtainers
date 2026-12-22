@@ -7,10 +7,10 @@
 #   rebuild slow-scan                  # or: labtainer slow-scan
 #   bash labs/slow-scan/tests/solve.sh
 #
-# Takes about 7 minutes, nearly all of it in the two slow scans. They cannot be
-# much shorter: a scan only counts as slow from 8 s between probes, it has to
-# reach the student's detector threshold (up to 14 ports), and in step 3 some
-# probes have to follow the block.
+# Takes about 10 minutes, nearly all of it in the two slow scans and the evasion
+# scan. They cannot be much shorter: a scan only counts as slow from 8 s between
+# probes, it has to reach the student's detector threshold (up to 14 ports), and
+# in step 3 some probes have to follow the block.
 #
 # Exit status 0 = gradelab passed every objective in goals.config.
 #
@@ -18,6 +18,9 @@ set -u
 LAB=slow-scan
 VICTIM=172.20.0.30
 SLOW_SCAN="--ports 20-36 --delay 10"       # 17 ports, of which only 22 is open
+# The same ports, each behind a connection to one of three open ports. 5 s apart,
+# every minute sees at most 9 distinct ports: too few for any student's baseline.
+EVASION_SCAN="--ports 20-36 --delay 5 --evade 80,7001-7002"
 here=$(cd "$(dirname "$0")" && pwd)
 export LABTAINER_DIR="${LABTAINER_DIR:-$(cd "$here/../../.." && pwd)}"
 export PATH="$PATH:./bin"                  # Labtainers' commands call each other this way
@@ -59,11 +62,16 @@ on victim "sudo slowscan-reset; sudo slowscan-defense on"
 on attacker "python3 scan.py $VICTIM $SLOW_SCAN"
 evidence
 
-step "4. stoplab"
+step "4. Evasion scan, defense still on: the proposed detector misses it, the TRW detector alerts"
+on victim "sudo slowscan-reset"
+on attacker "python3 scan.py $VICTIM $EVASION_SCAN"
+evidence
+
+step "5. stoplab"
 (cd "$LABTAINER_DIR/scripts/labtainer-student" && stoplab "$LAB")
 written_now "$XFER/$id.lab" || die "stoplab did not write $XFER/$id.lab"
 
-step "5. gradelab"
+step "6. gradelab"
 (cd "$LABTAINER_DIR/scripts/labtainer-instructor" && gradelab "$LAB")
 written_now "$XFER/$LAB.grades.json" || die "gradelab did not write $XFER/$LAB.grades.json"
 python3 - "$XFER/$LAB.grades.json" "$id" <<'EOF'

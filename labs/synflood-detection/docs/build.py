@@ -7,11 +7,11 @@ import shutil
 import subprocess
 
 DOCS = Path(__file__).resolve().parent
-NAMES = ("milestone1-proposal", "milestone2-progress", "milestone3-summary", "technical-report", "student-guide", "instructor-guide")
+NAMES = ("milestone1-proposal", "milestone2-progress", "milestone3-summary", "technical-report", "synflood-beamer", "student-guide", "instructor-guide")
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("documents", nargs="*", metavar="DOCUMENT")
 args = parser.parse_args()
-args.documents = args.documents or list(NAMES)
+args.documents = args.documents or [n for n in NAMES if (DOCS / (n + ".tex")).is_file()]
 if any(name not in NAMES for name in args.documents):
     parser.error("Choose document names from: " + ", ".join(NAMES))
 engine = shutil.which("pdflatex")

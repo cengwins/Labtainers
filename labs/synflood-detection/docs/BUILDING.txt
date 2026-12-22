@@ -1,0 +1,22 @@
+Reproducing the reports and offline measurements
+================================================
+
+From labs/synflood-detection use Python 3.10+ and a complete TeX distribution
+with pdflatex, Beamer, Latin Modern, booktabs, tabularx and TikZ.
+
+  python3 docs/build.py milestone3-summary technical-report synflood-beamer
+
+Without arguments the builder processes all available report sources.
+The report class is under docs/template. No external logo is required.
+
+  python3 -B -m unittest discover -s tests
+  python3 -B tests/report_statistics.py
+
+The second command regenerates the statistical table and trial statistics
+using the included study data. With NumPy and Matplotlib installed, run
+python3 tests/reproduce_analysis.py to reproduce the figures.
+
+The full-study exporter requires original measurements beyond this compact
+archive. The native assessment checker requires a working Labtainers deployment.
+Offline tests cannot establish that the four-container lab builds, launches
+or earns a passing native grade. See README.md for the scope of this branch.

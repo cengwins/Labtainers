@@ -1,0 +1,10 @@
+[Unit]
+Description=scan-classify monitor: no IP forwarding of mirrored traffic
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mon_setup.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

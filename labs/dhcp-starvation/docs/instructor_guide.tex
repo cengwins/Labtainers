@@ -156,7 +156,7 @@ $\texttt{MIN\_RATE}=B+5$, $\texttt{MIN\_UNIQUE}=B+3$, $\texttt{MIN\_NEW}=B+2$
 slowly paced clients) and below the attack burst. The $+5/+3/+2$ margins are not
 arbitrary---the band has a real lower edge: replaying the Scenario-B log with
 all-ones thresholds ($\texttt{MIN\_RATE}=\texttt{MIN\_UNIQUE}=\texttt{MIN\_NEW}=1$)
-yields $24$ false positives across the benign windows, so thresholds set at or near
+yields $109$ false positives across the benign windows, so thresholds set at or near
 the benign level would break objective~5. Deriving them from $B$ keeps that margin
 on every instance.
 
@@ -300,17 +300,17 @@ Two scenarios on the evaluated instance (window $=10$\,s); from
 \toprule
 \textbf{Metric} & \textbf{A (benign only)} & \textbf{B (benign + attack)} \\
 \midrule
-Windows (attack/benign) & 125 (0/125) & 68 (7/61) \\
-TP / FP / TN / FN       & 0/0/125/0 & 5/0/61/2 \\
-Precision / Recall / $F_1$ & --- & $1.000$ / $0.714$ / $0.833$ \\
+Windows (attack/benign) & 117 (0/117) & 156 (9/147) \\
+TP / FP / TN / FN       & 0/0/117/0 & 6/0/147/3 \\
+Precision / Recall / $F_1$ & --- & $1.000$ / $0.667$ / $0.800$ \\
 False-positive rate     & $0.000$ & $0.000$ \\
-Detection delay         & --- & $1.0$\,s \\
-Peak pool utilisation   & $0.30$ & $1.00$ \\
+Detection delay         & --- & within one $2$\,s tick \\
+Peak pool utilisation   & $0.318$ & $1.00$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\noindent Zero false positives across $186$ benign windows (A+B). Plots in
+\noindent Zero false positives across $264$ benign windows (A+B). Plots in
 \texttt{eval/plots/} show the score crossing the threshold (Scenario~B) and staying
 low (Scenario~A).
 
@@ -324,13 +324,24 @@ low (Scenario~A).
     positives only at ${\approx}10$ new clients per window---more than ten times the
     shipped rate---so a network with much heavier legitimate churn would need a
     churn-aware feature.
-  \item \textbf{Low-and-slow evasion.} The two false negatives in Scenario~B are
-    trailing-edge window-boundary artifacts (forged requests aged into the window
-    tail while pool\_util stays high); the active flood is caught within one tick of
-    its onset. More
-    fundamentally, an attacker dripping a few forged clients per window would keep
-    every feature below threshold and evade detection, at the cost of a much
-    slower attack.
+  \item \textbf{Low-and-slow evasion (demonstrated).} The attack-speed sweep
+    (\texttt{eval/attack\_robustness/}) catches all five fast floods immediately but
+    misses every paced attack: at $2$\,s or $5$\,s between forged clients the pool
+    still drains---to full utilisation ($1.00$) when benign traffic runs
+    alongside---yet the per-window client-diversity features (unique, new, entropy)
+    never cross threshold, so the score reaches at most $1/5$ on a quiet network and
+    $2/5$ with benign traffic (request rate $+$ pool utilisation), never the $3/5$
+    alert, and the detector does not fire ($0$ of $4$ paced runs). An attacker
+    trading speed for stealth therefore evades detection. (Separately, the three false negatives
+    in Scenario~B are the trailing edge of the $10$\,s attack label after the flood
+    has stopped---not a missed detection.)
+  \item \textbf{Thresholds scale with \texttt{BENIGN\_COUNT}.} The count thresholds
+    are derived from the declared benign client count ($B+5/B+3/B+2$), which gives
+    clean per-instance individualisation but ties sensitivity to that one number:
+    under-declaring it lowers the thresholds (more churn false positives),
+    over-declaring raises them (a wider slow-attack gap). It is exact here because
+    the fleet is generated; on a real network it would be measured from a quiet
+    baseline.
   \item \textbf{Detection-only scope.} Anomaly detection is the defensive
     component; active mitigation (rate-limiting, blocking unseen \texttt{chaddr}s
     on alert) is left as an extension.

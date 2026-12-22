@@ -103,11 +103,14 @@ The lab runs four containers on one LAN (\texttt{192.168.1.0/24}):
 clients are individualised---your instance may differ from a classmate's.
 
 \section{Getting Started}
-From the Labtainers workspace, build and start the lab:
+Copy the \texttt{dhcp-starvation} folder into \texttt{\$LABTAINER\_DIR/labs}. Then,
+from \texttt{\$LABTAINER\_DIR/scripts/labtainer-student}:
 \begin{lstlisting}
-rebuild dhcp-starvation      # build from a clean environment (first time)
-labtainer dhcp-starvation    # start the lab; opens terminals per container
+rebuild dhcp-starvation     # first time only: builds the images and starts the lab
+labtainer dhcp-starvation   # every later start
 \end{lstlisting}
+Do not run \texttt{rebuild} again once you have started working: it recreates the
+containers, so any work inside them is lost.
 Each container opens its own terminal. You will mostly use the \texttt{server},
 \texttt{client} and \texttt{attacker} terminals. Commands that send raw packets or
 read system logs must be run with \texttt{sudo}.
@@ -153,6 +156,17 @@ sudo python3 attack.py
 lease table on the server filling up. Once the pool is exhausted, check whether a
 \emph{brand-new} legitimate client can still join, using the probe (a fresh client
 that has never held a lease):
+The generator and the detector keep their terminals busy, so open a second
+terminal for each from the host:
+\begin{lstlisting}
+moreterm.py dhcp-starvation client
+moreterm.py dhcp-starvation server
+\end{lstlisting}
+In the new server terminal, count the leases (one line per lease):
+\begin{lstlisting}
+sudo wc -l /var/lib/misc/dnsmasq.leases
+\end{lstlisting}
+In the new client terminal, run the probe:
 \begin{lstlisting}
 sudo python3 traffic_gen.py --probe
 \end{lstlisting}

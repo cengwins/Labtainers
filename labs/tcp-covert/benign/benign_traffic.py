@@ -9,11 +9,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def load_conf(path):
     parser = configparser.ConfigParser(allow_unnamed_section=True)
     conf = {}
-    try:
-        parser.read(path)
-        conf = conf[configparser.UNNAMED_SECTION]
-    except Exception:
-        pass
+    loaded = parser.read(path, encoding="utf-8")
+    if loaded:
+        if parser.has_section(configparser.UNNAMED_SECTION):
+            conf = dict(parser[configparser.UNNAMED_SECTION])
     return conf
 
 def logMessage(file, msg):

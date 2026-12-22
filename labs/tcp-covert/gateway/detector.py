@@ -89,11 +89,15 @@ class Detector:
             self.logfh.flush()
 
     def install_drop(self, src, dport):
+        rule = ['FORWARD', '-s', src, '-p', 'tcp', '--dport', str(dport), '-j', 'DROP']
         try:
-            rc = subprocess.call(['iptables', '-I', 'FORWARD', '-s', src, '-p', 'tcp',
-                                  '--dport', str(dport), '-j', 'DROP'])
+            rc = subprocess.call(['iptables', '-I'] + rule)
             if rc != 0:
                 self.log(f'MITIGATION_ERROR iptables returned {rc}')
+                return False
+            check_rc = subprocess.call(['iptables', '-C'] + rule)
+            if check_rc != 0:
+                self.log(f'MITIGATION_ERROR rule verification failed ({check_rc})')
                 return False
             return True
         except Exception as e:

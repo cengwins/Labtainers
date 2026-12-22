@@ -123,6 +123,9 @@ with tempfile.TemporaryDirectory() as td:
     with mock.patch('detector.subprocess.call', return_value=1):
         check(det.install_drop('172.25.10.20', 9000) is False,
               'install_drop returns False when iptables fails')
+    with mock.patch('detector.subprocess.call', side_effect=[0, 1]):
+        check(det.install_drop('172.25.10.20', 9000) is False,
+              'install_drop returns False when iptables rule verification fails')
     with mock.patch('detector.subprocess.call', return_value=0):
         check(det.install_drop('172.25.10.20', 9000) is True,
               'install_drop returns True when iptables succeeds')

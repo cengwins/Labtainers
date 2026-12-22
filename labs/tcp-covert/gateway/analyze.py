@@ -1,15 +1,26 @@
 #!/usr/bin/env python3
 import argparse
+import configparser
 import csv
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def load_conf(path):
+    parser = configparser.ConfigParser()
+    conf = {}
+    loaded = parser.read(path, encoding='utf-8')
+    if loaded and parser.has_section('detector'):
+        conf = dict(parser['detector'])
+    return conf
+
+
 def main():
+    conf = load_conf(os.path.join(HERE, 'detector.conf'))
     ap = argparse.ArgumentParser()
     ap.add_argument('--stats', default=os.path.join(HERE, 'detector_stats.csv'))
-    ap.add_argument('--attacker', default='172.25.10.20',
+    ap.add_argument('--attacker', default=conf.get('attacker_ip', '172.25.10.20'),
                     help='ground-truth covert source address')
     args = ap.parse_args()
 

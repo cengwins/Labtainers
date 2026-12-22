@@ -106,8 +106,22 @@ def main():
     seq = (isn + 1) & 0xFFFFFFFF
     srv_seq = wait_syn_ack(seq, args.handshake_timeout)
     rs.close()
+    log_file = conf.get('log_file', '/var/log/covert_send.log')
+    try:
+        logfh = open(log_file, 'a')
+    except PermissionError:
+        logfh = None
+
+    def log_event(msg):
+        if logfh:
+            logfh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+            logfh.flush()
+
     if srv_seq is None:
         s.close()
+        log_event(f'BLOCKED handshake timeout dst={dst}:{dport}')
+        if logfh:
+            logfh.close()
         print(f'[attacker] handshake timed out waiting for SYN-ACK from {dst}:{dport}', file=sys.stderr)
         sys.exit(1)
     ack = (srv_seq + 1) & 0xFFFFFFFF
@@ -139,6 +153,9 @@ def main():
     s.close()
 
     density = covert_sent / total_sent if total_sent else 0
+    log_event(f'SENT dst={dst}:{dport} field={field.name} segments={total_sent} covert={covert_sent}')
+    if logfh:
+        logfh.close()
     print(f'[attacker] done: {total_sent} segments ({covert_sent} covert, anomaly density {density:.2f}) to {dst}:{dport}')
     print(f'[attacker] secret sent: "{secret.decode("utf-8", "replace")}"')
 

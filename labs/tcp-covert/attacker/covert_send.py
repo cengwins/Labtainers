@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import configparser
 import os
 import random
 import socket
@@ -12,16 +13,11 @@ import tcpkit
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def load_conf(path):
+    parser = configparser.ConfigParser()
     conf = {}
-    try:
-        with open(path) as f:
-            for line in f:
-                line = line.split('#', 1)[0].strip()
-                if '=' in line:
-                    k, v = line.split('=', 1)
-                    conf[k.strip()] = v.strip()
-    except FileNotFoundError:
-        pass
+    loaded = parser.read(path, encoding='utf-8')
+    if loaded and parser.has_section('attacker'):
+        conf = dict(parser['attacker'])
     return conf
 
 

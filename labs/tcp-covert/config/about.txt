@@ -1,0 +1,1 @@
+Data exfiltration through a TCP header-field covert storage channel, and how to detect and mitigate it at a gateway.

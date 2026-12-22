@@ -92,7 +92,7 @@ The lab runs four containers on one LAN (\texttt{192.168.1.0/24}):
 \textbf{Container} & \textbf{IP} & \textbf{Role} \\
 \midrule
 \texttt{server}   & .2  & The DHCP server. A detector program is available here. \\
-\texttt{client}   & .10 & Runs a benign traffic generator (several virtual clients). \\
+\texttt{client}   & .10 & Runs a benign traffic generator (several virtual clients; new clients occasionally join and leave). \\
 \texttt{attacker} & .5  & Runs the starvation attack. \\
 \texttt{monitor}  & .3  & Passively captures all DHCP packets to a pcap file. \\
 \bottomrule
@@ -136,8 +136,10 @@ sudo python3 detector.py --verbose
 Each line shows \texttt{rate}, \texttt{unique}, \texttt{new}, \texttt{H}
 (entropy) and \texttt{util} for that window. \textbf{Observe and write down} how
 high \texttt{rate}, \texttt{unique} and \texttt{new} get during \emph{normal}
-operation. The detector should stay \emph{silent}: benign traffic sits below its
-thresholds. Let the benign generator run for \textbf{at least one minute} of
+operation. The benign network is realistic: besides the steady clients that renew
+their leases, new legitimate devices occasionally join and then leave, so
+\texttt{unique} and \texttt{new} stay small but are not always zero. The detector
+should still stay \emph{silent}: benign traffic sits below its thresholds. Let the benign generator run for \textbf{at least one minute} of
 benign-only activity (and keep it running through the later tasks): the
 evaluation in Task~4 needs a good stretch of benign traffic to score, and the
 assessment requires more than $20$ benign windows.

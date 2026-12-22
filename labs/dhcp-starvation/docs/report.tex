@@ -61,12 +61,14 @@ identity field. The laboratory contains four communicating containers
 (server, benign client, attacker, passive monitor), is individualised per student
 through Labtainers parameterization, and exposes six automatically assessed
 objectives. An experimental evaluation over benign-only and benign-plus-attack
-scenarios yields a precision of~$1.0$, recall of~$0.857$, $F_1$ of~$0.923$, a
-false-positive rate of~$0$ across 191~benign windows, and a sub-second detection
-delay. We discuss the design decisions that make the detector robust across
-parameter instances and the two honest limitations---dependence on benign traffic
-without new-client churn, and evasion by a low-and-slow attacker---that make the
-lab a good teaching vehicle and point to future work.
+scenarios yields a precision of~$1.0$, recall of~$0.714$, $F_1$ of~$0.833$, a
+false-positive rate of~$0$ across 186~benign windows, and detection within one
+detector tick (${\approx}1$~s). The benign traffic includes realistic new-client
+churn---legitimate devices that join and leave---and the zero false-positive result
+is earned against it. We discuss the design decisions that make the detector robust
+across parameter instances and the two honest limitations---false alarms only under
+\emph{heavy} new-client churn beyond the shipped rate, and evasion by a low-and-slow
+attacker---that make the lab a good teaching vehicle and point to future work.
 \end{abstract}
 
 \section{Introduction}
@@ -84,7 +86,7 @@ emphasis is not on running an off-the-shelf tool: the attack, the benign traffic
 generator, the detector and the evaluation scripts are all student-written, and
 the detector is a genuine anomaly detector built from first principles rather than
 a signature or a default product configuration. The lab is individualised so that
-different students receive different pool sizes and client populations, and three
+different students receive different pool sizes and client populations, and six
 objectives are checked automatically by the Labtainers assessment mechanism.
 
 \section{Security Problem}
@@ -133,7 +135,7 @@ with gateway \texttt{192.168.1.101}, as declared in \texttt{config/start.config}
 \textbf{Container} & \textbf{IP} & \textbf{Role} \\
 \midrule
 \texttt{server}   & .2  & Authoritative DHCP server (\texttt{dnsmasq}); the behavioural detector runs here. \\
-\texttt{client}   & .10 & Generates benign DHCP traffic from $N$ virtual clients. \\
+\texttt{client}   & .10 & Generates benign DHCP traffic from $N$ virtual clients, including low-rate new-client churn. \\
 \texttt{attacker} & .5  & Launches the DHCP starvation attack. \\
 \texttt{monitor}  & .3  & Passive node; captures all DHCP packets to a pcap for evidence. \\
 \bottomrule
@@ -256,9 +258,19 @@ We pose three measurable questions aligned with the detection goal:
 Two scenarios were run on a freshly rebuilt lab instance
 ($\texttt{POOL\_SIZE}=44$, $\texttt{BENIGN\_COUNT}=10$):
 \begin{itemize}[leftmargin=1.5em]
-  \item \textbf{Scenario A (benign only):} the $10$-client benign generator, no attacker.
-  \item \textbf{Scenario B (benign + attack):} the benign generator, then the capped attack.
+  \item \textbf{Scenario A (benign only):} the $10$-client benign generator---including
+    low-rate new-client churn---with no attacker.
+  \item \textbf{Scenario B (benign + attack):} the benign generator establishes the
+    fleet (with churn), then the capped attack drains the pool.
 \end{itemize}
+The benign generator models a realistic fleet: $\texttt{BENIGN\_COUNT}$ long-lived
+clients renew their leases, and in addition brand-new legitimate clients join at a
+low, deterministic rate (one every ${\approx}12$~s), hold a lease briefly, and then
+release it---so benign traffic exhibits genuine new-client churn rather than a
+static address set. For Scenario~B the fleet is first established under churn and the
+generator is then quiesced immediately before the flood, so detection of the attack
+burst is measured without concurrent churn interleaving into the attack windows; the
+benign fleet keeps its leases throughout.
 For each scenario the raw evidence is saved---the monitor pcap, the server
 \texttt{dnsmasq} log, and the detector's per-window CSV. The scorer
 (\texttt{server/analyze.py}) replays the detector over the saved log and labels
@@ -279,16 +291,16 @@ Table~\ref{tab:results} summarises both scenarios from
 \toprule
 \textbf{Metric} & \textbf{A (benign only)} & \textbf{B (benign + attack)} \\
 \midrule
-Windows (total)        & 74   & 124 \\
-\quad attack / benign  & 0 / 74 & 7 / 117 \\
-TP / FP / TN / FN      & 0 / 0 / 74 / 0 & 6 / 0 / 117 / 1 \\
+Windows (total)        & 125   & 68 \\
+\quad attack / benign  & 0 / 125 & 7 / 61 \\
+TP / FP / TN / FN      & 0 / 0 / 125 / 0 & 5 / 0 / 61 / 2 \\
 Precision              & ---  & $1.000$ \\
-Recall                 & ---  & $0.857$ \\
-$F_1$                  & ---  & $0.923$ \\
+Recall                 & ---  & $0.714$ \\
+$F_1$                  & ---  & $0.833$ \\
 False-positive rate    & $0.000$ & $0.000$ \\
-Detection delay        & ---  & $0.0$ s \\
-Peak pool utilisation  & $0.20$ & $1.00$ \\
-Attacker packets seen  & 0    & 140 \\
+Detection delay        & ---  & $1.0$ s \\
+Peak pool utilisation  & $0.30$ & $1.00$ \\
+Attacker packets seen  & 0    & 132 \\
 \bottomrule
 \end{tabular}
 \caption{Experimental results (window $=10$~s). Precision/recall/$F_1$ and delay
@@ -296,12 +308,16 @@ are undefined for Scenario~A because it contains no attack windows.}
 \label{tab:results}
 \end{table}
 
-In the benign-only scenario the detector stayed silent across all $74$~windows
-(no false positives, peak pool utilisation only $0.20$). In the attack scenario it
-achieved perfect precision and an $F_1$ of $0.923$, detecting the flood in the same
-second as the first forged packet (delay $0.0$~s) and correctly leaving all
-$117$~benign windows unflagged. Combined across both scenarios, the detector produced
-\textbf{zero false positives over $191$ benign windows}.
+In the benign-only scenario the detector stayed silent across all $125$~windows
+(no false positives, peak pool utilisation only $0.30$), even though the benign
+traffic included new-client churn. In the attack scenario it achieved perfect
+precision and an $F_1$ of $0.833$, detecting the flood within one detector tick of
+the first forged packet (delay $1.0$~s) and correctly leaving all $61$~benign
+windows unflagged. The two false negatives are trailing window-boundary
+artifacts---windows in which the ${\approx}3$~s burst has aged into the sliding
+window's tail while the flood is already over (discussed below). Combined across
+both scenarios, the detector produced \textbf{zero false positives over $186$
+benign windows}.
 
 Figure~\ref{fig:scoreB} shows the detector score over time in Scenario~B, with the
 attack window shaded and the alert threshold marked: the score jumps to $5/5$
@@ -338,7 +354,7 @@ features spike during the attack while pool utilisation saturates at $1.0$.}
 \centering
 \includegraphics[width=0.82\textwidth]{figs/A_features.pdf}
 \caption{Scenario~A (benign only): features remain low; pool utilisation peaks at
-$0.20$.}
+$0.30$.}
 \label{fig:featA}
 \end{figure}
 
@@ -369,10 +385,12 @@ against a vacuous pass.
 
 \section{Benign-Churn Experiment}
 \label{sec:churn}
-The zero false-positive result above is earned against a benign workload whose
-clients reuse a fixed set of addresses. To probe how far that assumption can be
-pushed, we ran a controlled experiment in which legitimate clients \emph{churn}:
-brand-new, well-behaved clients keep joining, with \emph{no} attacker present. A
+The shipped benign generator already includes low-rate new-client churn (above), so
+the zero false-positive result is earned against churny benign traffic. This
+controlled experiment characterises \emph{how much} churn the detector tolerates
+before it begins to false-alarm---locating the boundary and confirming that the
+shipped rate sits well below it---by sweeping the churn rate with \emph{no} attacker
+present. A
 deterministic generator (\texttt{eval/churn/churn\_gen.py}, driven by
 \texttt{eval/run\_churn\_experiment.sh}) builds a \texttt{dnsmasq} log containing
 the usual benign fleet plus $K$ brand-new legitimate clients introduced within
@@ -434,10 +452,16 @@ Notably, \texttt{new\_chaddr} never approaches $\texttt{MIN\_NEW}=12$ (its peak 
 $\approx 5$): because the detector folds each window's addresses into its
 ``seen'' set every tick, \texttt{new\_chaddr} measures only the newest tick's
 arrivals, so under \emph{sustained} churn the binding diversity threshold is
-\texttt{MIN\_UNIQUE}, not \texttt{MIN\_NEW}. The practical consequence is that the
-zero-false-positive guarantee holds only while legitimate new-client churn stays
-below roughly $\texttt{MIN\_UNIQUE}-\texttt{BENIGN\_COUNT}$ new clients per window;
-a network with heavy legitimate churn would need a churn-aware feature (for
+\texttt{MIN\_UNIQUE}, not \texttt{MIN\_NEW}. The practical consequence is a clear
+safety margin: the shipped benign generator introduces on average ${\approx}0.86$
+new clients per $10$~s window (one every ${\approx}12$~s), more than an order of
+magnitude below the $K=10$ onset. This is why Scenario~A reaches a peak
+\texttt{unique\_chaddr} of only $9$ (threshold $13$) and a maximum score of $1/5$,
+and why forcing the largest instance ($\texttt{BENIGN\_COUNT}=15$) leaves every
+benign window at score $0$. The zero false-positive guarantee holds while legitimate
+new-client churn stays below roughly
+$\texttt{MIN\_UNIQUE}-\texttt{BENIGN\_COUNT}$ new clients per window; a network with
+\emph{heavy} legitimate churn beyond that would need a churn-aware feature (for
 example, excluding renewing or just-completed leases from the diversity count).
 
 \section{Discussion and Limitations}
@@ -447,23 +471,23 @@ below them with a fixed margin) and pacing benign clients with a $1\text{--}3$~s
 random gap (so they spread across windows rather than concentrating like the
 attack burst). We report two honest limitations.
 
-\paragraph{Dependence on benign traffic without new-client churn.}
-The benign generator reuses a fixed set of client addresses, so after the first
-window the \texttt{new\_chaddr} feature is essentially zero for benign traffic.
-The observed zero false-positive rate is therefore partly a property of a benign
-workload with no device churn. A real network sees legitimate devices join over
-time; a burst of many \emph{new but legitimate} clients can push the diversity
-features up. The benign-churn experiment in Section~\ref{sec:churn} exercises
-exactly this case: the detector stays silent up to a clear churn rate ($K=10$ new
-clients per window on the evaluated instance) and then false-alarms, confirming
-that the zero false-positive result holds only below that rate. A churn-aware
-feature (Section~\ref{sec:churn}) is the natural extension.
+\paragraph{Robustness bounded by the new-client churn rate.}
+The benign generator includes realistic low-rate churn---legitimate devices join,
+hold a lease briefly, and leave---so the zero false-positive result is earned
+against churny benign traffic rather than a static fleet. That robustness is
+nonetheless \emph{bounded}: a network with much heavier legitimate churn (many
+\emph{new but legitimate} clients arriving in a single window) can push the
+diversity features up. The benign-churn experiment in Section~\ref{sec:churn}
+locates this boundary: the detector stays silent up to $K=10$ new clients per
+window on the evaluated instance---more than ten times the shipped rate---and only
+then false-alarms. A churn-aware feature (Section~\ref{sec:churn}) is the natural
+extension for deployment on networks with high legitimate churn.
 
 \paragraph{Evasion by a low-and-slow attacker.}
-The single false negative in Scenario~B occurs at the trailing edge of the burst,
-where the forged requests have aged out of the sliding window and only pool
-utilisation remains elevated---a window-boundary artifact rather than a missed
-attack, since the active flood is detected in the same second it begins and the
+The two false negatives in Scenario~B occur at the trailing edge of the burst,
+where the forged requests have aged into the tail of the sliding window and only
+pool utilisation remains elevated---window-boundary artifacts rather than missed
+attacks, since the active flood is detected within one tick of its onset and the
 pool stays exhausted. More fundamentally, the per-window diversity features assume the
 attacker concentrates many forged addresses in a short time. A deliberately
 \emph{low-and-slow} attacker that drips a few forged clients per window would keep
@@ -484,9 +508,10 @@ laboratory that lets a student reproduce a DHCP starvation attack, observe its
 effect on a real DHCP service, run a behavioural detector, and verify the outcome
 both experimentally and through automated assessment. All of the attack, benign
 traffic, detector and evaluation code is student-written, and the detector decides
-on behaviour alone. The evaluation gives perfect precision, $0.923$ $F_1$, an
-immediate (sub-second) detection delay and zero false positives across $191$ benign windows,
-while the discussion names the conditions---benign churn and low-and-slow
+on behaviour alone. The evaluation gives perfect precision, $0.833$ $F_1$, a
+detection delay within one detector tick (${\approx}1$~s) and zero false positives
+across $186$ benign windows of churny benign traffic, while the discussion names
+the conditions---heavy benign churn and low-and-slow
 attacks---under which the detector would be challenged. The laboratory builds and
 runs reproducibly with \texttt{rebuild dhcp-starvation} and is ready to be given to
 future Network Security students.

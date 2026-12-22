@@ -1,7 +1,5 @@
 # TCP SYN Flood Detection
 
-For a runnable two-container exercise, see [syn-review](../syn-review/README.md). Use that lab name for the recorded-data exercise. The original four-container experiment described in the reports is not deployable from this directory.
-
 This review copy contains the academic reports, defensive monitor, evidence validator, and experimental data. It excludes the traffic attack generator and live experiment controllers. The build and grading results in the reports refer to the full local lab. This branch is suitable for reviewing the work and reproducing the analysis offline.
 
 - [Milestone 3 technical summary](docs/milestone3-summary.pdf)

@@ -1,0 +1,19 @@
+[Unit]
+Description=dns-tunnel lab: DNS tunneling detector (step 8)
+After=named.service
+Wants=named.service
+
+[Service]
+# --no-block: live detection is alert-only. The detector writes alerts.log,
+# query-flags.log and detector.log in /var/log/dns-tunnel (root-owned) but never
+# calls apply_block.sh; the student blocks by hand: sudo ./apply_block.sh <domain>.
+# Without --no-block the detector would call apply_block.sh itself (as root, it
+# rewrites the RPZ zone and runs rndc) once an alert has held for --sustain s.
+User=root
+WorkingDirectory=/home/ubuntu
+ExecStart=/usr/bin/python3 /home/ubuntu/detector.py --no-block
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

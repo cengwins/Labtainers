@@ -1,0 +1,5 @@
+run,phase,speed,interval_s,rep,window_s,queries,tunnel_queries,benign_queries,b_alert_lines,a_q_tp,a_q_fp,a_q_tn,a_q_fn,a_ep_tp,a_ep_fp,a_ep_tn,a_ep_fn,b_ep_tp,b_ep_fp,b_ep_tn,b_ep_fn,first_alert_s,tunnel_queries_to_alert
+benign-1,benign,,,,56.7,42,0,42,0,0,6,36,0,0,3,3,0,0,0,6,0,,
+detect-fast-1,detect,fast,0.25,1,9.5,21,17,4,1,17,1,3,0,1,1,1,0,1,0,2,0,2.272,10
+detect-medium-1,detect,medium,1.0,1,23.7,38,17,21,1,17,3,18,0,1,3,1,0,1,0,4,0,9.052,10
+detect-slow-1,detect,slow,10.0,1,55.7,38,6,32,0,6,5,27,0,1,3,1,0,0,0,4,1,,

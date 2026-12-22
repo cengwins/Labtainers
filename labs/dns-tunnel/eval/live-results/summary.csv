@@ -1,0 +1,13 @@
+condition,interval_s,runs,hours,method,unit,tp,fp,tn,fn,precision,recall,f1,fpr,first_alert_s,first_alert_sd_s,delay_n,tunnel_queries_to_alert,b_fp_episodes_per_hour
+fast,0.25,1,0.003,A,query,17,1,3,0,0.9444,1.0,0.9714,0.25,,,,,
+fast,0.25,1,0.003,A,episode,1,1,1,0,0.5,1.0,0.6667,0.5,,,,,
+fast,0.25,1,0.003,B,episode,1,0,2,0,1.0,1.0,1.0,0.0,2.272,,1,10,0.0
+medium,1.0,1,0.007,A,query,17,3,18,0,0.85,1.0,0.9189,0.1429,,,,,
+medium,1.0,1,0.007,A,episode,1,3,1,0,0.25,1.0,0.4,0.75,,,,,
+medium,1.0,1,0.007,B,episode,1,0,4,0,1.0,1.0,1.0,0.0,9.052,,1,10,0.0
+slow,10.0,1,0.015,A,query,6,5,27,0,0.5455,1.0,0.7059,0.1562,,,,,
+slow,10.0,1,0.015,A,episode,1,3,1,0,0.25,1.0,0.4,0.75,,,,,
+slow,10.0,1,0.015,B,episode,0,0,4,1,,0.0,0.0,0.0,,,0,,0.0
+benign-only,,1,0.016,A,query,0,6,36,0,0.0,,0.0,0.1429,,,,,
+benign-only,,1,0.016,A,episode,0,3,3,0,0.0,,0.0,0.5,,,,,
+benign-only,,1,0.016,B,episode,0,0,6,0,,,,0.0,,,0,,0.0

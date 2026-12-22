@@ -1,0 +1,1 @@
+sync-cdn-CASE_ID.test

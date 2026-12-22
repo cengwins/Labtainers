@@ -1,0 +1,23 @@
+; example.net: a content delivery network (CDN)
+$TTL 300
+@	IN	SOA	ns1.example.net. hostmaster.example.net. (
+		2026111701	; serial
+		3600		; refresh
+		900		; retry
+		604800		; expire
+		60 )		; negative-answer TTL
+
+@		IN	NS	ns1.example.net.
+ns1		IN	A	10.0.0.20
+
+@		IN	A	10.0.0.111
+www		IN	A	10.0.0.111
+static		IN	A	10.0.0.112
+img		IN	CNAME	static
+
+; CDN objects are addressed by content hash: long hex labels (hard negative)
+878a3327261ce931e20d51b2cd857dce.cdn		IN	A	10.0.0.113
+1b3a2d3e34ee8bebab7d8d6ff46e064d72db473f.edge	IN	A	10.0.0.114
+; any other hash under cdn / edge also resolves, as on a real CDN
+*.cdn		IN	A	10.0.0.113
+*.edge		IN	A	10.0.0.114

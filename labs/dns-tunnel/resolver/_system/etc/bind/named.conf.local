@@ -1,0 +1,43 @@
+// resolver zones (dns-tunnel step 5).
+// The lab has no Internet and no real root servers. Instead of following
+// referrals from the root, the resolver is told directly which server is
+// authoritative for each zone ("static-stub" = a hard-wired delegation).
+// It then sends normal iterative (non-recursive) queries to that server,
+// exactly as it would after following the real delegation chain.
+
+// benign zones -> auth-ns
+zone "example.com" { type static-stub; server-addresses { 10.0.0.20; }; };
+zone "example.net" { type static-stub; server-addresses { 10.0.0.20; }; };
+zone "example.org" { type static-stub; server-addresses { 10.0.0.20; }; };
+
+// The case authority serves a fixed probe for live RPZ verification.
+zone "sync-cdn-CASE_ID.test" { type static-stub; server-addresses { 10.0.0.10; }; };
+
+// step 6 (student DNS tunnel): forward the tunnel sub-zone to the student's
+// tunnel server on evil-ns at a high port (5353), so that server needs no root
+// and does not clash with named's :53. This zone is MORE SPECIFIC than the
+// case static-stub above, so BIND's longest-suffix match sends only
+// "<data>.t.sync-cdn-...test" here, while "probe.sync-cdn-...test" still goes to
+// evil-ns:53 (named) for the graded baseline/verify probes. The query is still
+// a client query on this resolver, so it is written to the query log and the
+// detector sees it. When the detector blocks sync-cdn-...test, the RPZ wildcard
+// also covers t.sync-cdn-...test (qname-wait-recurse no), so the tunnel is cut
+// before this forward is used.
+zone "t.sync-cdn-CASE_ID.test" {
+	type forward;
+	forward only;
+	forwarders { 10.0.0.10 port 5353; };
+};
+
+// Empty local root zone: any other name gets an immediate NXDOMAIN instead of
+// the resolver trying to reach the real Internet root servers.
+zone "." { type master; file "/etc/bind/db.lab-root"; };
+
+// step 8: response policy zone for blocking (written by ~/apply_block.sh,
+// which needs a writable file: /var/lib/bind belongs to the bind user).
+zone "rpz.local" {
+	type master;
+	file "/var/lib/bind/db.rpz.local";
+	allow-query { localhost; };
+	allow-transfer { none; };
+};

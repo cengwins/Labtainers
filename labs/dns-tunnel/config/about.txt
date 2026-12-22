@@ -1,0 +1,1 @@
+Detect a DNS tunnel in a live BIND resolver's query log and block it with a Response Policy Zone.

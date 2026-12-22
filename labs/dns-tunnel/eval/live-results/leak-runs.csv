@@ -1,0 +1,4 @@
+run,mode,speed,interval_s,rep,tunnel_queries,alert_s,block_s,blocked,alert_to_block_s,client_answered,client_stopped_at_seq,manifest_received,chunks_received,chunks_total,bytes_received,complete
+auto-medium-1,auto,medium,1.0,1,16,9.028,14.363,1,5.335,15,15,1,14,16,280,0
+manual-fast-1,manual,fast,0.25,1,13,2.268,2.841,1,0.573,12,12,1,11,16,220,0
+manual-medium-1,manual,medium,1.0,1,11,9.033,9.695,1,0.662,10,10,1,9,16,180,0

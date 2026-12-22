@@ -1,0 +1,19 @@
+{
+ "phases": "benign,detect,manual,auto",
+ "benign_minutes": 1,
+ "detect": {
+  "fast": 1,
+  "medium": 1,
+  "slow": 1
+ },
+ "manual": {
+  "fast": 1,
+  "medium": 1
+ },
+ "auto": {
+  "medium": 1
+ },
+ "slow_bytes": 100,
+ "pre": 5,
+ "post": 5
+}

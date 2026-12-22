@@ -1,0 +1,46 @@
+# names.txt: benign DNS workload for the dns-tunnel lab.
+#
+# Format:  <kind> <qtype> <name>
+#   static   a fixed name. Order = popularity: line 1 is asked most often
+#            (the generator weights line k with 1/k^1.1, a Zipf-like curve).
+#   template a name pattern. Each query fills the {placeholders} with fresh
+#            random values, so every query is a NEW name (see placeholders).
+#
+# Placeholders:  {guid} 36-char UUID   {hex32} 32 hex chars   {hex40} 40 hex chars
+#                {ip} random dotted-quad (reversed, for DNSBL lookups)
+#
+# Templates are the "hard negatives": legitimate traffic that LOOKS like
+# tunneling to a naive detector (long random labels, many unique subdomains,
+# long TXT answers, mail-server lookups that often return NXDOMAIN).
+# All names are served by auth-ns (example.com/.net/.org) or are unknown names
+# that the resolver answers with NXDOMAIN at once.
+
+static A www.example.com
+static A www.example.net
+static A www.example.org
+static A api.example.com
+static A login.example.com
+static A static.example.net
+static A img.example.net
+static A mail.example.com
+static MX example.com
+static A example.com
+static A example.net
+static A example.org
+static AAAA www.example.com
+static TXT example.com
+static TXT _dmarc.example.com
+static TXT selector1._domainkey.example.com
+static NS example.com
+# unknown names: typos and outside sites -> NXDOMAIN (normal background noise)
+static A www.exmaple.com
+static A www.google.com
+static A cdn.updates.invalid-vendor.example
+static AAAA www.wikipedia.org
+
+# hard negatives
+template A {guid}.telemetry.example.com
+template A {hex32}.cdn.example.net
+template A {hex40}.edge.example.net
+template A {ip}.dnsbl.example.org
+template TXT {ip}.dnsbl.example.org

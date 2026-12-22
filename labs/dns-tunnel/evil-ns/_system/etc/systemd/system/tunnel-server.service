@@ -1,0 +1,21 @@
+[Unit]
+Description=dns-tunnel lab: DNS tunnel receiver/server (step 6)
+# named keeps :53 (serves the case zone + the graded "probe" record); this
+# server listens on the high port 5353, so there is no conflict.
+After=named.service
+Wants=named.service
+
+[Service]
+# High port (5353) => no root needed. Bind 10.0.0.10:5353 in tunnel_server.py.
+User=ubuntu
+WorkingDirectory=/home/ubuntu
+# fill in tunnel_server.py: listen on 10.0.0.10:5353, answer names under
+# "t.case-<id>.test", decode the labels, reassemble ~/secret.txt (FLAG line).
+# The resolver forwards that sub-zone here (see resolver named.conf.local).
+# --verbose: one CHUNK line per received data chunk in the exfil log, so the
+# defender can count what reached evil-ns before a block.
+ExecStart=/usr/bin/python3 /home/ubuntu/tunnel_server.py --verbose
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

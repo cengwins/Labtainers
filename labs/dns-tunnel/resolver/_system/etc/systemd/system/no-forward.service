@@ -1,0 +1,11 @@
+[Unit]
+Description=dns-tunnel lab: resolver does not route LAN traffic to the WAN
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/iptables -P FORWARD DROP
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

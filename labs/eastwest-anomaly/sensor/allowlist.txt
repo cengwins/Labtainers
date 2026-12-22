@@ -1,7 +1,3 @@
 # Detector allowlist.
 # One source IP per line; alerts from these sources are suppressed.
-# Use this to silence a known-benign source of noise -- for example the IT admin
-# workstation (10.1.1.13), whose monitoring sweep looks like a scan.
-#
-# Add the admin workstation here once you have confirmed its alert is benign:
-#10.1.1.13
+# Use it only for a source you have confirmed to be benign.

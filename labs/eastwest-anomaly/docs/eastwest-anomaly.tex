@@ -1,0 +1,396 @@
+\input{header}
+
+\usepackage{upquote}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\host}[1]{\textbf{#1}\xspace}
+
+\lhead{\bfseries EASTWEST-ANOMALY}
+
+\begin{document}
+
+\begin{center}
+{\LARGE East-West Traffic Anomaly Detection Lab}\\[0.08in]
+{\large \texttt{eastwest-anomaly}}\\[0.08in]
+Alperen Albayrak, METU CENG519, 2026
+\end{center}
+
+\vspace{0.1in}
+\fbox{\parbox{6.1in}{\small
+    This document was created by Alperen Albayrak for the METU CENG519 Network
+    Security course. Permission is granted to copy, distribute and or modify this
+    document under the terms of the GNU Free Documentation License, Version 1.3
+    or any later version published by the Free Software Foundation.
+    A copy of the most recent version of the license can be found at\\
+    \url{https://www.gnu.org/licenses/fdl-1.3.html}.}}
+
+\section{Lab Overview}
+Most network defenses sit at the edge of a network. Firewalls and intrusion
+detection systems watch the traffic that enters or leaves the organization. Real
+intrusions, however, often start with a single internal machine, for example a
+workstation whose user opened a phishing link, or a web server with a weak
+service. From that foothold the attacker moves sideways from host to host. This
+traffic never crosses the edge, so the perimeter tools do not see it.
+
+In this lab you work in a small enterprise network with an office LAN and three
+server tiers. A hidden network tap copies the traffic of every internal LAN to a
+sensor. You will run two lateral movement attacks, one between two workstations
+and one between servers, and you will use a connection-flow anomaly detector on
+the sensor to find them. You will deal with a benign host that looks
+suspicious, measure how well the detector works, and finally isolate a
+compromised host at the router and check that the isolation stops the attack.
+
+You should read through this whole document before you start the lab.
+
+\subsection{Learning objectives}
+After completing this lab you should be able to:
+\begin{itemize}
+\item explain the difference between north-south and east-west traffic, and why
+      perimeter monitoring misses lateral movement;
+\item explain why a network tap is needed to see traffic between two hosts on the
+      same LAN;
+\item read connection-flow records (who connected to whom, on which port, when)
+      and recognize a benign baseline;
+\item interpret scan, password-guessing and new-SSH-edge alerts produced from
+      connection metadata only;
+\item reason about false positives and use an allowlist to suppress a known
+      benign source;
+\item compute and interpret precision, recall, false positive rate and detection
+      delay;
+\item apply and verify a containment action (host isolation) and explain its
+      limits.
+\end{itemize}
+
+\section{Background}
+
+\paragraph{North-south and east-west traffic.} Traffic that enters or leaves the
+organization network, for example a user who opens an external web site, is
+called \emph{north-south} traffic. It passes the network edge, where firewalls,
+proxies and intrusion detection systems are usually placed. Traffic between two
+machines inside the network, for example one workstation that opens a file share
+on another, is called \emph{east-west} traffic. It stays inside and is often not
+monitored at all.
+
+\paragraph{Lateral movement.} After an attacker controls one internal host, the
+usual next steps are discovery (which hosts and services are reachable),
+credential access (for example guessing passwords from a leaked list), and
+moving to the next host with the new credentials. Each step creates east-west
+connections that a normal host would not create.
+
+\paragraph{Why a tap.} A router only sees packets that it forwards between
+networks. Two hosts on the same LAN talk to each other directly, so their
+packets never reach the router. A \emph{tap} (or span port) copies every frame of
+a LAN to a monitoring host. In this lab a hidden tap copies all four internal LANs
+to the sensor as packet capture files.
+
+\paragraph{Connection flows.} The sensor does not look at payloads. It only uses
+connection metadata. Each TCP connection attempt (a SYN packet) is turned into a
+flow record: time, source address, destination address, destination port, and
+the zone pair it crosses (user-to-user, server-to-server or user-to-server).
+
+\paragraph{Baseline and allowlist.} The detector first learns what normal looks
+like during a learning period at the start of the capture. After that period it
+raises alerts for behavior that differs from the baseline, such as one host that
+touches many destination and port pairs, many SSH attempts in a short window, or
+an SSH connection on an edge that never carried SSH before. Some legitimate hosts
+behave unusually by design, for example a monitoring system. An
+\emph{allowlist} lets the analyst suppress alerts from a source that has been
+confirmed as benign. Every allowlist entry is a decision that the analyst must be
+able to justify.
+
+\section{Lab Environment}
+
+\subsection{Topology}
+The lab has nine containers on four internal networks plus a separate tap
+network (Figure~\ref{fig:topo}).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  node distance=0.35cm,
+  hostb/.style={draw, rounded corners, minimum width=1.9cm, minimum height=0.8cm,
+                align=center, font=\small},
+  netb/.style={draw, dashed, rounded corners, inner sep=0.25cm},
+  lbl/.style={font=\footnotesize\itshape}]
+  % office LAN
+  \node[hostb] (ws1) at (0,2.2) {ws1\\10.1.1.11};
+  \node[hostb] (ws2) at (2.3,2.2) {ws2\\10.1.1.12};
+  \node[hostb] (adm) at (1.15,0.9) {admin\\10.1.1.13};
+  \node[netb, fit=(ws1)(ws2)(adm), label={[lbl]above:USER\_LAN 10.1.1.0/24}] (ulan) {};
+  % router
+  \node[hostb, minimum width=2.2cm] (rtr) at (5.6,1.55) {router\\10.x.x.9};
+  % servers
+  \node[hostb] (web) at (9.2,2.8) {web\\10.2.1.11};
+  \node[hostb] (app) at (9.2,1.55) {app\\10.2.2.11};
+  \node[hostb] (db)  at (9.2,0.3) {db\\10.2.3.11};
+  \node[lbl, right=0.15cm of web] {WEB\_NET 10.2.1.0/24};
+  \node[lbl, right=0.15cm of app] {APP\_NET 10.2.2.0/24};
+  \node[lbl, right=0.15cm of db]  {DB\_NET 10.2.3.0/24};
+  \draw (ulan.east) -- (rtr.west);
+  \draw (rtr.east) -- (web.west);
+  \draw (rtr.east) -- (app.west);
+  \draw (rtr.east) -- (db.west);
+  % tap and sensor
+  \node[hostb, fill=gray!10] (tap) at (5.6,-1.7) {tap\\(hidden)};
+  \node[hostb, fill=gray!10] (sen) at (11.6,-1.7) {sensor\\10.9.9.3};
+  \draw[dashed, -{Latex}] (ulan.south) |- (tap.west);
+  \draw[dashed, -{Latex}] (rtr.south) -- node[lbl, left]{mirrors all four LANs} (tap.north);
+  \draw[-{Latex}] (tap.east) -- node[lbl, below]{TAP\_LAN 10.9.9.0/24} (sen.west);
+\end{tikzpicture}
+\caption{Lab topology. The router connects the four internal LANs. The tap copies
+the traffic of all four LANs, including traffic that stays inside one LAN, to the
+sensor.}
+\label{fig:topo}
+\end{figure}
+
+\begin{center}
+\small
+\begin{tabular}{llll}
+\hline
+Container & Login user & Address & Role \\
+\hline
+ws1    & user    & 10.1.1.11 & office workstation; compromised in scenario A \\
+ws2    & user    & 10.1.1.12 & office workstation; target in scenario A \\
+admin  & admin   & 10.1.1.13 & IT administrator workstation (benign) \\
+web    & www     & 10.2.1.11 & web tier; compromised in scenario B \\
+app    & app     & 10.2.2.11 & application tier \\
+db     & db      & 10.2.3.11 & database tier \\
+router & ubuntu  & 10.x.x.9 on each LAN & forwarding, segmentation, responder \\
+sensor & analyst & 10.9.9.3  & receives the tap copy; runs the detector \\
+tap    & (none)  & hidden    & copies all internal LANs to the sensor \\
+\hline
+\end{tabular}
+\end{center}
+
+The router applies a fixed baseline segmentation. For example the web tier cannot
+open connections to the database tier directly; only the application tier and the
+admin workstation may reach the database.
+
+\subsection{Benign traffic}
+Every ordinary host runs a benign traffic generator that starts with the lab. The
+two workstations open a file share on each other, the web tier calls an API on
+the application tier, the application tier queries the database, and the admin
+workstation logs in to several hosts over SSH for help-desk work. Each host keeps
+a log of its own benign connections in \cmd{\~{}/benign.log}. The admin
+workstation also runs a periodic monitoring sweep. You will meet this sweep again
+in Task 5.
+
+\subsection{Tools you will use}
+All lab scripts are already on the \cmd{PATH} of the container where they are
+used. You do not need to install anything.
+\begin{itemize}
+\item \host{ws1} and \host{web}: \cmd{attack.sh [fast|slow]} runs the attack
+      scenario of that host. It writes its steps with timestamps to
+      \cmd{\~{}/attack\_truth.log}.
+\item \host{sensor}: \cmd{flowbuilder.py} prints the observed flows;
+      \cmd{detector.py} raises alerts;
+      \verb|analyze.py| evaluates the detector (options \verb|--truth FILE| and
+      \verb|--allowlist|). The detector settings are in
+      \cmd{\~{}/detector.conf} and the allowlist is \cmd{\~{}/allowlist.txt}.
+\item \host{router}: \cmd{responder.py <ip>} isolates a host and
+      \cmd{responder.py -u <ip>} restores it.
+\end{itemize}
+
+\section{Starting the Lab}
+From the \cmd{labtainer-student} directory on your Linux host, start the lab:
+\begin{verbatim}
+labtainer eastwest-anomaly
+\end{verbatim}
+If you want to build the lab from source (for example when you review it), use
+this command instead. The first build takes several minutes.
+\begin{verbatim}
+rebuild eastwest-anomaly
+\end{verbatim}
+
+When the lab starts, one terminal opens for each container except the hidden
+tap: \host{ws1}, \host{ws2}, \host{admin}, \host{web}, \host{app}, \host{db},
+\host{router} and \host{sensor}. The prompt shows the login user from the table
+above. Your own parameters (secret values and one detector threshold) are
+generated for you when the lab starts, so your results will differ a little from
+those of other students.
+
+\textbf{Important: note the time when the lab started.} The detector treats the
+first part of the capture as the learning period (\cmd{LEARN\_SECS} in
+\cmd{\~{}/detector.conf} on the sensor). Any connection made during that period is
+learned as normal behavior. Do not start an attack until the learning period is
+over.
+
+\section{Lab Tasks}
+
+\subsection{Task 1: Observe the benign baseline}
+Wait at least three minutes after the lab starts. Meanwhile, look at the
+\cmd{\~{}/benign.log} file on a few hosts, for example on \host{ws1}, \host{app}
+and \host{admin}. Then, on the \host{sensor}, list the flows that the tap has
+captured so far:
+\begin{verbatim}
+flowbuilder.py | less
+\end{verbatim}
+Identify which hosts talk to which, on which ports, and in which zone. Look at
+the \cmd{\~{}/detector.conf} file and note the length of the learning period and
+the thresholds. Answer Q1.
+
+\subsection{Task 2: Scenario A, user-to-user lateral movement}
+In this scenario an attacker already controls \host{ws1}. On the \host{ws1}
+terminal run:
+\begin{verbatim}
+attack.sh
+\end{verbatim}
+The script discovers services on the office LAN, guesses the password of the
+staff account on \host{ws2} from a leaked password list, logs in, and copies a
+confidential file. Read the output of each step. The last line starts with
+\cmd{RESULT}. Then look at \cmd{\~{}/attack\_truth.log}: it records when each step
+started. You will need the first line of this file in Task 6.
+
+\subsection{Task 3: Scenario B, server-to-server lateral movement}
+In this scenario an attacker controls the \host{web} server. The baseline
+segmentation does not allow the web tier to reach the database directly. On the
+\host{web} terminal run:
+\begin{verbatim}
+attack.sh
+\end{verbatim}
+Follow the steps in the output and find out how the attacker still reaches the
+database. Again note the first line of \cmd{\~{}/attack\_truth.log} on \host{web}.
+
+\subsection{Task 4: Detect the attacks}
+Wait about ten seconds so that the tap has written the latest packets. On the
+\host{sensor} run:
+\begin{verbatim}
+detector.py
+\end{verbatim}
+The detector prints how many connection attempts it saw, the thresholds it used,
+and then one block per suspicious host with a score (LOW, MEDIUM or HIGH) and the
+alerts that produced the score. Each alert line contains the evidence, for
+example a count of distinct destination and port pairs. Use \cmd{flowbuilder.py}
+again to find the flows behind each alert. Answer Q2, Q3 and Q4.
+
+\subsection{Task 5: Handle the false positive}
+One alerted host is not an attacker. Find out which one it is, and confirm from
+its \cmd{\~{}/benign.log} and from the flows that its behavior is a planned,
+legitimate activity. On the \host{sensor}, edit \cmd{\~{}/allowlist.txt} (one
+source IP address per line, \cmd{\#} starts a comment) so that only that source
+is suppressed. Do not allowlist an attacker. \textbf{Editing the file is not
+enough: run \cmd{detector.py} again after the edit}, and check that the benign
+source is gone and the attackers are still reported. Only a detector run made
+after the edit counts for the automated assessment. Keep this allowlist for the
+rest of the lab.
+
+\subsection{Task 6: Measure detection quality}
+\cmd{analyze.py} compares the detector output with the ground truth of which
+hosts really attacked. The ground truth comes from the attackers'
+\cmd{attack\_truth.log} files, but the sensor has no network connection to the
+attackers, so you copy the needed lines by hand. Each line has the form
+\begin{verbatim}
+<unix time> <scenario> <step> <attacker ip> <targets>
+\end{verbatim}
+On the \host{sensor}, create \cmd{\~{}/attack\_truth.log} with the first line of
+each attacker's file (the one from \host{ws1} and the one from \host{web}), for
+example with the \cmd{echo} command and the \cmd{>{}>} redirection. Then run the
+evaluation without and with the allowlist:
+\begin{verbatim}
+analyze.py --truth ~/attack_truth.log
+analyze.py --truth ~/attack_truth.log --allowlist
+\end{verbatim}
+Record the confusion matrix, precision, recall, false positive rate and F1 for the
+user side, the server side and overall, and the detection delay of each attacker.
+Answer Q5.
+
+\subsection{Task 7: A slower attack}
+Attackers often slow down to stay below detection thresholds. On \host{ws1}, run
+the scenario again in slow mode:
+\begin{verbatim}
+attack.sh slow
+\end{verbatim}
+The slow run takes noticeably longer. When it has finished, \cmd{attack.sh} has
+appended new lines to \cmd{\~{}/attack\_truth.log} on \host{ws1}. On the
+\host{sensor}, create a separate file in your home directory, for example
+\cmd{slow\_truth.log},
+that contains only the first line of the slow run (the earliest of the new
+lines). A file that also contains the fast run would measure the delay from the
+fast run. Wait about ten seconds and run:
+\begin{verbatim}
+analyze.py --truth ~/slow_truth.log --allowlist
+\end{verbatim}
+Compare the detection delay with the fast run of Task 6. Answer Q6.
+
+\subsection{Task 8: Contain the server-side attacker}
+The sensor has reported the web server as a compromised host. Contain it at the
+router and verify the containment. Perform these steps in this order:
+\begin{enumerate}
+\item On the \host{router}, isolate the web server with
+      \cmd{responder.py <ip of web>} and read the verification lines.
+\item On \host{web}, run \cmd{attack.sh} again and observe what happens.
+\item On \host{app}, check that the benign traffic to the database continues, for
+      example with \cmd{tail \~{}/benign.log}.
+\item On the \host{router}, restore the web server with
+      \cmd{responder.py -u <ip of web>}.
+\end{enumerate}
+Think about whether the same router action could stop scenario A. Answer Q7.
+
+\subsection{Task 9: Check your work and submit}
+Answer Q8. Then, from the \cmd{labtainer-student} directory on your host, you can
+check your progress with:
+\begin{verbatim}
+checkwork eastwest-anomaly
+\end{verbatim}
+The automated assessment checks that both attacks reached their goal with your
+own secret values, that the detector reported both attackers without reporting
+the benign admin source, and that the server-side attack failed while the web
+server was isolated. If an item is not passed, repeat the related task.
+\textbf{Before you stop the lab, make sure your most recent \cmd{detector.py} run
+on the sensor was made after the allowlist edit and after both attacks}; if in
+doubt, run \cmd{detector.py} once more. When you are done, stop the lab with
+\begin{verbatim}
+stoplab
+\end{verbatim}
+and submit the results archive that \cmd{stoplab} reports, together with your
+answers, as your instructor requests.
+
+\section{Expected Observations}
+You do not need exact numbers to know that you are on the right track. You
+should observe that:
+\begin{itemize}
+\item during the learning period the flows show a regular, repeating pattern
+      between a small set of host pairs, with one host that also contacts many
+      hosts from time to time;
+\item each attack prints a \cmd{RESULT} line with a secret value only when every
+      step succeeded;
+\item the detector reports both attacking hosts with a high score, and with the
+      empty allowlist it also reports one benign host;
+\item after a correct allowlist entry the benign host disappears from the report
+      and the attackers remain;
+\item in slow mode the attack is still found, but the evidence accumulates more
+      slowly;
+\item while the web server is isolated, its attack stops early with a message,
+      and the other servers keep working.
+\end{itemize}
+If your observations differ a lot, see the troubleshooting notes below.
+
+\section{Troubleshooting}
+\begin{itemize}
+\item \textbf{No alerts at all, or attackers missing.} You probably attacked
+      during the learning period, so the attack became part of the baseline.
+      Restart the lab, wait at least three minutes, and attack again.
+\item \textbf{The detector does not show the latest attack.} The tap writes the
+      captures with a short delay. Wait about ten seconds and run the detector
+      again.
+\item \textbf{analyze.py shows strange delays.} Check that your truth file on
+      the sensor contains only the first line of the run you want to measure, and
+      that you copied the time value exactly.
+\item \textbf{An attack fails although nothing is isolated.} Make sure that the
+      web server was restored after Task 8 (\cmd{responder.py -u}).
+\end{itemize}
+
+\section{Questions to Answer}
+\begin{description}
+\item[Q1.] Which hosts and zone pairs appear in the benign baseline flows? Why does the admin workstation contact many hosts?
+\item[Q2.] After scenario A, which alerts does the detector raise for ws1, and which flow features triggered each one?
+\item[Q3.] Why does the router never see ws1 to ws2 traffic, and how does the sensor still see it?
+\item[Q4.] Which alerts does scenario B raise for web? Why is the web to app SSH connection considered new?
+\item[Q5.] With an empty allowlist, which host is a false positive and why? Report precision and FPR before and after you allowlist it.
+\item[Q6.] Run an attack in slow mode. How does the detection delay change, and why?
+\item[Q7.] After isolating web, what happens when you rerun scenario B? Does benign app to db traffic continue? Why does isolation at the router not stop scenario A?
+\item[Q8.] Describe one way an attacker could evade this detector, and one improvement to the detector.
+\end{description}
+
+\end{document}

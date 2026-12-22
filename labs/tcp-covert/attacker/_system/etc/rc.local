@@ -1,0 +1,7 @@
+#!/bin/bash
+# attacker: route everything through the gateway's internal interface so that
+# traffic to the external target crosses (and is inspected by) the gateway.
+/usr/bin/set_default_gw.sh 172.25.10.10
+# drop the leftover route to the Docker host so the topology is clean
+route del -host 172.17.0.1 2>/dev/null
+exit 0

@@ -10,7 +10,7 @@
 {\Large\bfseries TCP SYN Flood Detection\par}
 {\small Milestone 3 technical summary\par}
 \ifx\ReportAuthors\empty\else{\small\ReportAuthors\par}\fi
-{\small 20 December 2026}
+{\small 21 December 2026}
 \end{center}
 \section{Introduction}
 A web server can receive a sudden surge of connection requests when many users visit a site at once. A similar surge can occur during a SYN flood, in which a source repeatedly begins a connection without completing it. These unfinished requests can occupy server resources and prevent legitimate users from connecting [1].
@@ -24,7 +24,7 @@ We built \labname\ using Labtainers, a framework for creating repeatable network
 {\small\centering Figure 1. Traffic paths between the two laboratory networks. The server listens on port $p$.\par}
 The model assumes a single source with control over its own traffic. It cannot alter the client, monitor or server. Distributed attacks and forged source addresses fall outside the scope of this experiment.
 \section{Instance configuration}
-Labtainers assigns a service port (8000--8099) and a seed (10000--99999) to all four containers. The port identifies the service to monitor. The seed makes the trial order and the choice of source ports and sequence numbers reproducible. The study used port \InstancePort\ and seed \InstanceSeed.
+Labtainers assigns a service port (8000--8099) and a seed (10000--99999) to all four containers. The port identifies the service to monitor. The instance seed fixes the trial order. Each run uses a distinct seed for source ports and sequence numbers. The study used port \InstancePort\ and seed \InstanceSeed.
 \newpage
 \section{Detection based on TCP handshake outcomes}
 The monitor groups connection attempts into one-second intervals according to their start times. It counts retransmissions of the same SYN only once. Each attempt has two seconds to complete the handshake or end with a reset, a TCP message that terminates the attempt.
@@ -83,11 +83,25 @@ Table~1 summarizes the 50 test trials. The handshake-aware rule increased recall
 {\small Figure 2. Mean recall across five trials per condition. A missing bar indicates zero recall.}\end{center}
 \section{Effect of legitimate bursts on detection}
 As Figure~2 shows, the handshake-aware rule missed intervals in only one condition. All 52 occurred in burst trials at 50 SYN/s. Recall in this condition fell to 77.87\%. For example, if 50 attempts remain unresolved while 102 legitimate connections complete, the unresolved fraction is $50/152$, or about 33\%. This falls below the 50\% threshold even though the SYN source is active.
-\section{Conclusions and limitations}
-The handshake-aware rule raised at least one alert in all 30 attack episodes. Its median delay was \AwareDelayMedian\ seconds. The baseline missed ten episodes. Of 87,000 HTTP requests, seven failed, all during burst trials with simulated delay and loss and no attack.
+\newpage
+\section{Consistency across trials}
+At 50 SYN/s with legitimate bursts, the five trial recalls ranged from 74.47\% to 78.72\%, with a mean of 77.87\% and a sample standard deviation of 1.90 percentage points. At the same rate under steady load, the handshake-aware rule detected every scored attack interval. Both rules achieved 100\% recall at 200 and 500 SYN/s.
 
-Handshake outcomes improved detection at the lowest tested rate but introduced a delay. The results apply to one host, a single source and fixed HTTP schedules. Other traffic patterns may produce false alarms.
+The two calibrated rules use different rate thresholds. To examine the role of handshake outcomes, we also applied the lower threshold of 50 attempts per second alone to the recorded intervals. This exploratory comparison detected all 1,410 attack intervals but flagged 457 of 3,760 benign intervals (12.15\%). Adding the handshake condition removed those false alarms at the cost of 52 missed attack intervals.
+\section{Alert timing and service availability}
+The handshake-aware rule detected all 30 episodes, with a median delay of \AwareDelayMedian~s and a maximum of \AwareDelayMax~s. The baseline detected 20. For those same 20 episodes, we subtracted each baseline delay from the corresponding handshake-aware delay. The median additional wait was 1.000~s.
+
+Of 87,000 HTTP requests, seven failed, all in benign bursts with simulated delay and loss. The server had SYN cookies enabled. No outage occurred during attack trials, so the separate filtering demonstration cannot establish how many failures the intervention prevented. Monitoring increased CPU time by 0.43--1.77 seconds in three paired comparisons with capture alone.
+\section{Applicability and limitations}
+Operational systems can adapt thresholds to traffic history [3] or validate connections at the network edge [4]. Our fixed rules assume visibility in both directions. A single client opened a fresh connection for each request, whereas real clients can reuse connections. Calibration and evaluation shared the same workload patterns. Repeated seconds within a trial are correlated, so zero observed false alarms gives limited evidence about other networks.
+
+In a separate check, the monitor recognized one complete HTTP handshake in each of two public captures [5]. Both fell below the rate thresholds. A third capture contained unsupported fragmented TCP. These samples test compatibility only.
+\section{Conclusion}
+Handshake outcomes improved recall at the lowest tested rate under the shared false-alarm constraint. At higher rates, both rules detected every scored attack interval and the baseline generally alerted sooner.
 \section{References}
-\par{\footnotesize [1] W. Eddy, \emph{TCP SYN Flooding Attacks and Common Mitigations}, RFC 4987, 2007.\par
-[2] W. Eddy, ed., \emph{Transmission Control Protocol}, RFC 9293, 2022.\par}
+{\footnotesize [1] W. Eddy, \emph{TCP SYN Flooding Attacks and Common Mitigations}, RFC 4987, 2007.\par
+[2] W. Eddy, ed., \emph{Transmission Control Protocol (TCP)}, RFC 9293, 2022.\par
+[3] Cloudflare, \href{https://developers.cloudflare.com/ddos-protection/advanced-ddos-systems/overview/}{\emph{Advanced DDoS Protection Systems}}.\quad
+[4] AWS, \href{https://docs.aws.amazon.com/waf/latest/developerguide/ddos-event-mitigation-features.html}{\emph{Shield DDoS Mitigation Features}}.\par
+[5] Wireshark, \href{https://wiki.wireshark.org/SampleCaptures}{\emph{SampleCaptures}}, HTTP examples.}
 \end{document}

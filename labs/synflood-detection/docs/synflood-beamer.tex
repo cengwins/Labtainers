@@ -1,0 +1,215 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,booktabs,tikz}
+\usetikzlibrary{arrows.meta}
+\definecolor{ink}{HTML}{102D45}
+\definecolor{sea}{HTML}{00736C}
+\definecolor{muted}{HTML}{45617A}
+\definecolor{mint}{HTML}{69E6CB}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{frametitle}{fg=ink}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamercolor{alerted text}{fg=sea}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=10mm,text margin right=10mm}
+\setbeamertemplate{frametitle}{\vspace{5mm}\insertframetitle\par}
+\setbeamertemplate{footline}{\hspace{10mm}\color{muted}\scriptsize CENG 519 \quad Network Security\hfill\insertframenumber\hspace{10mm}\vspace{4mm}}
+\renewcommand{\arraystretch}{1.3}
+\newcommand{\point}[1]{\par\medskip{\color{sea}\bfseries #1}\par\smallskip}
+\newcommand{\src}[1]{\par\vfill{\scriptsize\color{muted}\itshape #1\par}}
+\title{TCP SYN flood detection}
+\author{Ertuğrul Kalmaz and Ata Yalçın}
+\begin{document}
+{\setbeamercolor{background canvas}{bg=ink}
+\begin{frame}[plain]
+\color{white}
+{\color{mint}CENG 519 \quad Network Security \quad Fall 2026}\par\vspace{11mm}
+{\Huge\bfseries TCP SYN flood detection\par}\medskip
+{\large Distinguishing incomplete connections from legitimate traffic surges\par}
+\vspace{13mm}
+{\large \insertauthor}\par\smallskip
+{\color{mint}Labtainers \quad \texttt{synflood-detection}}
+\end{frame}}
+\begin{frame}{A surge at course registration}
+Suppose a university opens course registration at 9 a.m. Hundreds of browsers contact the same server.
+\point{Ordinary demand}
+Most browsers finish connecting and request a page.
+\point{A threat to availability}
+During a SYN flood, many connection requests remain unfinished. Pending requests can consume resources needed by other visitors.
+\bigskip
+
+\textbf{Our study tests whether connection outcomes help distinguish these cases.}
+\src{Illustrative campus scenario. TCP behavior follows \href{https://www.rfc-editor.org/rfc/rfc4987.html}{RFC 4987}.}
+\end{frame}
+\begin{frame}{The TCP handshake reveals connection outcomes}
+\begin{columns}[onlytextwidth,c]
+\column{.51\linewidth}
+\begin{tikzpicture}[>=Stealth,font=\small]
+\node at (0,0){Client};\node at (5,0){Server};
+\foreach \x in {0,5}{\draw[muted!50] (\x,-.4)--(\x,-4);}
+\draw[->,thick,ink](0,-.55)--node[above,sloped]{SYN \quad Request}(5,-1.45);
+\draw[->,thick,ink](5,-1.7)--node[above,sloped]{SYN-ACK \quad Reply}(0,-2.6);
+\draw[->,very thick,sea](0,-2.9)--node[above,sloped]{ACK \quad Confirmation}(5,-3.8);
+\end{tikzpicture}
+\column{.47\linewidth}
+\point{Completed}
+The client confirms the server's reply. The connection can carry web traffic.
+\point{Unresolved}
+The monitor sees neither a valid confirmation nor a reset within two seconds. Network delay can also cause this outcome.
+\end{columns}
+\src{\href{https://www.rfc-editor.org/rfc/rfc9293.html}{RFC 9293, Transmission Control Protocol}. The two-second window is a lab design choice.}
+\end{frame}
+\begin{frame}{Four containers share two isolated networks}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\small]
+\node (c) at (0,1){HTTP client};
+\node (a) at (0,-1){Abnormal source};
+\node[sea,font=\bfseries] (m) at (5,0){Monitor};
+\node (s) at (10,0){Web server};
+\draw[<->,thick] (c.east) -| (3,0) -- (m.west);
+\draw[<->,thick] (a.east) -| (3,0) -- (m.west);
+\draw[<->,thick] (m.east)--(s.west);
+\node[muted,font=\scriptsize] at (5,-.55){Routes and observes};
+\end{tikzpicture}
+\par\bigskip\raggedright
+One source can initiate connections but cannot change the server or monitor. The monitor sees both directions and evaluates the service as a whole.
+\point{Individual lab instances}
+Labtainers assigns a service port and a seed. The study used port 8057 and seed 41315 to reproduce the trial order and traffic choices.
+\end{frame}
+\begin{frame}{Two rules evaluate the same connection attempts}
+Each second, the monitor counts distinct starts $N$, completed handshakes $C$ and resets before completion $X$.
+\[
+\text{Unresolved fraction}=\frac{N-C-X}{N}\qquad(N>0)
+\]
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lll@{}}
+\toprule Rule & Starts per second & Additional condition\\\midrule
+Rate only & At least 200 & None\\
+\textcolor{sea}{Handshake-aware} & At least 50 & At least half unresolved\\\bottomrule
+\end{tabular*}
+\bigskip
+
+The monitor counts a repeated request once. It waits two extra seconds for outcomes before applying the handshake rule.
+\end{frame}
+\begin{frame}{Ten conditions test ordinary and abnormal traffic}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}ll@{}}
+\toprule Workload & HTTP requests\\\midrule
+Steady & Two per second\\
+Bursts & Add 100 per second for five seconds every 20 seconds\\\bottomrule
+\end{tabular*}
+\point{Eight combinations and two impairment checks}
+We paired each workload with 0, 50, 200 or 500 additional SYNs per second. Two further conditions simulated delay and loss in benign traffic.
+\point{Separate calibration and evaluation}
+We chose thresholds in 10 trials under a 5\% false-alarm limit, then froze them for 50 new trials. Each condition ran five times for two minutes.
+\src{The controller recorded event times independently. Scoring excluded intervals near transitions.}
+\end{frame}
+\begin{frame}{Handshake outcomes raised recall to 96.31\%}
+Recall measures the share of attack intervals that triggered an alert.
+\begin{center}
+\begin{tikzpicture}[x=.085cm,y=.95cm,font=\small]
+\foreach \n/\lab/\v/\col in {1/Rate only/66.67/muted,0/Handshake-aware/96.31/sea}{
+\node[anchor=east] at (-2,\n){\lab};
+\fill[\col] (0,\n-.22) rectangle (\v,\n+.22);
+\node[anchor=west,text=\col] at (\v,\n){\bfseries\v\%};}
+\end{tikzpicture}
+\end{center}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule Rule & Detected & Missed & Precision & F1 score\\\midrule
+Rate only & 940 & 470 & 100\% & 80.00\%\\
+Handshake-aware & 1,358 & 52 & 100\% & 98.12\%\\\bottomrule
+\end{tabular*}
+\src{Both rules raised zero false alarms in 3,760 scored benign intervals. The test set contained 1,410 attack intervals.}
+\end{frame}
+\begin{frame}{All 52 misses occurred during burst trials}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule Condition & Rate-only recall & Handshake recall\\\midrule
+50 SYN/s, steady & 0\% & 100\%\\
+50 SYN/s, bursts & 0\% & \textcolor{sea}{\textbf{77.87\%}}\\
+200 or 500 SYN/s, either workload & 100\% & 100\%\\\bottomrule
+\end{tabular*}
+\point{The mix of traffic changes the fraction}
+During a registration rush, many connections finish quickly. They increase the denominator and can push the unresolved share below half.
+\medskip
+
+At the lowest rate with bursts, recall ranged from 74.47\% to 78.72\% across five runs.
+\end{frame}
+\begin{frame}{A lower threshold alone caused 457 false alarms}
+We rechecked the recorded intervals with both rules set to the same minimum of 50 attempts per second.
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule Rule & Detections & False alarms & False-alarm rate\\\midrule
+Rate only & 1,410 & 457 & 12.15\%\\
+With handshake check & 1,358 & 0 & 0.00\%\\\bottomrule
+\end{tabular}
+\end{center}
+\point{The trade-off}
+The handshake check removed 457 false alarms at the cost of 52 missed attack intervals. The rate rule alone exceeded our 5\% limit.
+\src{Exploratory comparison on the same test data. The original calibrated rules remain unchanged.}
+\end{frame}
+\begin{frame}{The handshake rule detected ten more episodes}
+\begin{columns}[onlytextwidth,T]
+\column{.48\linewidth}
+{\Huge\color{sea}30 of 30}\par\smallskip
+The handshake rule detected every episode. The baseline detected 20.
+\column{.47\linewidth}
+{\Huge\color{sea}1.00 s}\par\smallskip
+Median extra wait for the handshake rule in the 20 episodes both detected.
+\end{columns}
+\bigskip
+\point{An episode can contain missed seconds}
+One alert identifies an episode. Across all 30 episodes the handshake rule took a median of 2.968 seconds to alert and at most 4.141 seconds.
+\src{We measured live delay from the first abnormal SYN, including transitions.}
+\end{frame}
+\begin{frame}{The service stayed available during attack trials}
+\point{Service measurements}
+The client completed 86,993 of 87,000 requests. All seven failures occurred during benign bursts with simulated delay and loss.
+\point{Separate filtering demonstration}
+The operator selected a source to filter. The firewall counted 838 blocked SYNs and all 60 ordinary requests succeeded. The service remained reachable after the operator removed the rule.
+\point{Interpretation}
+The server had SYN cookies enabled. We observed no outage, so these measurements cannot establish how many failures filtering prevented.
+\end{frame}
+\begin{frame}{Labtainers verified four objectives}
+The grader checks the instance settings and recalculates results from saved packet evidence.
+\begin{center}
+\begin{tabular}{llr}
+\toprule Objective & Evidence & Recorded result\\\midrule
+Reachability & Successful web requests & PASS\\
+Abnormal behavior & Unfinished connections & PASS\\
+Detection & Recall and alert timing & PASS\\
+Benign traffic & Low false-alarm rate during bursts & PASS\\\bottomrule
+\end{tabular}
+\end{center}
+When we removed the evidence, the grader rejected all four objectives.
+\src{Recorded local Labtainers checkwork results. The public review branch omits runtime files.}
+\end{frame}
+\begin{frame}{Live demonstration of the isolated lab}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}ll@{}}
+\toprule Stage & Observable evidence\\\midrule
+1. Startup & Four containers share the assigned settings.\\
+2. Ordinary traffic & The client receives a web response.\\
+3. Abnormal traffic & The trace shows unfinished connections.\\
+4. Detection & The monitor records an alert and its time.\\
+5. Defense & The operator checks the filtering counter.\\
+6. Verification & HTTP responses and grading results confirm the outcome.\\\bottomrule
+\end{tabular*}
+\medskip
+
+Compare the live counters with the recorded example. Counts can vary between runs.
+\end{frame}
+\begin{frame}{Applying the findings to a registration service}
+\point{At the campus network}
+An operator can compare unfinished connections with HTTP success before deciding whether a surge threatens availability.
+\point{At a commercial network edge}
+Cloudflare describes thresholds based on traffic history. AWS Shield can validate connections before they reach a protected service.
+\point{Limits of the comparison}
+Our lab uses one source and a new connection per request. Shared addresses, persistent connections and incomplete visibility could change the results.
+\src{\href{https://developers.cloudflare.com/ddos-protection/advanced-ddos-systems/overview/}{Cloudflare, Advanced DDoS Protection Systems} and \href{https://docs.aws.amazon.com/waf/latest/developerguide/ddos-event-mitigation-features.html}{AWS Shield, DDoS Mitigation Features}.}
+\end{frame}
+\begin{frame}{The main gain came at the lowest tested rate}
+{\Large\color{sea}Handshake outcomes helped distinguish ordinary demand from incomplete connections.\par}
+\bigskip
+The monitor detected ten additional episodes. During legitimate bursts it still missed some attack intervals, and decisions took longer.
+\point{Contribution to the course}
+The lab combines a packet monitor, a controlled comparison and four automatically graded objectives. Learners can trace a decision from a TCP exchange to its effect on measured recall.
+\src{Ertuğrul Kalmaz and Ata Yalçın, TCP SYN Flood Detection, technical report, pp. 4--10.}
+\end{frame}
+\end{document}

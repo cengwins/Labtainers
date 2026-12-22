@@ -23,8 +23,11 @@ and Shin's SYN-flood change-detection research (IEEE INFOCOM 2002).
 Project implementation, experiments, analysis and document preparation used
 assistance from OpenAI Codex. Team members must review, understand and take
 responsibility for the submitted artifact and confirm their course obligations.
-Names, contribution attribution and publication are reserved for final review.
+Project authors: Ertuğrul Kalmaz (@ertugrulkalmaz) and Ata Yalçın (@AtaYalcin).
 
-All experimental packet data are generated between the four lab containers.
+The main study uses packet data generated between the four lab containers.
+A separate offline compatibility check used three Wireshark sample files
+(https://wiki.wireshark.org/SampleCaptures). Only digests and summary
+observations are included. See the technical report for the exclusions.
 No external real-user traffic or third-party dataset is included. Invalid
 diagnostic trials are preserved locally and excluded from the published study.

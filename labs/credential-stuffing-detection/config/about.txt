@@ -1,0 +1,1 @@
+Distributed credential-stuffing: why per-IP (denyhost-style) blocking fails against a low-and-slow attack spread over many source IPs, and how per-account source fan-out detection catches it without blocking legitimate users.

@@ -2,18 +2,16 @@
 import os
 import time
 import urllib.request
+import configparser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def load_conf(path):
+    parser = configparser.ConfigParser(allow_unnamed_section=True)
     conf = {}
     try:
-        with open(path) as f:
-            for line in f:
-                line = line.split('#', 1)[0].strip()
-                if '=' in line:
-                    k, v = line.split('=', 1)
-                    conf[k.strip()] = v.strip()
+        parser.read(path)
+        conf = conf[configparser.UNNAMED_SECTION]
     except Exception:
         pass
     return conf

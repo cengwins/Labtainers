@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import csv
+import os
 import random
 import ssl
 import time
@@ -13,6 +14,19 @@ import h2.events
 
 def now_ms():
     return int(time.time() * 1000)
+
+def load_default_cancel_rate(path="/home/ubuntu/lab_params.conf", fallback=0.03):
+    if not os.path.isfile(path):
+        return fallback
+    try:
+        with open(path, "r") as f:
+            for line in f:
+                if line.startswith("BENIGN_CANCEL_PCT="):
+                    val = line.split("=", 1)[1].strip()
+                    return max(0.0, min(0.5, float(val) / 100.0))
+    except Exception:
+        pass
+    return fallback
 
 def percentile(sorted_data, p):
     if not sorted_data:
@@ -232,39 +246,54 @@ async def run_traffic(args):
     comp_rate = (stats["completed"] / attempted * 100.0) if attempted > 0 else 0.0
     min_ms = latencies[0] if latencies else 0.0
     mean_ms = (sum(latencies) / len(latencies)) if latencies else 0.0
+    p50_ms = percentile(latencies, 50)
+    p95_ms = percentile(latencies, 95)
+    p99_ms = percentile(latencies, 99)
     max_ms = latencies[-1] if latencies else 0.0
 
+    sla_flag = ""
+    if args.tag == "defense_on":
+        passed = (stats["completed"] >= 100 and comp_rate >= 95.0 and p50_ms < 50.0)
+        sla_flag = f" SLA_UNDER_DEFENSE={'PASS' if passed else 'FAIL'}"
+
     summary = (
+        f"TAG={args.tag} "
         f"MODEL={args.traffic_model} "
+        f"CANCEL_RATE={args.cancel_rate:.2f} "
         f"COMPLETED={stats['completed']} "
         f"CANCELLED={stats['cancelled']} "
         f"ERRORS={stats['errors']} "
         f"COMPLETION_RATE={comp_rate:.2f}% "
         f"MIN_MS={min_ms:.2f} "
         f"MEAN_MS={mean_ms:.2f} "
-        f"P50_MS={percentile(latencies, 50):.2f} "
-        f"P95_MS={percentile(latencies, 95):.2f} "
-        f"P99_MS={percentile(latencies, 99):.2f} "
+        f"P50_MS={p50_ms:.2f} "
+        f"P95_MS={p95_ms:.2f} "
+        f"P99_MS={p99_ms:.2f} "
         f"MAX_MS={max_ms:.2f}"
+        f"{sla_flag}"
     )
     print(f"[BENIGN] {summary}", flush=True)
     with open("/home/ubuntu/benign_results.log", "w") as f:
         f.write(summary + "\n")
+    with open("/home/ubuntu/benign_history.log", "a") as f:
+        f.write(f"{now_ms()} {summary}\n")
 
 
 def main():
+    default_cancel = load_default_cancel_rate()
     parser = argparse.ArgumentParser(description="HTTP/2 Multiplexed Benign Traffic Generator")
-    parser.add_argument("--host", default="192.168.10.2", help="Target reverse proxy IP")  # [TOPOLOGY] Proxy EXTERNAL_NET IP
-    parser.add_argument("--port", type=int, default=8443, help="Target reverse proxy TLS port")  # [OS] Unprivileged port (>1023)
-    parser.add_argument("--path", default="/api/data", help="Target endpoint path")
-    parser.add_argument("--duration", type=int, default=15, help="Run duration in seconds")  # [RANDOM] 15s test window
-    parser.add_argument("--concurrency", type=int, default=10, help="Requests spawned per interval")  # [RANDOM] < 100 RFC stream limit
-    parser.add_argument("--interval", type=float, default=0.1, help="Seconds between batches")  # [RANDOM] 100ms batch cadence
-    parser.add_argument("--cancel-rate", type=float, default=0.03, help="Natural RST_STREAM probability")  # [RANDOM] 3% benign abort noise
-    parser.add_argument("--timeout", type=float, default=5.0, help="Per-request timeout in seconds")  # [RANDOM] 5.0s SLA bound
+    parser.add_argument("--host", default="192.168.10.2")  # [TOPOLOGY] Proxy EXTERNAL_NET IP
+    parser.add_argument("--port", type=int, default=8443)  # [OS] Unprivileged port (>1023)
+    parser.add_argument("--path", default="/api/data")
+    parser.add_argument("--duration", type=int, default=15)  # [RANDOM] 15s test window
+    parser.add_argument("--concurrency", type=int, default=10)  # [RANDOM] < 100 RFC stream limit
+    parser.add_argument("--interval", type=float, default=0.15, help="0.15s -> ~1000 reqs in 15s (open-loop)")  # [RANDOM] Batch cadence
+    parser.add_argument("--cancel-rate", type=float, default=default_cancel)  # [RANDOM] benign abort noise
+    parser.add_argument("--timeout", type=float, default=5.0)  # [RANDOM] 5.0s SLA bound
     parser.add_argument("--max-inflight", type=int, default=90, help="Max concurrent open streams (keeps below proxy limit 100)")
-    parser.add_argument("--traffic-model", choices=["open", "closed"], default="open", 
+    parser.add_argument("--traffic-model", choices=["open", "closed"], default="open",
                         help="open = fixed-schedule arrivals (no survivorship bias); closed = wait for batch completion")
+    parser.add_argument("--tag", default="run", help="Label for benign_history.log (e.g. baseline, defense_off, defense_on)")
     parser.add_argument("--continuous", action="store_true", help="Run until interrupted (Ctrl+C)")
     args = parser.parse_args()
     try:

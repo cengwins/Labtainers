@@ -192,6 +192,8 @@ class H2ProxySession:
                 decision = self.defense.on_complete()
                 if self._apply_defense_decision(decision, stream_id):
                     await self.send_forceful_goaway(decision["reason"])
+                elif decision["send_settings"]:
+                    await self.flush()
             log_proxy_event(
                 self.peer, "STREAM_DONE", stream_id, self.stats, len(self.active_streams), self.defense
             )
@@ -214,13 +216,13 @@ class H2ProxySession:
 
     async def handle(self) -> None:
         self.conn.initiate_connection()
-        self.conn.update_settings({h2.settings.SettingCodes.MAX_CONCURRENT_STREAMS: 100})
+        self.conn.update_settings({h2.settings.SettingCodes.MAX_CONCURRENT_STREAMS: 100})  # [RFC 9113 Sec 6.5.2] Recommended stream limit
         await self.flush()
         log_proxy_event(self.peer, "CONN_OPEN", 0, self.stats, 0, self.defense, force_flush=True)
 
         try:
             while not self.closed:
-                data = await self.reader.read(65536)
+                data = await self.reader.read(65536)  # [RFC 9113 Sec 6.9.2] 64 KiB initial flow-control window
                 if not data:
                     break
 
@@ -395,19 +397,19 @@ async def start_proxy(args) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="HTTP/2 Reverse Proxy with Optional AIMD Credit Defense")
-    parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8443)
-    parser.add_argument("--backend-host", default="172.16.0.10")
-    parser.add_argument("--backend-port", type=int, default=8080)
-    parser.add_argument("--defense", action="store_true", help="Enable per-connection AIMD credit defense")
-    parser.add_argument("--p-benign", type=float, default=0.03, help="Expected normal benign cancel rate")
-    parser.add_argument("--burst-mult", type=float, default=3.0, help="Burst tolerance multiplier for p_tol")
-    parser.add_argument("--alpha", type=float, default=1.0, help="Credit reward per completed stream")
-    parser.add_argument("--gamma", type=float, default=None, help="Optional manual override for gamma")
-    parser.add_argument("--max-pace-ms", type=float, default=50.0, help="Max Yellow-zone inbound pacing delay (ms)")
-    parser.add_argument("--cold-start", type=int, default=10, help="Streams before Yellow strikes increment")
-    parser.add_argument("--max-strikes", type=int, default=3, help="Yellow entries before strike-limit GOAWAY")
-    parser.add_argument("--decay-s", type=float, default=10.0, help="Continuous Green seconds to decay 1 strike")
+    parser.add_argument("--host", default="0.0.0.0")  # [OS] Bind all container interfaces
+    parser.add_argument("--port", type=int, default=8443)  # [OS] Unprivileged HTTPS alternate port (>1023)
+    parser.add_argument("--backend-host", default="172.16.0.10")  # [TOPOLOGY] Backend INTERNAL_NET IP
+    parser.add_argument("--backend-port", type=int, default=8080)  # [OS] Unprivileged backend port (>1023)
+    parser.add_argument("--defense", action="store_true", help="Enable per-connection AIMD credit defense")  # [LAB] Off for baseline/attack runs, on for mitigation
+    parser.add_argument("--p-benign", type=float, default=0.03, help="Expected normal benign cancel rate")  # [RANDOM] Expected 3% abort rate (matches benign_client fallback)
+    parser.add_argument("--burst-mult", type=float, default=3.0, help="Burst tolerance multiplier for p_tol")  # [RANDOM] Tolerate 3x benign rate (p_tol=0.09) at Green border
+    parser.add_argument("--alpha", type=float, default=1.0, help="Credit reward per completed stream")  # [RANDOM] Additive gain (+1) per completion; scales gamma
+    parser.add_argument("--gamma", type=float, default=None, help="Optional manual override for gamma")  # [DERIVED] Auto-computed from p_benign, burst_mult, alpha, C_green=70 (~0.856)
+    parser.add_argument("--max-pace-ms", type=float, default=50.0, help="Max Yellow-zone inbound pacing delay (ms)")  # [RANDOM] Scales Yellow ingress sleep: 15ms (C=70) to 40ms (C=20, ~25 rps)
+    parser.add_argument("--cold-start", type=int, default=10, help="Streams before Yellow strikes increment")  # [RANDOM] Grace streams before strikes count (credit still drops from #1)
+    parser.add_argument("--max-strikes", type=int, default=3, help="Yellow entries before strike-limit GOAWAY")  # [RANDOM] Repeated Yellow entries allowed before Red drop
+    parser.add_argument("--decay-s", type=float, default=10.0, help="Continuous Green seconds to decay 1 strike")  # [RANDOM] Time-based cooldown in Green (blocks request-spam forgiveness)
     args = parser.parse_args()
     try:
         asyncio.run(start_proxy(args))

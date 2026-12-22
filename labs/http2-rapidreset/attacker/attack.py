@@ -195,6 +195,9 @@ async def run_attack(args):
     print(f"[ATTACK] {summary}", flush=True)
     with open("/home/ubuntu/attack_profile.log", "w") as f:
         f.write(summary + "\n")
+    burst_verdict = "ATTACK_BURST_PASS" if (stats["sent"] >= 500 and elapsed <= 15.0) else "ATTACK_BURST_LOW"
+    with open("/home/ubuntu/attack_history.log", "a") as f:
+        f.write(f"{now_ms()} {summary} {burst_verdict}\n")
 
 
 def main():

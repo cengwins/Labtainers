@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Control a trial and capture attacker-port frames *independently* of attacker output.
+set -euo pipefail
+scenario="${1:-}"
+action="${2:-}"
+case "$scenario" in targeted|detect|defended|mac-change) ;; *) echo 'Usage: sudo ndp-scenario {targeted|detect|defended|mac-change} {start|stop}' >&2; exit 2 ;; esac
+case "$action" in start|stop) ;; *) echo 'Expected start or stop' >&2; exit 2 ;; esac
+OUT="/home/ubuntu/ndp-evidence/$scenario"
+PIDFILE=/run/ndp-scenario-tcpdump.pid
+mkdir -p "$OUT"
+if [ "$action" = start ]; then
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+        echo 'A capture is already running; stop the previous scenario first.' >&2
+        exit 1
+    fi
+    rm -f "$PIDFILE"
+    case "$scenario" in
+        targeted) python3 /usr/local/sbin/ndp_guard.py off ;;
+        detect) python3 /usr/local/sbin/ndp_guard.py detect ;;
+        defended|mac-change) python3 /usr/local/sbin/ndp_guard.py enforce ;;
+    esac
+    cp /etc/ndp-guard/policy.json "$OUT/policy.json"
+    if [ "$scenario" != mac-change ]; then
+        # Match the isolated attacker-facing switch port by its Docker IPv4 address.
+        iface=$(ip -o -4 addr show | awk '$3 == "inet" {split($4, a, "/"); if(a[1] == "10.240.14.2") {sub(/@.*/, "", $2); print $2; exit}}')
+        [ -n "$iface" ] || { echo 'Attacker-facing interface not found' >&2; exit 1; }
+        rm -f "$OUT/ingress.pcap"
+        nohup tcpdump -i "$iface" -s 0 -U -w "$OUT/ingress.pcap" 'icmp6 and ip6[40] == 136' > "$OUT/capture.log" 2>&1 < /dev/null &
+        echo "$!" > "$PIDFILE"
+        sleep 1
+        kill -0 "$(cat "$PIDFILE")" || { cat "$OUT/capture.log" >&2; exit 1; }
+        echo "Capturing ingress Neighbor Advertisements on $iface"
+    fi
+else
+    if [ "$scenario" != mac-change ]; then
+        if [ -f "$PIDFILE" ]; then
+            kill -INT "$(cat "$PIDFILE")" 2>/dev/null || true
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+                kill -0 "$(cat "$PIDFILE")" 2>/dev/null || break
+                sleep 0.2
+            done
+            rm -f "$PIDFILE"
+        fi
+        test -s "$OUT/ingress.pcap" || { echo 'No ingress PCAP was produced' >&2; exit 1; }
+    fi
+    if nft list chain bridge ndp_guard forward > "$OUT/firewall.txt" 2>&1; then :; else
+        printf 'No ndp_guard table (guard disabled)\n' > "$OUT/firewall.txt"
+    fi
+fi
+chown -R ubuntu:ubuntu "$OUT"
+echo "$scenario $action: saved $OUT"

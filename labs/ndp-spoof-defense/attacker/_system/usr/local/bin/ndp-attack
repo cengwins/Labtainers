@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Send and record one attack trial in the attacker container's own archived home.
+set -euo pipefail
+scenario="${1:-}"
+case "$scenario" in targeted|detect|defended) ;; *) echo 'Usage: sudo ndp-attack {targeted|detect|defended} [count]' >&2; exit 2 ;; esac
+count="${2:-12}"
+[[ "$count" =~ ^[1-9][0-9]*$ ]] || { echo 'count must be a positive integer' >&2; exit 2; }
+OUT="/home/ubuntu/ndp-evidence/$scenario"
+mkdir -p "$OUT"
+python3 /usr/local/bin/forge_na.py --target "${NDP_TARGET:-fd42:NDP_SLOT:1::20}" --victim "${NDP_VICTIM:-fd42:NDP_SLOT:1::10}" --count "$count" --interval 1 > "$OUT/attack.log" 2>&1
+chown -R ubuntu:ubuntu "$OUT"
+cat "$OUT/attack.log"

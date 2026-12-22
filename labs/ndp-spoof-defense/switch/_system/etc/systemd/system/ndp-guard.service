@@ -1,0 +1,12 @@
+[Unit]
+Description=NDP Policy Guard Initialization
+Requires=ndp-bridge.service
+After=ndp-bridge.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/ndp_guard.py off
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

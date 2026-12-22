@@ -1,0 +1,2 @@
+# revocation-ids: OCSP failures before R3.
+IDS_REPEAT=@@IDS_REPEAT@@

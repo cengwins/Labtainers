@@ -2,7 +2,7 @@
 
 ## Project Metadata
 
-* **Course:** Graduate Network Security
+* **Course:**  Network Security
 * **Milestone:** Milestone 1 - Topic Selection Proposal
 * **Project Title:** TLS Certificate Revocation Anomaly Detection Under Adversarial Network Conditions
 * **Topic Category:** TLS Certificate Anomaly Detection

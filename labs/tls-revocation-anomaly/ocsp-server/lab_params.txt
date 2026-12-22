@@ -1,0 +1,2 @@
+# ocsp-server: first serial (hex).
+SERIAL_BASE=@@SERIAL_BASE@@

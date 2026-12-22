@@ -1,0 +1,2 @@
+# crl-server: publish delay (seconds).
+CRL_PUBLISH_DELAY=@@CRL_DELAY@@

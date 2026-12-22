@@ -1,0 +1,4 @@
+if [ -n "$new_domain_name_servers" ]; then
+    PRIMARY_DNS=$(echo "$new_domain_name_servers" | awk '{print $1}')
+    printf "nameserver %s\n" "$PRIMARY_DNS" > /etc/resolv.conf 2>/dev/null || true
+fi

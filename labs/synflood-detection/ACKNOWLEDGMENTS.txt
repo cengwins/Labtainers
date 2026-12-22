@@ -21,7 +21,9 @@ The report also distinguishes this educational comparison from Wang, Zhang
 and Shin's SYN-flood change-detection research (IEEE INFOCOM 2002).
 
 Project implementation, experiments, analysis and document preparation used
-assistance from OpenAI Codex. Team members must review, understand and take
+assistance from OpenAI Codex. Anthropic Claude (Claude Code) assisted with
+the build verification, the student defense task and its grading, and the
+related document revisions. Team members must review, understand and take
 responsibility for the submitted artifact and confirm their course obligations.
 Project authors: Ertuğrul Kalmaz (@ertugrulkalmaz) and Ata Yalçın (@AtaYalcin).
 

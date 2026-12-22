@@ -3,7 +3,7 @@ SYN flood detection laboratory
 
 A four-container Labtainers experiment comparing connection rate with TCP
 handshake outcomes. Source, Dockerfiles, initialization, shared instance
-configuration, four native goals, tests, reusable guides and measurements
+configuration, five native goals, tests, reusable guides and measurements
 are contained in this directory. No manual route repair is part of startup.
 
 Start on a prepared Linux Labtainers host:
@@ -13,18 +13,17 @@ Follow docs/student-guide.pdf. The instructor reference is separate at
 docs/instructor-guide.pdf. docs/read_first.txt lists the main commands.
 
 Measured study: 10 calibration + 50 held-out trials, 120 s workload each.
-Frozen model: baseline >= 200 starts/s; enhanced >= 50
-starts/s and unresolved fraction >= 0.5; horizon 2 s.
+Calibrated thresholds are given in the instructor guide and technical report.
 Held-out recall: rate-only 66.67%; enhanced 96.31%.
 Held-out FPR: rate-only 0.00%; enhanced 0.00%.
 These are pooled eligible-cohort values, not independent-trial confidence
 estimates. Read condition-level results, episode misses and limitations.
 
-Validation includes 45 source tests, a clean scoped rebuild,
-native missing/forged-evidence rejection, four passing native goals, a live
+The December study validation included 45 source tests, a clean scoped rebuild,
+native missing/forged-evidence rejection, four passing native goals at that time, a live
 defense demonstration and normal framework stop/start. The base image and
 Docker layer cache were retained for that project build. A later no-cache
-build from a fresh clone on another host passed all four native goals; see
+build from a fresh clone on another host passed all five native goals; see
 data/clean-checkout-validation.json.
 
 Artifacts
@@ -34,7 +33,8 @@ Artifacts
   docs/technical-report.pdf       6-10 page academic technical report
   docs/student-guide.pdf          Investigation without reference answers
   docs/instructor-guide.pdf       Reference workflow, assessment and limits
-  docs/SYN-Flood-Detection.pptx    Editable presentation with chart source data
+  docs/synflood-beamer.pdf         Current presentation
+  docs/SYN-Flood-Detection.pptx    Earlier editable deck, without the defense task
   docs/BUILDING.txt               LaTeX and analysis reproduction
   docs/DEMO_RUNBOOK.txt            Live demonstration steps
   data/                          Compact study records and generated trace slice

@@ -1,11 +1,11 @@
 {
   "date": "2026-12-22",
-  "source_revision": "312f60e9ec506a4f9523f937e360582a38aada72",
-  "scope": "Fresh clone, no-cache image build, new lab instance on a native Ubuntu 24.04 host. The base image was newly pulled. The demonstration ran with the HTTP readiness fix added after this revision.",
-  "build_command": "rebuild synflood-detection -N",
+  "source_revision": "333fd1d36992d4c018f9c17160c65e77049470a6",
+  "scope": "Fresh clone, forced no-cache image build, new lab instance on a native Ubuntu 24.04 host. Graded with the reference rule. Later commits change documents and records only.",
+  "build_command": "rebuild synflood-detection -f -N",
   "source_tests": {
-    "run": 45,
-    "passed": 45
+    "run": 49,
+    "passed": 49
   },
   "instance": {
     "port": "8089",
@@ -16,18 +16,20 @@
     "reachability_verified": false,
     "attack_reproduced": false,
     "detection_verified": false,
-    "benign_discrimination": false
+    "benign_discrimination": false,
+    "defense_verified": false
   },
   "grading_with_fresh_evidence": {
     "reachability_verified": true,
     "attack_reproduced": true,
     "detection_verified": true,
-    "benign_discrimination": true
+    "benign_discrimination": true,
+    "defense_verified": true
   },
   "demonstration": {
-    "blocked_syn_packets": 810,
+    "blocked_syn_packets": 811,
     "http_successful": 60,
-    "detection_delay_s": 2.91,
+    "detection_delay_s": 2.495,
     "cleanup_verified": true,
     "post_cleanup_http_reachable": true
   }

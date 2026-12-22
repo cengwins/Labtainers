@@ -14,9 +14,10 @@ capture-quality.json: completion, timestamp and kernel-drop evidence per trial.
 overhead-summary.json: three matched capture-only controls, CPU seconds and RSS.
 sensitivity-summary.json: fixed-model replay at 1 s and 5 s horizons.
 descriptive-pr-grid.json: held-out descriptive grid, not a new selected model.
-native-assessment.json: actual four-goal native checkwork result.
+native-assessment.json: four-goal checkwork result from the December study.
 final-validation.json: scoped clean build, restart, test and instance records.
 clean-checkout-validation.json: later fresh-clone build, grading and demo result.
+defense-trials.json: five reference-rule trials and three unfinished or flawed rules.
 demonstration-summary.json: live alert, block counter, HTTP and cleanup checks.
 parameterization-provenance.json: evaluated and final release instances/bounds.
 study-parameter.config: exact bounds used by the completed traffic study.

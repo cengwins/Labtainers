@@ -12,7 +12,7 @@
 \ifx\ReportAuthors\empty\else{\small\ReportAuthors\par}\fi
 {\small 22 December 2026}
 \end{center}
-{\small\textbf{Abstract.} This study compares two methods for detecting TCP SYN floods in a controlled network. The first counts connection attempts. The second also measures the fraction that remain unresolved. Across 50 test trials, the second method detected \AwareRecall\ of the scored one-second intervals containing attack traffic, compared with \RateRecall\ for the first. Neither method raised a false alarm in the scored benign intervals. The improvement occurred at the lowest nonzero attack rate and came at the cost of a longer wait for an alert.\par}
+{\small\textbf{Abstract.} This study compares two methods for detecting TCP SYN floods in a controlled network. The first counts connection attempts. The second also measures the fraction that remain unresolved. Across 50 test trials, the second method detected \AwareRecall\ of the scored one-second intervals containing attack traffic, compared with \RateRecall\ for the first. Neither method raised a false alarm in the scored benign intervals. The improvement occurred at the lowest nonzero attack rate and came at the cost of a longer wait for an alert. In a separate trial without SYN cookies, the attack stopped the service and blocking its source restored it.\par}
 \section{Introduction}
 A web server can receive a sudden surge of connection requests when many users visit a site at once. A similar surge can occur during a SYN flood, in which a source repeatedly begins a connection without completing it. These unfinished requests can occupy server resources and prevent legitimate users from connecting [1].
 
@@ -130,8 +130,12 @@ For three workloads we repeated one trial with the same schedule and seed while 
 Live detection added 0.43--1.77 CPU seconds per run. Peak memory changed by $-92$ to $+4{,}488$ KiB. The largest observed memory increase occurred in the steady 200 SYN/s case. One pair per workload on a shared host gives only a rough estimate of these costs.
 \section{Mitigation and service availability}
 The detector flags unusual traffic at the service level. An operator then identifies the source and applies a firewall rule that blocks new SYN packets from that source. In a separate demonstration, the firewall counter recorded \DemoBlocked\ blocked SYN packets while all 60 legitimate HTTP requests succeeded. After removing the rule, we verified that the service was still reachable.
+\section{Defense trial with a service outage}
+In the main study SYN cookies kept the server available, so we could not measure what a defense restores. We therefore added a 40-second trial with SYN cookies off. The server's queue then holds only a few unfinished connections. The client sends four requests per second and a burst of 100 per second before the attack, which runs at 200 SYN/s for 20 seconds. The monitor passes the outcomes for each source to a rule that the student writes, and blocks the source the rule selects.
+
+We ran five trials with the reference rule. It ignored the burst and blocked the attacker 2.6--3.2 seconds after onset. None of the 48 requests sent between 0.5 seconds after onset and the block succeeded. The last failed request started about 6.0 seconds after onset. From six seconds after the block until the attack ended, all 222 requests succeeded. A rule based only on the attempt rate blocked the legitimate client during its burst and failed the assessment.
 \section{Automated assessment}
-The Labtainers \texttt{checkwork} command evaluates four objectives. A validation script checks the configured port and seed, then recalculates each result from the saved packet capture.
+The Labtainers \texttt{checkwork} command evaluates five objectives. A validation script checks the configured port and seed, then recalculates each result from the saved packet capture.
 
 \begin{tabularx}{\linewidth}{@{}lY@{}}
 \toprule Objective & Assessment criterion\\\midrule
@@ -139,15 +143,16 @@ Reachability & At least 19 of 20 HTTP requests succeed, with completed handshake
 Attack reproduction & The server replies to at least 100 attempts from the SYN source and at least 80\% remain unresolved.\\
 Detection & In a separate 200 SYN/s trial, recall reaches 90\% or more and an alert arrives within five seconds.\\
 Benign traffic & The test covers at least 100 benign intervals and includes a burst of completed connections. The false-positive rate is at most 5\%.\\
+Defense & The student's rule leaves a legitimate burst alone, then stops an attack that disrupts the service. At least 95\% of requests succeed again while the attacker is still sending.\\
 \bottomrule\end{tabularx}
 \par
-The local grader recorded these results on 12 December 2026.
+The grader recorded these results on 22 December 2026, using the reference rule.
 \input{generated/assessment-output.tex}
-In a separate test, the grader rejected all four objectives when the required evidence was absent.
+In a separate test, the grader rejected all five objectives when the required evidence was absent.
 \section{Reproducibility of the study}
 The original local Labtainers validation [5] removed the four project containers and images but retained the base image and Docker cache. All \UnitTestCount\ local tests passed. We checked connectivity after restart and reused saved evidence for the grading check.
 
-On 22 December 2026 we cloned GitHub revision \texttt{312f60e} on a separate Ubuntu 24.04 host, pulled the base image and built the four containers without the Docker cache. All \UnitTestCount\ source tests and the network checks passed. The grader rejected all four objectives without evidence and passed all four with newly generated evidence. The demonstration first failed because it contacted the web server before it was listening. After we added a readiness check, it passed. We did not repeat the 60 study trials on this host.
+On 22 December 2026 we cloned the repository on a separate Ubuntu 24.04 host and built revision \texttt{333fd1d} without the Docker cache. All 49 source tests, the network checks and the demonstration passed. The grader rejected all five objectives without evidence and passed all five with newly generated evidence. We did not repeat the 60 study trials on this host.
 \section{Operational context}
 A campus registration service may receive a sudden rise in genuine connections. A rate alarm alone cannot tell an operator whether those connections succeeded. The handshake measure supplies that context, although a monitor that sees only one direction of traffic may mistake missing observations for failed connections.
 
@@ -166,7 +171,7 @@ Public capture & Outcome\\\midrule
 \end{center}
 These examples check whether the monitor can read independently collected packets. They provide too little traffic to estimate an operational false-positive rate. We kept them separate from all 50 evaluation trials.
 \section{Service impact}
-Every HTTP request in the attack trials succeeded. The filtering demonstration confirms that a rule matched packets while the client continued to receive responses. With no observed outage and no paired intervention trial, the data cannot establish how many failures filtering prevented or isolate the contribution of SYN cookies.
+Every HTTP request in the attack trials of the main study succeeded. The filtering demonstration confirms that a rule matched packets while the client continued to receive responses. With no observed outage and no paired intervention trial, the data cannot establish how many failures filtering prevented or isolate the contribution of SYN cookies. The separate defense trial shows an outage and recovery, but only for one configuration without SYN cookies and in five repetitions.
 \section{Reproducing the statistical analysis}
 Run \texttt{python tests/report\_statistics.py} from the lab directory. The script checks each trial's confusion counts and writes \texttt{data/trial-statistics.json} and the LaTeX table rows. For the external check, pass the directory containing the three files from [12] as an argument. The script records SHA-256 digests and outcomes in \texttt{data/external-http-check.json}.
 \setlength{\parskip}{4pt}\section{Measurement quality}

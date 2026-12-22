@@ -29,7 +29,7 @@ python3 "$LAB/tests/experiment.py" --output "$HOME/reference-steady" --duration 
 python3 "$LAB/tests/experiment.py" --output "$HOME/reference-burst" --duration 12 --pattern burst
 python3 "$LAB/tests/experiment.py" --output "$HOME/reference-mixed" --duration 12 --syn-rate 200
 \end{lstlisting}
-The standalone controller uses the fixed assessment model. Steady traffic should provide completed handshakes. A legitimate burst raises the start rate while retaining completed outcomes. The mixed case should add many unresolved SYN attempts and support an enhanced alert.
+The standalone controller starts from simple thresholds (20 attempts/s, unresolved fraction 0.8), so students must choose their own. Pass \texttt{-{}-rate-threshold 50 -{}-unresolved-threshold 0.5 -{}-baseline-rate-threshold 200} to use the calibrated model. Steady traffic should provide completed handshakes. A legitimate burst raises the start rate while retaining completed outcomes. The mixed case should add many unresolved SYN attempts and support an enhanced alert.
 Check request logs, trace hashes, capture quality and live/replay agreement before interpreting classification. A failed capture is not a successful demonstration of quiet behavior. Run directories must be new; failed attempts remain available for diagnosis.
 \section{Source-side reset suppression}
 The raw generator does not create a kernel TCP connection. A scoped temporary rule therefore suppresses resets that the source kernel would otherwise send for SYN-ACK replies. The rule covers only the lab source, protected endpoint/port and generated source-port range. A settling interval preserves the final attempts through the analytical horizon. Interruption cleanup has a separate verification record.
@@ -50,9 +50,9 @@ The monitor uses kernel packet timestamps and a bounded 250 ms reorder allowance
 The observer invalidates evidence for missing timestamps, capture drops, truncation, state/reorder overflow or inconsistent replay. Captured checksum fields are not blindly revalidated because virtual-interface offloading can expose incomplete checksums.
 \newpage
 \section{Native assessment design}
-The host assessment suite generates three cases with the fixed model and an instance-derived seed offset of 9000:
+The host assessment suite generates four cases with the fixed model and an instance-derived seed offset of 9000. The defense case runs the student's rule. To check the lab without a student solution, pass the reference rule:
 \begin{lstlisting}
-python3 "$LAB/tests/run_assessment.py" --output "$HOME/reference-assessment"
+python3 "$LAB/tests/run_assessment.py" --output "$HOME/reference-assessment" --rule "$LAB/instr_config/reference_rule.py"
 checkwork synflood-detection
 \end{lstlisting}
 The baseline has at least twenty legitimate requests. The burst case supplies at least one hundred complete benign cohorts. The mixed case uses an independent 200 SYN/s run. The suite publishes its evidence under the monitor's collected result directory.
@@ -64,6 +64,7 @@ The baseline has at least twenty legitimate requests. The burst case supplies at
 \texttt{attack\_reproduced} & At least 100 attack-source SYN-ACK attempts and unresolved fraction at least 0.80.\\
 \texttt{detection\_verified} & Replayed recall at least 0.90 and a consistent live alert within five seconds.\\
 \texttt{benign\_discrimination} & At least 100 legitimate/burst cohorts, FPR at most 0.05 and completed high-volume traffic.\\
+\texttt{defense\_verified} & Legitimate burst served, outage observed, attack stopped within ten seconds of onset and at least 95\% of requests served again while the attacker is still sending.\\
 \bottomrule\end{tabularx}
 \section{Trusted validation and negative checks}
 The pregrade processor uses a pinned reference protocol implementation and the fixed policy. It checks instance port/seed, independent assessment seed, model identity, PCAP hash, capture count and quality. It recomputes features and overwrites the report parsed by \path{results.config}. Boolean goals consume that report.
@@ -95,11 +96,17 @@ docker exec synflood-detection.monitor.student python3 /home/ubuntu/.local/bin/m
 docker exec synflood-detection.monitor.student python3 /home/ubuntu/.local/bin/mitigate_syn.py remove --source 10.77.1.10
 \end{lstlisting}
 The recorded demonstration blocked \DemoBlocked\ SYN packets while preserving the measured legitimate transactions. Treat this as evidence for the demonstrated policy under its stated single-source threat model.
+\section{Student defense task and reference solution}
+Students complete \path{student_rule.py} on the monitor. The trial turns SYN cookies off, because with cookies on the server keeps answering and there is no outage to repair. The server accepts a queue of only five pending connections, so 200 SYN/s fills it at once.
+
+The reference solution is \path{instr_config/reference_rule.py}. It treats a source as an attacker when at least 50 attempts start in one second and at least half remain unresolved, then blocks the source with the most unresolved attempts. Other thresholds can pass.
+
+Two mistakes are instructive. A rule based only on the attempt rate blocks the client during its legitimate burst. It fails \texttt{defense\_verified}. A rule based only on the unresolved fraction cannot separate the client from the attacker during the outage, because both have unresolved attempts. In our test it chose the attacker by chance and passed, so ask students to justify their rule as well as pass the goal. Host users can read the reference solution, so remove \path{instr_config} from copies given to students if that matters for grading.
 \section{Suggested discussion sequence}
 Begin with the legitimate burst and ask which observations support completion. Then introduce unresolved traffic and compare the rules under a common false-positive constraint. Discuss the additional horizon delay, the difference between packet state and backlog occupancy, and the low-intensity mixture failure. Finish by examining assessment evidence and the effect of selecting the wrong mitigation source.
 \section{Reproduction checks}
 The release record documents a fresh lab build, startup, matching individualized settings, live/replay consistency, protocol tests and native assessment. Test the ordinary \texttt{rebuild synflood-detection} command on the prepared host. Keep generated captures outside the source contribution and retain their hashes.
-The final unit suite contains \UnitTestCount\ tests. A pinned-reference equality check prevents the grading copy from silently drifting away from the validated protocol implementation.
+The final unit suite contains 49 tests. A pinned-reference equality check prevents the grading copy from silently drifting away from the validated protocol implementation.
 \newpage
 \section{Troubleshooting reference}
 \begin{tabularx}{\linewidth}{@{}p{.30\linewidth}Y@{}}
@@ -111,6 +118,7 @@ Impaired TCP never completes & Verify transport health and IP/TCP checksum mater
 Live capture invalid & Inspect timestamp lag, packet drops, capacity and host load. Preserve invalid data and rerun.\\
 Grading fails despite PASS text & Trusted pregrade replaces editable reports and requires valid independent evidence.\\
 Python interpreter missing & Rebuild current sources; container scripts use explicit Python paths to avoid the upstream \texttt{env python3} rewrite issue.\\
+Updated files missing in a container & The framework compares image times without the time-zone offset, so changes made soon after a build can be skipped. Run \texttt{rebuild synflood-detection -f}.\\
 Operation lock held & Wait for or cleanly interrupt the active experiment before changing the lab.\\
 \bottomrule\end{tabularx}
 \section{Limits and teaching cautions}

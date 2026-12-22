@@ -4,9 +4,15 @@ This four-container Labtainers study compares two ways to distinguish a surge in
 
 ## Verification status
 
-On 22 December 2026 we cloned [revision 312f60e](https://github.com/ertugrulkalmaz/Labtainers/commit/312f60e9ec506a4f9523f937e360582a38aada72) on an Ubuntu 24.04 host and built the four containers without the Docker cache. All 45 source tests and the network checks passed. `checkwork` rejected all four objectives without evidence and passed all four with newly generated evidence.
+On 22 December 2026 we cloned the repository on an Ubuntu 24.04 host and built revision `333fd1d` without the Docker cache. All 49 source tests, the network checks and the demonstration passed. `checkwork` rejected all five objectives without evidence and passed all five with newly generated evidence, using the reference rule. The results are in [clean-checkout-validation.json](data/clean-checkout-validation.json).
 
-That run also exposed a startup race in the demonstration script. After the fix, the demonstration passed. The recorded results are in [clean-checkout-validation.json](data/clean-checkout-validation.json). The 60 study trials come from the original December measurements and were not repeated.
+The 60 study trials come from the original December measurements and were not repeated.
+
+## Student defense task
+
+Students complete `student_rule.py` on the monitor. A 40-second trial turns SYN cookies off, so the attack causes a real outage, and checks whether the rule restores service. In five trials with the reference rule, all 222 requests in the recovery period succeeded while the attack continued. See [defense-trials.json](data/defense-trials.json), which also records an unfinished rule and two flawed ones.
+
+After updating the lab files, build with `rebuild synflood-detection -f`.
 
 ## Reports and results
 

@@ -165,9 +165,23 @@ The client completed 86,993 of 87,000 requests. All seven failures occurred duri
 \point{Separate filtering demonstration}
 The operator selected a source to filter. The firewall counted 838 blocked SYNs and all 60 ordinary requests succeeded. The service remained reachable after the operator removed the rule.
 \point{Interpretation}
-The server had SYN cookies enabled. We observed no outage, so these measurements cannot establish how many failures filtering prevented.
+The server had SYN cookies enabled. We observed no outage in the main study, so these measurements cannot establish how many failures filtering prevented.
 \end{frame}
-\begin{frame}{Labtainers verified four objectives}
+\begin{frame}{Without SYN cookies, blocking restored the service}
+\begin{columns}[onlytextwidth,T]
+\column{.48\linewidth}
+{\Huge\color{sea}0 of 48}\par\smallskip
+Requests served between 0.5 seconds after the attack began and the block.
+\column{.47\linewidth}
+{\Huge\color{sea}222 of 222}\par\smallskip
+Requests served from six seconds after the block, while the attack continued.
+\end{columns}
+\bigskip
+\point{The student writes the rule}
+It must ignore a legitimate burst and choose the right source, even though the client's own requests also fail during the outage.
+\src{Five 40-second trials with the reference rule, separate from the main study.}
+\end{frame}
+\begin{frame}{Labtainers verifies five objectives}
 The grader checks the instance settings and recalculates results from saved packet evidence.
 \begin{center}
 \begin{tabular}{llr}
@@ -175,11 +189,12 @@ The grader checks the instance settings and recalculates results from saved pack
 Reachability & Successful web requests & PASS\\
 Abnormal behavior & Unfinished connections & PASS\\
 Detection & Recall and alert timing & PASS\\
-Benign traffic & Low false-alarm rate during bursts & PASS\\\bottomrule
+Benign traffic & Low false-alarm rate during bursts & PASS\\
+Defense & Outage ended by the student's rule & PASS\\\bottomrule
 \end{tabular}
 \end{center}
-When we removed the evidence, the grader rejected all four objectives.
-\src{Recorded local Labtainers checkwork results. A fresh-clone build on 22 December 2026 gave the same results.}
+When we removed the evidence, the grader rejected all five objectives.
+\src{Labtainers checkwork results from a fresh-clone build on 22 December 2026, using the reference rule.}
 \end{frame}
 \begin{frame}{Live demonstration of the isolated lab}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}ll@{}}
@@ -204,12 +219,12 @@ Cloudflare describes thresholds based on traffic history. AWS Shield can validat
 Our lab uses one source and a new connection per request. Shared addresses, persistent connections and incomplete visibility could change the results.
 \src{\href{https://developers.cloudflare.com/ddos-protection/advanced-ddos-systems/overview/}{Cloudflare, Advanced DDoS Protection Systems} and \href{https://docs.aws.amazon.com/waf/latest/developerguide/ddos-event-mitigation-features.html}{AWS Shield, DDoS Mitigation Features}.}
 \end{frame}
-\begin{frame}{The main gain came at the lowest tested rate}
+\begin{frame}{The main gain came at the lowest tested rate}{}
 {\Large\color{sea}Handshake outcomes helped distinguish ordinary demand from incomplete connections.\par}
 \bigskip
 The monitor detected ten additional episodes. During legitimate bursts it still missed some attack intervals, and decisions took longer.
 \point{Contribution to the course}
-The lab combines a packet monitor, a controlled comparison and four automatically graded objectives. Learners can trace a decision from a TCP exchange to its effect on measured recall.
+The lab combines a packet monitor, a controlled comparison and a defense task and five automatically graded objectives. Learners can trace a decision from a TCP exchange to its effect on measured recall.
 \src{Ertuğrul Kalmaz and Ata Yalçın, TCP SYN Flood Detection, technical report, pp. 4--10.}
 \end{frame}
 \end{document}

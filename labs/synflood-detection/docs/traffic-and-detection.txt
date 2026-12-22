@@ -45,8 +45,8 @@ Initial SYN timestamps define one-second cohorts. N counts distinct starts,
 C completed handshakes and X matching resets within tau seconds per attempt.
 R=N/1 second and U=(N-C-X)/N for N>0. The rate rule requires R>=theta_B.
 The handshake rule requires R>=theta_R and U>=theta_U. Empty cohorts do not
-alert. The final model is recorded in instr_config/assessment-model.json;
-the reference values are theta_B=200, theta_R=50, theta_U=0.5 and tau=2 s.
+alert. The outcome horizon tau is 2 s. Choosing thresholds is part of the lab;
+the calibrated values are in the instructor guide.
 
 The live monitor captures only the server-facing interface. SO_TIMESTAMPNS
 timestamps enter a bounded reorder queue with a 250 ms allowance. Baseline
@@ -76,6 +76,17 @@ Evidence files
   attack-summary.json       achieved SYN rate, actual onset/end and cleanup
   server-state-samples.json server SYN_RECV observations, when applicable
   impairment.json           measured relay loss/forwarding delay, when applicable
+
+Defense trial
+-------------
+tests/run_defense.py runs ~/student_rule.py from the monitor in a 40-second
+trial: four requests/s, a legitimate burst of 100 requests/s in seconds 3..8
+and a 200 SYN/s attack in seconds 14..34. SYN cookies are off on the web
+server for this trial only, so the flood fills its connection queue. defend.py
+passes per-source outcomes to the rule and applies one block. The study trials
+kept SYN cookies on.
+  defense-log.jsonl         outcomes shown to the rule, decisions and errors
+  mitigation-counters.txt   packets dropped by the block
 
 Interpretation
 --------------

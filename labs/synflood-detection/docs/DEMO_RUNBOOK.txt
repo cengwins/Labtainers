@@ -38,6 +38,12 @@ retains legitimate service measurements and removes the rule.
 This is an explicitly selected source block, not automatic source attribution.
 The mitigation uses normal kernel forwarding; the impairment relay must be off.
 
+To show an outage and recovery, run the 40-second defense trial. SYN cookies
+are off for this trial only:
+  python3 "$LAB/tests/run_defense.py" --output "$HOME/demo-defense" \
+      --rule "$LAB/instr_config/reference_rule.py"
+It prints how many requests succeeded before, during and after the block.
+
 4. Interpret evidence while it runs
 ----------------------------------
 Explain the first SYN, SYN-ACK and omitted final ACK. Distinguish the one-second
@@ -58,7 +64,7 @@ be promised before the current run finishes.
 With independent assessment cases already published to the collected result
 directory, run:
   checkwork synflood-detection
-Read the individual four goal results. Explain that trusted pregrade replays
+Read the individual five goal results. Explain that trusted pregrade replays
 PCAPs and clears forged PASS text, including when validation cannot start.
 The checks are educational artifact verification, not privileged-user proctoring.
 

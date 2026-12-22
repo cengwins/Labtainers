@@ -20,6 +20,8 @@ The assigned lab targets are fixed; arbitrary external targets are unsupported.
 On an already prepared Linux Labtainers host:
   cd "$LABTAINER_DIR/scripts/labtainer-student"
   rebuild synflood-detection
+After updating the lab files, use rebuild synflood-detection -f. Without -f,
+Labtainers can reuse an old image if you built it within the last few hours.
 The optional -L flag uses an already pulled base image. Open shells as needed:
   docker exec -it synflood-detection.client.student su - ubuntu
   docker exec -it synflood-detection.monitor.student su - ubuntu
@@ -41,13 +43,15 @@ Full calibration and held-out study (roughly 2.25 hours plus analysis):
   python3 "$LAB/tests/run_overhead.py" "$HOME/synflood-study"
   python3 "$LAB/tests/run_sensitivity.py" "$HOME/synflood-study"
 An interrupted study resumes at the same path. Invalid attempts are retained.
-The reference thresholds in instr_config/assessment-model.json are fixed from
-calibration. Held-out results must not be used to change that reference model.
+The reference thresholds were fixed from calibration. Held-out results must not be used to change that reference model.
+
+Student task: complete ~/student_rule.py on the monitor, then test it:
+  python3 "$LAB/tests/run_defense.py" --output "$HOME/defense-1"
 
 Generate native assessment evidence and run Labtainers checkwork:
   python3 "$LAB/tests/run_assessment.py" --output "$HOME/synflood-assessment"
   checkwork synflood-detection
-The grader independently replays packet evidence for four goals. A process
+The grader independently replays packet evidence for five goals. A process
 exit code alone does not establish success; inspect the individual goals.
 
 Detect/block/restore demonstration:

@@ -3,7 +3,7 @@
 \begin{document}\singlespacing\pagestyle{plain}
 \labreporttitle{SYN Flood Detection}{Experimental guide}
 \section{Purpose and learning objectives}
-This laboratory investigates the relationship between TCP connection attempts, completed handshakes and service availability. Its objectives are to interpret header-level evidence, distinguish a legitimate connection burst from unresolved attempts, evaluate false positives and detection delay, and verify a defensive action.
+This laboratory investigates the relationship between TCP connection attempts, completed handshakes and service availability. Its objectives are to interpret header-level evidence, distinguish a legitimate connection burst from unresolved attempts, evaluate false positives and detection delay, and build a defense rule that restores a disrupted service.
 The experiment compares a connection-rate rule with a rule that also considers handshake outcomes. The reference implementation provides observation and evidence tools. Use measurements and protocol reasoning to answer the investigation questions; retain the evidence needed to support each conclusion.
 \section{Preparation and permitted scope}
 Use a prepared Linux Labtainers host with Docker running. The host account must have the normal course Docker permissions. The laboratory generates traffic only between its own containers. Do not modify the target addresses to reach external systems.
@@ -23,7 +23,7 @@ export PATH="$LABTAINER_DIR/scripts/labtainer-student/bin:$LABTAINER_DIR/scripts
 cd "$LABTAINER_DIR/scripts/labtainer-student"
 rebuild synflood-detection
 \end{lstlisting}
-The first build requires access to the base image and Ubuntu package sources. A local-build option, \texttt{-L}, is available after the base image has been pulled. No manual route edits are part of normal startup.
+The first build requires access to the base image and Ubuntu package sources. A local-build option, \texttt{-L}, is available after the base image has been pulled. No manual route edits are part of normal startup. If you update the lab files after a build, add \texttt{-f}, because Labtainers can otherwise reuse the old image.
 Open role shells as needed:
 \begin{lstlisting}
 docker exec -it synflood-detection.client.student su - ubuntu
@@ -57,7 +57,11 @@ LAB="$LABTAINER_DIR/labs/synflood-detection"
 python3 "$LAB/tests/experiment.py" --output "$HOME/steady-evidence" --duration 12
 python3 "$LAB/tests/experiment.py" --output "$HOME/burst-evidence" --duration 12 --pattern burst
 \end{lstlisting}
-The final reference model is stored in \path{instr_config/assessment-model.json}. Inspect the declared thresholds before interpreting alerts. The steady pattern offers two connections/s. The burst adds 100 connections/s for five seconds every twenty seconds.
+These runs use deliberately simple starting thresholds, which are not a recommended solution. Change them with the options below and record how each choice changes the alerts:
+\begin{lstlisting}
+--rate-threshold  --unresolved-threshold  --baseline-rate-threshold
+\end{lstlisting}
+ The steady pattern offers two connections/s. The burst adds 100 connections/s for five seconds every twenty seconds.
 Read \path{benign-summary.json}, \path{requests.jsonl}, \path{detector.json} and \path{live-events.jsonl}. Compare the offered pattern with the actual request times and admission counts.
 \section{Investigation questions}
 \begin{enumerate}
@@ -81,15 +85,28 @@ The capture should permit an investigation of initial SYNs, server replies, comp
 \section{Compare defensive interpretations}
 For each one-second start cohort, inspect $N$, $C$ and $X$. Derive the unresolved fraction from those outcomes. Compare the rate-only decision with the enhanced decision without using the scenario label as detector input.
 Use actual \texttt{emitted\_at} times to estimate live onset delay. An offline cohort availability timestamp describes when a decision could become available in trace time; it is a different measurement.
-\section{Apply an operator-selected defense}
-After identifying a source from packet evidence, the monitor supports a lab-only SYN block. In the monitor shell:
+\newpage
+\section{Build your defense}
+In this task the attack causes a real outage. The trial switches off SYN cookies on the lab web server, so unfinished connections fill its small connection queue. The original setting is restored afterward.
+
+Your rule is in \path{~/student_rule.py} on the monitor. Once per second it receives the outcomes of earlier connection attempts, grouped by source address. Open the file, read the two function descriptions and complete them:
+\begin{itemize}
+\item \texttt{is\_attack} decides whether one source's outcomes look like a SYN flood.
+\item \texttt{choose\_source} returns the one address to block, or \texttt{None}.
+\end{itemize}
+The monitor blocks new SYN packets from the address you return, once per trial. Choose thresholds from your own measurements and write down the evidence for each value. Run the trial from the host:
 \begin{lstlisting}
-sudo python3 ~/.local/bin/mitigate_syn.py apply --source 10.77.1.10
-sudo python3 ~/.local/bin/mitigate_syn.py status
-sudo python3 ~/.local/bin/mitigate_syn.py remove --source 10.77.1.10
+python3 "$LAB/tests/run_defense.py" --output "$HOME/defense-1"
 \end{lstlisting}
-Use counters and concurrent legitimate requests to assess the effect. Apply the rule only under ordinary kernel forwarding; the impairment relay must have exited first. Remove the rule before other experiments. The aggregate detector does not choose the source automatically.
-Explain the possible cost of selecting the wrong source. Record both blocked packets and legitimate service behavior; an alert alone does not describe the complete defensive outcome.
+Each 40-second trial contains a legitimate burst followed by an attack. The summary reports how many legitimate requests succeeded before the attack, during it and after your block. Use a new output directory for each attempt. Keep a copy of your rule on the host, because rebuilding the lab replaces it.
+\section{Investigation questions}
+\begin{enumerate}
+\item What do the outcomes of the legitimate client look like during the outage? Why does that make choosing a source harder?
+\item What happens if your rule considers only the number of attempts, or only the unresolved fraction? Test both.
+\item How long does the service stay unavailable? Which part of that time comes from detection, and which from the server's recovery?
+\item With SYN cookies on, the same attack may cause no failed requests. Would you still block the source? Justify your answer.
+\item What would blocking the wrong source cost, for example an address shared by many users?
+\end{enumerate}
 \newpage
 \section{Examine network impairment}
 The host controller supports delayed/lossy legitimate traffic:
@@ -113,13 +130,13 @@ python3 "$LAB/tests/run_sensitivity.py" "$HOME/synflood-full-study"
 Explain why thresholds must be selected before held-out evaluation. Compare condition-level results, not only aggregate metrics. Identify a mixed condition in which completed legitimate traffic could dilute the unresolved fraction. Explain why adjacent one-second decisions do not provide independent experimental repetitions.
 \newpage
 \section{Generate assessment evidence}
-Use the fixed assessment model and an independent instance-derived seed:
+Complete \path{student_rule.py} first. The assessment tests that file together with your captured evidence:
 \begin{lstlisting}
 python3 "$LAB/tests/run_assessment.py" --output "$HOME/synflood-assessment"
 checkwork synflood-detection
 \end{lstlisting}
-The suite creates a baseline case, a 120-second legitimate-burst case and an independent mixed case. It publishes evidence to the monitor's collected result directory. The native grader recomputes the objectives from packet evidence.
-The objectives cover ordinary reachability, unresolved attack reproduction, detection with bounded live delay, and legitimate-burst discrimination. Inspect any failed objective's detailed evidence before changing the configuration. Do not replace evidence with handwritten PASS text.
+The suite creates a baseline case, a 120-second legitimate-burst case, a mixed case and a defense case that runs your rule. It takes about four minutes. It publishes evidence to the monitor's collected result directory. The native grader recomputes the objectives from packet evidence.
+The objectives cover ordinary reachability, unresolved attack reproduction, detection with bounded live delay, legitimate-burst discrimination, and your defense. Inspect any failed objective's detailed evidence before changing the configuration. Do not replace evidence with handwritten PASS text.
 \section{Stop, restart and retain results}
 \begin{lstlisting}
 stoplab synflood-detection
@@ -136,7 +153,8 @@ Ordinary traffic & HTTP requests succeed and both monitor forwarding counters in
 Legitimate burst & The connection-start rate rises sharply while requests continue to succeed.\\
 SYN traffic & The attacker address starts many connections, and the server's replies to them receive no final ACK.\\
 Detection & Live events contain timestamped decisions from both rules, which need not agree or arrive together.\\
-Defense & The DROP counter grows while legitimate requests continue. After removal, the chain is absent and HTTP works.\\
+Outage & With SYN cookies off, legitimate requests start to fail soon after the attack begins.\\
+Defense & A correct rule leaves the legitimate burst alone, stops the attack at the monitor and lets requests succeed again while the attacker is still sending.\\
 Assessment & \texttt{checkwork} reports a separate result for each objective.\\
 \bottomrule\end{tabularx}
 \section{Troubleshooting observations}
@@ -145,6 +163,7 @@ Assessment & \texttt{checkwork} reports a separate result for each objective.\\
 HTTP fails immediately & Shared port, route, service state and configuration replacement.\\
 Generator refuses to start & Role address, privilege, bounds and a stale temporary rule.\\
 Capture is invalid & Kernel drops, timestamps, truncation, capacity and live/replay consistency.\\
+Your rule blocks nothing & Rule errors printed by the trial and the decisions in \path{defense-log.jsonl}.\\
 Assessment fails & Case names, fixed model, instance values, trace hashes and independent seed.\\
 Another operation is active & Wait for the experiment holding the shared lock; avoid overlapping trials.\\
 \bottomrule\end{tabularx}

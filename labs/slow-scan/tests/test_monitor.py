@@ -208,6 +208,40 @@ class Tcpdump(unittest.TestCase):
         self.assertEqual([detector.parse_line(l).result for l in lines], ['OK', 'FAIL'])
 
 
+class ScapyTcpdumpPath(unittest.TestCase):
+    """Ubuntu's python3-scapy expects /usr/sbin/tcpdump; the base image has /usr/bin/tcpdump."""
+
+    def run_fix(self, configured, which):
+        import types
+        conf = types.SimpleNamespace(prog=types.SimpleNamespace(tcpdump=configured))
+        fake = types.ModuleType('scapy.config')
+        fake.conf = conf
+        saved = {k: sys.modules.get(k) for k in ('scapy', 'scapy.config')}
+        sys.modules['scapy'] = types.ModuleType('scapy')
+        sys.modules['scapy.config'] = fake
+        real_which = monitor.shutil.which
+        monitor.shutil.which = lambda name: which
+        try:
+            monitor.point_scapy_at_tcpdump()
+        finally:
+            monitor.shutil.which = real_which
+            for k, v in saved.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+        return conf.prog.tcpdump
+
+    def test_missing_path_replaced_by_path_lookup(self):
+        self.assertEqual(self.run_fix('/nonexistent/sbin/tcpdump', '/usr/bin/tcpdump'), '/usr/bin/tcpdump')
+
+    def test_existing_path_kept(self):
+        self.assertEqual(self.run_fix(sys.executable, '/usr/bin/tcpdump'), sys.executable)
+
+    def test_no_tcpdump_anywhere_left_alone(self):
+        self.assertEqual(self.run_fix('/nonexistent/sbin/tcpdump', None), '/nonexistent/sbin/tcpdump')
+
+
 class Cli(unittest.TestCase):
     def test_bad_backend_fails_cleanly(self):
         tmp = tempfile.mkdtemp(prefix='slowscan-mon-')

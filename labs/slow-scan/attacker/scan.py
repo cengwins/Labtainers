@@ -12,6 +12,7 @@ import argparse
 from collections import Counter
 from datetime import datetime
 import ipaddress
+from itertools import cycle
 import random
 import socket
 import sys
@@ -38,13 +39,6 @@ def parse_ports(text):
     return list(dict.fromkeys(ports))
 
 
-def parse_port(text):
-    ports = parse_ports(text)
-    if len(ports) != 1:
-        raise argparse.ArgumentTypeError('%r is not a single port' % text)
-    return ports[0]
-
-
 def lab_address(host, allow_outside_lab=False):
     """Resolve the target once, and reject everything that is not a lab machine."""
     try:
@@ -67,15 +61,17 @@ def probe(address, port, timeout):
     return 'open'
 
 
-def probe_sequence(ports, cover_port=None):
+def probe_sequence(ports, cover_ports=()):
     """Yield (port, is_cover). Evasion puts one successful connection before every probe.
 
     At most about half of the attempts in any window then fail, which stays
-    below the 70 % the proposed detector looks for.
+    below the 70 % the proposed detector looks for. The cover ports take turns,
+    because the TRW detector counts only the first connection to each port.
     """
+    covers = cycle(cover_ports)
     for port in ports:
-        if cover_port is not None:
-            yield cover_port, True
+        if cover_ports:
+            yield next(covers), True
         yield port, False
 
 
@@ -111,8 +107,9 @@ def main(argv=None):
     parser.add_argument('--seed', type=int, help='repeat the same random order and jitter')
     parser.add_argument('--timeout', type=float, default=1.0,
                         help='seconds to wait for an answer (default: %(default)s)')
-    parser.add_argument('--evade', type=parse_port, metavar='OPEN_PORT',
-                        help='connect to this known-open port before every probe, to hide the failures')
+    parser.add_argument('--evade', type=parse_ports, default=[], metavar='OPEN_PORTS',
+                        help='before every probe, connect to the next of these known-open ports, to hide '
+                             'the failures, e.g. 80,7001-7016')
     parser.add_argument('--allow-outside-lab', action='store_true',
                         help='permit a target outside the lab network (only with authorization)')
     argv = sys.argv[1:] if argv is None else argv
@@ -137,7 +134,7 @@ def main(argv=None):
 
     report(datetime.now(), 'START target=%s ports=%d delay=%g jitter=%g order=%s seed=%d timeout=%g evade=%s' % (
         address, len(ports), args.delay, args.jitter, 'random' if args.random_order else 'listed',
-        seed, args.timeout, args.evade or 'off'))
+        seed, args.timeout, ','.join(map(str, args.evade)) or 'off'))
     results = {}
     cover_probes = 0
     status = 'complete'

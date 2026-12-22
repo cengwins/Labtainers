@@ -64,8 +64,6 @@ class PortListTests(unittest.TestCase):
         for text in ('', 'http', '1,,2', '0', '65536', '30-20', '5-', '1-2-3'):
             with self.subTest(text=text), self.assertRaises(argparse.ArgumentTypeError):
                 scan.parse_ports(text)
-        with self.assertRaises(argparse.ArgumentTypeError):
-            scan.parse_port('22,80')
 
 
 class ProbeTests(unittest.TestCase):
@@ -121,16 +119,16 @@ class TimingTests(unittest.TestCase):
 
 
 class DetectionTests(unittest.TestCase):
-    OPEN = {22, 80}
+    OPEN = {22, 80, *range(7001, 7017)}
     PORTS = scan.parse_ports('20-40,75-83')
 
-    def alerts(self, mode, threshold, delay, cover_port=None, fail_ratio=None, seed=None):
+    def alerts(self, mode, threshold, delay, cover_ports=(), fail_ratio=None, seed=None):
         ports = list(self.PORTS)
         if seed is not None:
             random.Random(seed).shuffle(ports)
         state = detector.new_state(mode, threshold=threshold, fail_ratio=fail_ratio)
         found = []
-        for index, (port, _) in enumerate(scan.probe_sequence(ports, cover_port)):
+        for index, (port, _) in enumerate(scan.probe_sequence(ports, cover_ports)):
             result = 'OK' if port in self.OPEN else 'FAIL'
             alert = detector.update(state, detector.Event(index * delay, '172.20.0.10', 40000 + index,
                                                           VICTIM, port, result))
@@ -139,11 +137,16 @@ class DetectionTests(unittest.TestCase):
         return found
 
     def test_one_cover_connection_before_every_probe(self):
-        self.assertEqual(list(scan.probe_sequence([1, 2], 80)), [(80, True), (1, False), (80, True), (2, False)])
+        self.assertEqual(list(scan.probe_sequence([1, 2], [80])), [(80, True), (1, False), (80, True), (2, False)])
         self.assertEqual(list(scan.probe_sequence([1, 2])), [(1, False), (2, False)])
 
+    def test_cover_ports_take_turns(self):
+        sequence = list(scan.probe_sequence([1, 2, 3, 4], [80, 7001, 7002]))
+        self.assertEqual(sequence, [(80, True), (1, False), (7001, True), (2, False),
+                                    (7002, True), (3, False), (80, True), (4, False)])
+
     def test_failure_share_of_any_detectable_window_is_well_below_the_limit(self):
-        failed = [not is_cover for _, is_cover in scan.probe_sequence(range(1, 41), 80)]
+        failed = [not is_cover for _, is_cover in scan.probe_sequence(range(1, 41), [80])]
         for size in range(10, len(failed) + 1):  # a window needs at least 10 attempts to reach 10 ports
             for start in range(len(failed) - size + 1):
                 self.assertLess(sum(failed[start:start + size]) / size, 0.6)
@@ -151,12 +154,13 @@ class DetectionTests(unittest.TestCase):
     def test_evasion_defeats_only_the_failure_rate_condition(self):
         for threshold in range(10, 15):
             for seed in (None, 1, 2):
-                with self.subTest(threshold=threshold, seed=seed):
-                    settings = dict(threshold=threshold, delay=10, seed=seed)
-                    self.assertTrue(self.alerts('proposed', **settings))
-                    self.assertEqual(self.alerts('proposed', cover_port=80, **settings), [])
-                    self.assertTrue(self.alerts('proposed', cover_port=80, fail_ratio=0, **settings))
-                    self.assertEqual(self.alerts('baseline', cover_port=80, **settings), [])
+                settings = dict(threshold=threshold, delay=10, seed=seed)
+                self.assertTrue(self.alerts('proposed', **settings), settings)
+                for cover_ports in ([80], [80, *range(7001, 7017)]):
+                    with self.subTest(cover_ports=cover_ports, **settings):
+                        self.assertEqual(self.alerts('proposed', cover_ports=cover_ports, **settings), [])
+                        self.assertTrue(self.alerts('proposed', cover_ports=cover_ports, fail_ratio=0, **settings))
+                        self.assertEqual(self.alerts('baseline', cover_ports=cover_ports, **settings), [])
 
     def test_too_slow_preset_is_missed_at_every_threshold(self):
         for threshold in range(10, 15):
@@ -186,6 +190,11 @@ class OutputTests(unittest.TestCase):
             'port 80 open cover', 'port 23 closed', 'port 80 open cover', 'port 24 closed',
             'END status=complete probed=2 open=0 closed=2 filtered=0 cover=2'])
         self.assertEqual(lines[-1], 'open ports: none')
+
+    def test_rotation_through_several_cover_ports(self):
+        _, lines, probes = run_main(VICTIM, '--ports', '23-25', '--evade', '80,7001-7002')
+        self.assertTrue(lines[0].endswith(' evade=80,7001,7002'), lines[0])  # one field: no spaces
+        self.assertEqual([port for _, port in probes], [80, 23, 7001, 24, 7002, 25])
 
     def test_interrupted_scan_still_reports_its_results(self):
         code, lines, _ = run_main(VICTIM, '--ports', '22-30',
@@ -234,6 +243,7 @@ class CommandLineTests(unittest.TestCase):
             with self.subTest(options=options):
                 self.assert_rejected('must be', VICTIM, '--ports', '80', *options)
         self.assert_rejected('required: --ports', VICTIM)
+        self.assert_rejected("'http' is not a port", VICTIM, '--ports', '80', '--evade', '22,http')
 
     def test_real_scan_of_a_local_listener_with_the_override(self):
         with socket.create_server(('127.0.0.1', 0)) as listener:

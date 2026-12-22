@@ -10,7 +10,7 @@ import sys
 from typing import NamedTuple
 
 sys.path.append('/usr/bin')  # detector.py is installed here in the victim
-from detector import parse_line, parse_ts  # noqa: E402
+from detector import DEFAULTS, parse_line, parse_ts  # noqa: E402
 
 
 ATTACKER = '172.20.0.10'
@@ -19,6 +19,7 @@ VICTIM = '172.20.0.30'
 IDLE_GAP = 120
 SLOW_GAP = 8
 ALERT_MARGIN = 15
+PROPOSED = DEFAULTS['proposed']
 INITIAL_SEGMENT = (float('-inf'), 0)
 
 
@@ -107,11 +108,27 @@ def episode_type(attempts, threshold):
     return 'fast'
 
 
-def matching_alerts(entries, segment, start, end):
+def is_evasion(attempts, threshold):
+    """Enough ports for the proposed detector, but too few failures among the attempts."""
+    failed = sum(event.failed for event in attempts)
+    return (len({event.dport for event in attempts}) >= threshold
+            and failed < PROPOSED['fail_ratio'] * len(attempts))
+
+
+def was_running(entries, segment, start, end):
+    return any(entry.kind == 'HEARTBEAT' and entry.segment == segment and start <= entry.time <= end
+               for entry in entries)
+
+
+def attacker_alerts(entries, segment, start, end):
     for entry in entries:
-        if (entry.kind != 'ALERT' or entry.segment != segment or not start <= entry.time <= end
-                or entry.fields.get('src') != ATTACKER or entry.fields.get('dst') != VICTIM):
-            continue
+        if (entry.kind == 'ALERT' and entry.segment == segment and start <= entry.time <= end
+                and entry.fields.get('src') == ATTACKER and entry.fields.get('dst') == VICTIM):
+            yield entry
+
+
+def matching_alerts(entries, segment, start, end):
+    for entry in attacker_alerts(entries, segment, start, end):
         try:
             first_seen = parse_ts(entry.fields['first_seen'])
         except (KeyError, ValueError):
@@ -149,6 +166,7 @@ def assess(log_dir, web_log, test_ports, threshold):
 
     baseline = list(markers(log_dir / 'baseline.log', {'ALERT', 'HEARTBEAT'}))
     proposed = list(markers(log_dir / 'proposed.log', {'ALERT', 'HEARTBEAT'}))
+    trw = list(markers(log_dir / 'trw.log', {'ALERT'}))
     blocks = list(block_intervals(markers(log_dir / 'response.log', {'BLOCK', 'UNBLOCK'})))
     web_ok = re.compile(r'^' + re.escape(CLIENT) + r' - - \[[^\]]+\] "[^\"]+" 2\d\d(?:\s|$)')
     client_requests = sum(bool(web_ok.match(line)) for line in read_lines(web_log))
@@ -158,24 +176,29 @@ def assess(log_dir, web_log, test_ports, threshold):
     goals = dict(personal_ports=set(test_ports) <= discovered, baseline_fast=False, slow_episode=False,
                  baseline_quiet=False, proposed_slow=False,
                  benign_ok=bool(client_requests and baseline and proposed and not client_alerts),
-                 defense_block=False, client_alive=False)
+                 defense_block=False, client_alive=False, trw_evasion=False)
 
     episode_count = 0
     for segment, attempts in episodes(attacks):
         episode_count += 1
+        start, end = attempts[0].t, attempts[-1].t
+        if is_evasion(attempts, threshold):
+            # An alert shortly before the scan does not count as missing it: during
+            # its cooldown, the proposed detector says nothing about the source.
+            missed = was_running(proposed, segment, start, end) and not any(
+                attacker_alerts(proposed, segment, start - PROPOSED['window'], end + ALERT_MARGIN))
+            goals['trw_evasion'] |= missed and any(attacker_alerts(trw, segment, start, end + ALERT_MARGIN))
+
         category = episode_type(attempts, threshold)
         if category is None:
             continue
-        start, end = attempts[0].t, attempts[-1].t
         base_alert = next(matching_alerts(baseline, segment, start, end), None)
         if category == 'fast':
             goals['baseline_fast'] |= base_alert is not None
             continue
 
         goals['slow_episode'] = True
-        heartbeat = any(e.kind == 'HEARTBEAT' and e.segment == segment and start <= e.time <= end
-                        for e in baseline)
-        goals['baseline_quiet'] |= heartbeat and base_alert is None
+        goals['baseline_quiet'] |= was_running(baseline, segment, start, end) and base_alert is None
         limit = start + (threshold - 1) * median_gap(attempts) + ALERT_MARGIN
         goals['proposed_slow'] |= next(matching_alerts(proposed, segment, start, min(end, limit)), None) is not None
         for block in attacker_blocks:

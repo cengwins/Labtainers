@@ -1,0 +1,12 @@
+[Unit]
+Description=slow-scan TRW detector (sequential test on connection outcomes, no window)
+After=waitparam.service slowscan-monitor.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/bin/trw_detector.py --follow /var/log/slowscan/conn.log --out /var/log/slowscan/trw.log --heartbeat 30
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

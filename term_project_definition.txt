@@ -1,0 +1,562 @@
+
+Term Project Definition
+Completion requirements
+Graduate Network Security Term Project
+Reusable Lab Development Using Labtainers
+1. PROJECT OVERVIEW
+The term project requires each student to design, implement, test, and document a new reusable hands-on network security laboratory exercise using the Labtainers framework.
+
+The objective is not merely to demonstrate an attack or security tool. Each student is expected to develop a complete educational lab that can be reused in future offerings of the course.
+
+The completed project should allow another student to:
+
+Launch the laboratory environment.
+Understand the security problem.
+Reproduce the attack or undesirable network behavior.
+Observe its effects.
+Implement or evaluate a detection or defense mechanism.
+Verify whether the security objectives have been achieved.
+The final result should therefore be both a network security experiment and a reusable teaching artifact.
+
+All projects will be developed using the course Labtainers repository:
+
+https://github.com/cengwins/Labtainers
+
+Each project must introduce a new laboratory that is substantially different from the laboratories already available in the repository.
+
+2. GENERAL PROJECT MODEL
+Most projects should follow the general workflow:
+
+Benign Operation -> Attack -> Observation -> Detection -> Defense -> Verification
+A typical laboratory may include several virtual systems such as:
+
+Attacker -> Virtual Network -> Victim/Service
+                          -> Monitor/IDS/Defense
+The exact topology will depend on the selected project.
+
+A project may contain two containers, but projects involving three or more communicating components are encouraged.
+
+Possible components include:
+
+attacker
+client
+victim/server
+router
+firewall
+DNS server
+authentication server
+IDS/IPS
+monitoring node
+SDN controller
+IoT device
+malicious host
+benign traffic generator
+3. PROJECT TOPIC
+Each student must select a network security problem that is not already implemented as an equivalent Labtainer laboratory.
+
+Suitable areas include, but are not limited to:
+
+network attacks and defenses
+network reconnaissance
+denial-of-service detection
+DNS security
+IPv6 security
+routing security
+encrypted traffic analysis
+TLS and QUIC security
+IDS/IPS mechanisms
+covert channels
+command-and-control traffic
+network anomaly detection
+lateral movement
+IoT network security
+MQTT/CoAP security
+SDN security
+programmable networks
+eBPF-based monitoring
+wireless network security
+network segmentation
+zero-trust networking
+Projects should focus primarily on network security rather than host-only or software-only vulnerabilities.
+
+4. PROJECT REQUIREMENTS
+4.1 Security Problem and Threat Model
+The student must clearly define:
+
+the protected system or network
+the attacker
+attacker capabilities
+attacker objectives
+assumptions
+the security property being violated
+the expected role of the defender
+The threat model should answer questions such as:
+
+Who is attacking whom?
+What access does the attacker initially have?
+What is the attacker attempting to achieve?
+What information is available to the defender?
+4.2 Reproducible Network Environment
+The complete environment must be implemented using Labtainers.
+
+The project must define all required:
+
+containers
+virtual networks
+IP addresses
+routing
+services
+software packages
+initialization scripts
+configuration files
+The environment must be reproducible using the standard Labtainers development tools.
+
+For example:
+
+rebuild <lab-name>
+should create a functional environment.
+
+A project that requires undocumented manual configuration after startup will not be considered fully reproducible.
+
+4.3 Attack or Security Failure
+The laboratory must include a clearly observable attack, misuse, weakness, or security-relevant abnormal behavior.
+
+Examples include:
+
+malicious network traffic
+network reconnaissance
+denial of service
+tunneling
+spoofing
+unauthorized communication
+routing manipulation
+abnormal protocol behavior
+network policy violation
+covert communication
+lateral movement
+Simply installing and running an existing attack tool is not sufficient.
+
+Students must demonstrate an understanding of the underlying network behavior.
+
+Whenever appropriate, part of the attack mechanism should be implemented or modified by the student.
+
+4.4 Benign Traffic
+The laboratory should include legitimate traffic in addition to malicious traffic.
+
+This is particularly important for detection projects.
+
+For example, a DNS tunneling laboratory should contain:
+
+normal DNS queries
++
+malicious DNS tunnel queries
+rather than only malicious packets.
+
+A realistic detector must distinguish malicious behavior from legitimate network activity.
+
+4.5 Detection or Defense
+Every project must include a defensive component.
+
+Acceptable examples include:
+
+intrusion detection
+anomaly detection
+firewall policy
+protocol validation
+rate limiting
+traffic classification
+segmentation
+authentication
+filtering
+routing validation
+security policy enforcement
+The defensive component should not simply consist of enabling an existing security product with its default configuration.
+
+Students are expected to develop, configure, extend, or experimentally evaluate a meaningful security mechanism.
+
+Whenever appropriate, students should implement their own:
+
+detector
+script
+rule set
+classifier
+policy
+monitoring mechanism
+mitigation algorithm
+5. EXPERIMENTAL EVALUATION
+The project must contain an experimental evaluation.
+
+Students should formulate measurable security questions such as:
+
+Can the detector distinguish malicious traffic from benign traffic?
+How quickly is an attack detected?
+How much attack traffic is blocked?
+How many legitimate flows are incorrectly classified?
+How does the defense behave when attack intensity changes?
+Suitable measurements may include:
+
+TP, FP, TN, FN
+and derived measures such as:
+
+Precision = TP / (TP + FP)
+
+Recall = TP / (TP + FN)
+
+F1 = 2 * Precision * Recall / (Precision + Recall)
+Other appropriate metrics may include:
+
+false-positive rate
+detection delay
+throughput
+latency
+packet loss
+attack success rate
+CPU utilization
+bandwidth overhead
+number of blocked connections
+Not every project requires machine-learning metrics. The chosen evaluation should match the security problem.
+
+6. AUTOMATED ASSESSMENT
+An important objective of the project is to create a laboratory that can be reused in future courses.
+
+Therefore, each project must include automatically verifiable objectives using the Labtainers assessment mechanisms whenever possible.
+
+The lab should automatically determine whether important project objectives have been achieved.
+
+For example:
+
+[OK] Attack traffic was generated.
+[OK] Target service was reached.
+[OK] Detector identified malicious behavior.
+[OK] Legitimate traffic remained operational.
+[OK] Defensive configuration prevented the attack.
+At least three meaningful objectives should be automatically assessable.
+
+Screenshots alone are not considered automated assessment.
+
+7. INDIVIDUALIZATION
+Students are encouraged to use Labtainers' parameterization facilities so that different users receive slightly different instances of the laboratory.
+
+Possible parameters include:
+
+IP addresses
+ports
+usernames
+identifiers
+secrets
+attack thresholds
+target machines
+filenames
+protocol parameters
+Individualization makes the lab more reusable and prevents solutions from depending on a single fixed configuration.
+
+Projects that successfully incorporate meaningful parameterization will receive additional consideration under the project-quality component.
+
+8. STUDENT-WRITTEN CODE
+Every project must contain a meaningful student-developed component.
+
+Examples include:
+
+attack.py
+detector.py
+traffic_generator.py
+monitor.py
+policy_checker.py
+analyze.py
+The amount of code required will differ between projects.
+
+Quality and relevance are more important than line count.
+
+Projects consisting primarily of copied scripts or existing tools without substantial student contribution are not acceptable.
+
+All external code, tools, datasets, rules, or examples must be properly acknowledged.
+
+9. LABORATORY DOCUMENTATION
+Each project must contain two distinct forms of documentation.
+
+9.1 Student Laboratory Guide
+The student guide should describe:
+
+learning objectives
+background information
+laboratory topology
+tasks to perform
+expected observations
+questions to answer
+The guide should not reveal the solution.
+
+A student unfamiliar with the implementation details should be able to complete the laboratory using this document.
+
+9.2 Instructor Guide
+The instructor documentation should contain:
+
+laboratory architecture
+threat model
+expected attack behavior
+reference solution
+explanation of automated assessment
+expected experimental results
+known limitations
+troubleshooting information
+10. REPRODUCIBILITY REQUIREMENT
+Reproducibility is a major grading criterion.
+
+Another student or instructor must be able to obtain the project and successfully execute it without assistance from the author.
+
+At minimum, the evaluator should be able to perform:
+
+rebuild <lab-name>
+and obtain the expected environment.
+
+The lab should then be completable by following the supplied student instructions.
+
+11. GITHUB DEVELOPMENT WORKFLOW
+Each student must develop the project using Git.
+
+Students should fork the course Labtainers repository or work in an approved project branch.
+
+Suggested branch naming convention:
+
+project/<student-number>-<lab-name>
+Example:
+
+project/20261234-dns-tunnel
+The new laboratory should be added under:
+
+labs/<lab-name>/
+Lab names must be:
+
+lowercase
+descriptive
+without spaces
+At the end of the project, the student will submit a Pull Request to the course Labtainers repository.
+
+Suggested Pull Request title:
+
+[LAB] dns-tunnel: DNS tunneling detection laboratory
+12. MINIMUM TECHNICAL EXPECTATIONS
+A satisfactory project should normally contain:
+
+a new Labtainer laboratory
+at least two communicating containers
+a defined network topology
+a clear threat model
+attack or abnormal network behavior
+benign network behavior
+detection or mitigation
+student-developed code
+automated assessment
+reproducible build
+student documentation
+instructor documentation
+experimental results
+A strong project will normally contain:
+
+three or more network components
+meaningful parameterization
+realistic benign traffic
+quantitative evaluation
+multiple attack conditions
+analysis of false positives or failure cases
+automated tests
+clean and reusable implementation
+13. DELIVERABLES
+Each student must submit the following.
+
+1. Git Repository / Pull Request
+
+The complete working Labtainer laboratory including all source code, configuration, Dockerfiles, assessment definitions, and documentation.
+
+2. Student Lab Manual
+
+Instructions that could be given to a future student who is expected to perform the laboratory.
+
+3. Instructor / Solution Guide
+
+A complete reference solution and explanation of the laboratory.
+
+4. Technical Report
+
+Approximately 6-10 pages, excluding appendices.
+
+Suggested structure:
+
+Introduction
+Security Problem
+Threat Model
+Laboratory Architecture
+Attack Implementation
+Detection / Defense
+Experimental Methodology
+Results
+Discussion and Limitations
+Conclusion
+5. Experimental Data
+
+Where appropriate:
+
+PCAP files
+logs
+generated datasets
+measurement results
+scripts used for evaluation
+Large automatically generated files should not unnecessarily be committed to Git.
+
+6. Demonstration
+
+A short live demonstration showing:
+
+lab startup
+-> normal operation
+-> attack
+-> observation/detection
+-> defense
+-> verification
+7. Presentation
+
+A short presentation summarizing the problem, design, experiment, results, and contribution.
+
+14. PROJECT MILESTONES
+The project will be developed in five main stages.
+
+Milestone 1 - Topic Selection
+Expected output:
+Selected network security problem, short motivation, preliminary threat model, and proposed laboratory topology.
+
+The topic must be primarily related to network security and must be sufficiently different from existing Labtainers exercises.
+
+Milestone 2 - First Version
+Expected output:
+A working Labtainers prototype including the main containers, network configuration, and a reproducible attack or security scenario. The basic detection or defense mechanism should also be demonstrated.
+
+The purpose of this milestone is to demonstrate that the proposed idea is technically feasible.
+
+Milestone 3 - Final Version
+Expected output:
+Complete and tested laboratory including attack, benign traffic, detection/defense, automated assessment, experimental evaluation, and any planned parameterization.
+
+The lab must build and run reproducibly from a clean environment.
+
+All major technical functionality must be complete at this stage.
+
+Milestone 4 - Documentation and Submission
+Expected output:
+
+Student Lab Manual
+Instructor/Solution Guide
+Technical Report
+Experimental results and data
+Final GitHub Pull Request
+Presentation and live demonstration
+This stage turns the technical implementation into a reusable educational laboratory.
+
+Milestone 5 - Peer Assessment
+Each student will evaluate assigned projects developed by other students using the Moodle Workshop activity.
+
+Peer assessment will focus on:
+
+technical correctness
+reproducibility
+clarity of documentation
+usability of the laboratory
+quality of the attack/security scenario
+effectiveness of the detection or defense
+usefulness of automated assessment
+educational value
+Peer reviewers should attempt to run the assigned laboratory, follow the student instructions, and determine whether the project behaves as documented.
+
+Peer assessment is also a reproducibility test. A successful project should be usable by another student without direct assistance from its developer.
+
+15. SUGGESTED GRADING
+Component	Weight
+Security problem and threat model	10%
+Laboratory/network architecture	10%
+Technical implementation	20%
+Attack/security scenario	10%
+Detection or defense mechanism	15%
+Experimental evaluation	15%
+Automated assessment	10%
+Reproducibility and documentation	5%
+Presentation/demo	5%
+The instructor may separately assign a small grade component to the quality of the peer assessment performed in Moodle Workshop.
+
+Particular emphasis will be placed on:
+
+technical correctness
+security reasoning
+experimentation
+reproducibility
+originality
+16. WHAT IS NOT SUFFICIENT
+The following by themselves do not constitute an acceptable graduate term project:
+
+installing Kali Linux tools
+running Nmap and reporting the output
+installing Snort/Suricata and showing an existing rule
+reproducing an existing Labtainers lab without substantial modification
+running an exploit copied from the Internet
+collecting screenshots without experimental analysis
+writing only a literature survey
+implementing only the attack without a defensive component
+submitting an environment that cannot be reproduced
+17. ORIGINALITY
+The project does not need to introduce a new scientific vulnerability or research result.
+
+However, the laboratory itself must represent a meaningful new contribution to the course repository.
+
+Originality may come from:
+
+a new security scenario
+a new protocol
+a new attack variation
+a new detector
+a new defense
+a new topology
+an improved assessment mechanism
+parameterization
+a new experiment
+comparison of multiple defenses
+integration of modern network-security technologies
+The guiding question should be:
+
+Could this laboratory be given to next year's Network Security students as a meaningful hands-on exercise?
+
+If the answer is yes, the project has achieved its primary objective.
+
+18. ETHICAL AND SAFETY REQUIREMENTS
+All attacks must be performed only inside the isolated laboratory environment provided for the project.
+
+Students must not:
+
+attack external systems
+scan networks without authorization
+generate denial-of-service traffic toward real systems
+intercept other users' communications
+test university infrastructure without explicit authorization
+deploy malicious software outside the laboratory
+The purpose of offensive techniques in this project is to understand network security mechanisms and develop effective defenses in a controlled environment.
+
+19. OPEN-SOURCE PUBLICATION
+The results of the term project must be published as open source on GitHub.
+
+The completed laboratory will be contributed to the course Labtainers repository (https://github.com/cengwins/Labtainers) through the final Pull Request and made publicly available so that it can be reused in future offerings of the course and by others.
+
+The published project should include:
+
+all lab source code, Dockerfiles, configuration and initialization files
+assessment definitions and parameterization
+student-written code (attack, detector, traffic generator, analysis scripts, etc.)
+laboratory documentation
+evaluation scripts and small experimental data where appropriate
+Contributions are published under the license of the course Labtainers repository, and the author will be credited in the lab documentation and commit history.
+
+Therefore:
+
+Include only code, rules, datasets and other material that you are permitted to publish; acknowledge all external sources and respect their licenses.
+Do not commit passwords, API keys, tokens, personal data, or any real captured traffic that contains other people's information.
+Consent: Each student must state whether they accept open-source publication of their project by answering the Term Project Open-Source Publication Consent activity in this section before the Milestone 1 deadline. Students who do not consent must contact the instructor by the same deadline to agree on an alternative submission arrangement.
+
+20. FINAL PROJECT GOAL
+At the end of the semester, each student should have produced:
+
+A complete, reproducible, automatically assessable, open-source network security laboratory that demonstrates a meaningful attack or security problem together with detection or defense, and that can be reused for teaching future students.

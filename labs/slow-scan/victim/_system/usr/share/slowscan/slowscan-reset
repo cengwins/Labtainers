@@ -1,0 +1,24 @@
+#!/bin/bash
+set -eu
+
+exec 9>/run/lock/slowscan-control.lock
+flock -x 9
+
+restore_defense=false
+if systemctl is-active --quiet slowscan-responder.service; then
+    restore_defense=true
+fi
+systemctl stop slowscan-responder.service
+/usr/bin/python3 /usr/bin/responder.py --cleanup
+systemctl stop slowscan-baseline.service slowscan-proposed.service slowscan-trw.service
+sleep 4  # monitor.py writes an unanswered attempt up to 3.5 s late: it belongs before the marker
+
+timestamp=$(date +%Y-%m-%dT%H:%M:%S)
+for log in conn baseline proposed trw response; do
+    printf '%s RESET\n' "$timestamp" >> "/var/log/slowscan/$log.log"
+done
+
+systemctl start slowscan-baseline.service slowscan-proposed.service slowscan-trw.service
+if "$restore_defense"; then
+    systemctl start slowscan-responder.service
+fi

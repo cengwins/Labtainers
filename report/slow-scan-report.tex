@@ -1,0 +1,882 @@
+% CENG 519 term project, technical report for the slow-scan Labtainers laboratory.
+% Compiles with pdflatex on Overleaf and with MiKTeX.
+% The numbers of Tables 9 and 11 to 13 and the coordinates of Fig. 2 come from
+% report/report_stats.py, which replays the recorded runs in
+% labs/slow-scan/tests/evaluation with the lab's own detector.py.
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath}  % Times (TeX Gyre Termes-like), as in the paper template
+\usepackage[scaled=0.88]{beramono}
+\usepackage[a4paper,hmargin=2.2cm,vmargin=2.2cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[compact]{titlesec}
+\usepackage[labelsep=period,font=small,labelfont=bf,skip=4pt]{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,decorations.pathreplacing,fit}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\definecolor{cshort}{RGB}{31,119,180}
+\definecolor{clong}{RGB}{230,120,20}
+\definecolor{cattacker}{RGB}{200,40,40}
+\definecolor{cclient}{RGB}{40,140,60}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcolumntype{P}[1]{>{\centering\arraybackslash}p{#1}}
+\setlist{itemsep=1pt,topsep=3pt,parsep=0pt}
+\renewcommand{\arraystretch}{1.1}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+
+\title{Detecting Low-and-Slow TCP Port Scans with Long-Window Connection Tracking\\[3pt]
+\large Technical report of the \code{slow-scan} Labtainers laboratory}
+\author{Muhammet Akyüz (2521185) \and Meryem Erdoğan (2736403)\\[2pt]
+\small CENG 519 Network Security, term project\\
+\small Repository \url{https://github.com/meryemerdogan/Labtainers}, lab \code{labs/slow-scan}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report presents \code{slow-scan}, a laboratory for the Labtainers framework in which students detect low-and-slow Transmission Control Protocol (TCP) port scans on an isolated network of three hosts.
+A low-and-slow scan spreads its probes over minutes, so a detector that counts the distinct ports of one source within a 60~s window never sees enough of them.
+The laboratory therefore compares this baseline detector with a proposed detector that counts distinct ports over a 600~s window and alerts only when at least 70\% of the source's connection attempts failed.
+Students run their own scanner against a victim host while a client host generates legitimate traffic, observe both detectors, and enable a firewall responder that blocks the alerted source.
+Eight objectives are assessed automatically, and the service ports and the detection threshold differ for every student.
+In 20 recorded runs with legitimate traffic, the proposed detector detected all 15 scans at probe gaps of 1, 10 and 30~s and never flagged the client, whereas the baseline detector detected only the five scans at 1~s.
+A long-window variant without the failure-share condition also detected every scan, but it flagged the client in 10 of the 20 runs.
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+This report addresses the detection of Transmission Control Protocol (TCP) port scans that are spread over long periods.
+It presents a reusable laboratory for Labtainers, a framework of container-based network security exercises~\cite{labtainers}.
+A port scan reveals which services a host exposes, and it is commonly the first step of a network attack~\cite{bhuyan}.
+Fast scans probe many ports within seconds and are therefore easy to detect.
+Threshold detectors such as the scan policy of Zeek~\cite{zeekscan,bro} count the distinct ports that one source contacts within a fixed time window and alert when the count reaches a threshold.
+A low-and-slow scan probes the same ports with a delay of seconds to minutes between probes, so that no short window contains enough of them~\cite{staniford}.
+A longer window closes this gap, but it also accumulates the ports of legitimate clients that use many services, and it therefore raises false alerts on them.
+The outcome of the connection attempts separates the two cases, because a scan mostly reaches closed ports, whereas a legitimate client mostly connects to services that exist~\cite{jung}.
+The laboratory is therefore built around the following question.
+Can a detector that counts distinct ports over a long window, and that alerts only when most of a source's connection attempts failed, detect slow scans that a short-window detector misses without flagging a legitimate client that uses many services?
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}{\linewidth}
+\centering
+\resizebox{0.97\linewidth}{!}{%
+\begin{tikzpicture}[
+  host/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=0.9cm, inner sep=3pt},
+  comp/.style={draw, fill=gray!10, align=center, font=\small, minimum height=0.85cm, minimum width=2.4cm, inner sep=3pt},
+  logf/.style={draw, dashed, align=center, font=\small, minimum height=0.85cm, inner sep=3pt},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}]
+  \node[host] (att) at (1.2,0) {\textbf{attacker}, 172.20.0.10\\ scanner \code{scan.py}};
+  \node[host] (cli) at (8.0,0) {\textbf{client}, 172.20.0.20\\ generator \code{benign\_traffic.py}};
+  \draw[line width=1.3pt] (-1.0,-1.05) -- (17.8,-1.05) node[pos=0.62, above, font=\small] {LAN 172.20.0.0/24};
+  \draw[thick] (att.south) -- (1.2,-1.05);
+  \draw[thick] (cli.south) -- (8.0,-1.05);
+  \node[comp] (svc) at (1.8,-3.3) {services\\ SSH, HTTP, personal, cluster};
+  \node[comp] (mon) at (6.0,-3.3) {monitor\\ \code{monitor.py}};
+  \node[logf] (conn) at (9.0,-3.3) {connection log\\ \code{conn.log}};
+  \node[comp] (base) at (12.6,-2.15) {baseline detector\\ short window};
+  \node[comp] (prop) at (12.6,-4.45) {proposed detector\\ long window, failures};
+  \node[comp] (resp) at (16.0,-4.45) {responder\\ \code{responder.py}};
+  \node[comp] (fw) at (16.0,-2.15) {firewall\\ \code{iptables}};
+  \node[draw, rounded corners=3pt, thick, fit=(svc)(mon)(conn)(base)(prop)(resp)(fw), inner xsep=8pt, inner ysep=6pt,
+        label={[font=\small, anchor=south west]south west:\textbf{victim}, 172.20.0.30}] (vic) {};
+  \fill (4.4,-1.05) circle (2pt);
+  \draw[thick] (4.4,-1.05) -- (4.4,-2.2);
+  \draw[arr] (4.4,-2.2) -| node[pos=0.25, above, font=\footnotesize] {connections} (svc.north);
+  \draw[arr] (4.4,-2.2) -| node[pos=0.25, above, font=\footnotesize] {copy of packets} (mon.north);
+  \draw[arr] (mon) -- (conn);
+  \draw[arr] (conn.east) -- ++(0.35,0) |- (base.west);
+  \draw[arr] (conn.east) -- ++(0.35,0) |- (prop.west);
+  \draw[arr] (prop) -- node[below, font=\footnotesize] {alerts} (resp);
+  \draw[arr] (resp) -- node[right, font=\footnotesize] {rule} (fw);
+  \draw[arr, dashed] (fw.north) -- (16.0,-1.05) node[pos=0.5, right, font=\footnotesize] {drop};
+\end{tikzpicture}}
+\caption{Topology and data flow}
+\label{fig:overview-topology}
+\end{subfigure}
+
+\vspace{4pt}
+\begin{subfigure}{\linewidth}
+\centering
+\resizebox{0.86\linewidth}{!}{%
+\begin{tikzpicture}[font=\small]
+  \draw[-{Stealth[length=2.2mm]}] (0,0) -- (14.2,0) node[below left] {time};
+  \foreach \i in {0,...,11} { \fill[cattacker] (0.5+\i*1.1,0.3) circle (2.6pt); }
+  \draw[{Stealth[length=1.6mm]}-{Stealth[length=1.6mm]}] (0.5,0.7) -- (1.6,0.7) node[midway, above] {probe gap $d$};
+  \node[left, font=\footnotesize] at (0.3,0.3) {first probe};
+  \node[above, font=\footnotesize, align=center] at (12.6,0.5) {$T$-th distinct port,\\ alert of the long window};
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (4.7,-0.15) -- (6.95,-0.15)
+     node[midway, below=4pt] {short window, fewer than $T$ ports};
+  \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (0.35,-0.95) -- (12.75,-0.95)
+     node[midway, below=5pt] {long window, at least $T$ distinct ports};
+\end{tikzpicture}}
+\caption{Short and long window over a slow scan}
+\label{fig:overview-window}
+\end{subfigure}
+\caption{Laboratory and detection mechanism}
+\label{fig:overview}
+\end{figure}
+
+Fig.~\ref{fig:overview-topology} shows the laboratory that answers this question.
+An attacker host runs the student's scanner, a client host generates legitimate traffic, and a victim host runs the services, a monitor and the detectors on one local area network (LAN).
+The victim offers Secure Shell (SSH) and Hypertext Transfer Protocol (HTTP) services, two test services on personal ports that differ for every student, and a cluster of application endpoints.
+The monitor writes one line per TCP connection attempt to the victim into a connection log, the baseline and the proposed detector read this log and write alerts, and a responder turns alerts of the proposed detector into a firewall rule that drops the traffic of the alerted source.
+Fig.~\ref{fig:overview-window} illustrates why the window length matters.
+The probes of a slow scan arrive one probe gap $d$ apart, so a short window contains fewer distinct ports than the detection threshold $T$, whereas a long window collects $T$ distinct ports and its detector alerts.
+
+In this report, we present the laboratory and its experimental evaluation.
+To the best of our knowledge, the course Labtainers repository~\cite{courserepo} contains no laboratory in which students compare scan detectors with different window lengths and measure their detection delay and their false alerts on legitimate traffic, because its reconnaissance labs either use the scanner nmap~\cite{nmap} without a detector or detect fast scans with a Snort rule~\cite{snort}.
+The contributions of the project are the following.
+\begin{itemize}
+\item A three-host laboratory whose attack, legitimate traffic, monitor, detectors and responder are developed for it and start without manual configuration.
+\item An automated assessment of eight objectives along the course workflow from benign operation to the verification of the defense, with service ports and a threshold that differ for every student.
+\item An evaluation on 20 runs recorded in the running laboratory and replayed into three detectors, with a blocking analysis, a threshold sweep and a check of the monitor against the hosts' own records.
+\end{itemize}
+Sections~\ref{sec:problem} and~\ref{sec:threat} define the security problem and the threat model.
+Sections~\ref{sec:arch} to~\ref{sec:assess} describe the laboratory, its attack, its detection and defense, and its assessment.
+Sections~\ref{sec:method} to~\ref{sec:discussion} present and discuss the evaluation, and Section~\ref{sec:conclusion} concludes the report.
+
+% =====================================================================
+\section{Security Problem}
+\label{sec:problem}
+
+This section describes how a TCP connect scan reveals services and why window-based detectors miss slow scans.
+A TCP connect scan opens one ordinary connection per port.
+The scanner sends a synchronize (SYN) segment, and an open port answers with a synchronize-acknowledgment (SYN-ACK) segment, which the scanner completes with an acknowledgment (ACK) before it closes the connection.
+A closed port answers with a reset (RST) segment instead.
+A port behind a firewall that drops the SYN gives no answer, and the scanner reports it as filtered after a timeout~\cite{nmap}.
+Each probe therefore reveals the state of one port.
+
+A window-based detector keeps the connection attempts of each source within the last $W$ seconds and alerts when they cover at least $T$ distinct destination ports.
+A scan with a constant probe gap $d$ reaches its $T$-th distinct port $(T-1)\,d$ seconds after its first probe.
+The detector therefore alerts only if $(T-1)\,d < W$, and it then alerts $(T-1)\,d$ seconds after the first probe.
+The largest probe gap that a detector can detect is consequently $W/(T-1)$, and a scanner that waits longer between probes stays below the threshold in every window~\cite{staniford}.
+A longer window raises this gap, but legitimate traffic also accumulates distinct ports over a long window.
+A client that uses an application spread over many ports reaches $T$ distinct ports within minutes, even though every one of its connections succeeds.
+The share of failed attempts separates the two cases, because most probes of a scan reach closed ports.
+Jung et al.\ classify a source as a scanner from the success or failure of its first connection attempts to distinct hosts, using sequential hypothesis testing~\cite{jung}.
+The proposed detector adds a simpler failure-share condition to a long-window threshold detector, so that students can relate each condition to the traffic that it separates.
+
+% =====================================================================
+\section{Threat Model}
+\label{sec:threat}
+
+Table~\ref{tab:threat} summarizes the threat model.
+The attacker is a user of the attacker host who wants to learn the victim's open ports without being detected, and who chooses the port order and the timing of the probes freely.
+The defender sees only the TCP traffic to the victim and may block a detected source, accepting that a block of a falsely flagged host interrupts legitimate service.
+
+\begin{table}[t]
+\centering
+\caption{Threat model}
+\label{tab:threat}
+\small
+\begin{tabularx}{\linewidth}{@{}p{3.6cm}L@{}}
+\toprule
+Element & Description \\
+\midrule
+Protected system & Victim host with SSH, HTTP, two personal test services and an application cluster \\
+Attacker and access & User of the attacker host on the same LAN, without any account on the victim \\
+Attacker capabilities & TCP connections to any victim port, free choice of port order, probe gap, jitter and cover connections \\
+Attacker objective & Learn the victim's open ports without being detected \\
+Defender and information & Monitor, detectors and responder on the victim, which see every TCP connection attempt to the victim \\
+Assumptions & One scanning source without address spoofing, closed ports answer with RST as Linux does by default, the attacker cannot read or change the victim's logs \\
+Out of scope & Scans over protocols other than TCP, distributed scans from several sources, scans of other hosts \\
+Violated property & Confidentiality of the victim's service inventory through unauthorized reconnaissance \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================
+\section{Laboratory Architecture}
+\label{sec:arch}
+
+This section presents the topology and services, the legitimate traffic, and the changes since the first version of the laboratory.
+
+\subsection{Topology and Services}
+
+Table~\ref{tab:containers} lists the three containers, which Labtainers creates with Docker~\cite{docker} on one LAN, so no router and no static routes are needed.
+The victim's web server is a Python~3 port of the web server in the Labtainers designer templates and logs every request in the format that the Labtainers grader parses.
+Each test service completes the TCP handshake, sends a one-line banner and closes the connection, and one process serves the 16 endpoints of the application cluster in the same way.
+All services, the monitor and both detectors are systemd~\cite{systemd} units that the victim's first-start script enables after Labtainers has substituted the per-student parameters.
+A single \code{rebuild slow-scan} command therefore produces a working laboratory, and the services return after every restart.
+The responder unit is installed but not enabled, because the student turns the defense on during the exercise.
+
+\begin{table}[t]
+\centering
+\caption{Containers, services and student-developed code}
+\label{tab:containers}
+\small
+\begin{tabularx}{\linewidth}{@{}l l L L@{}}
+\toprule
+Container & Address & Base image and services & Student-developed code \\
+\midrule
+attacker & 172.20.0.10 & \code{labtainer.network2}, Python~3, nmap & \code{scan.py} \\
+client & 172.20.0.20 & \code{labtainer.network2}, curl, sshpass & \code{benign\_traffic.py} and its unit \\
+victim & 172.20.0.30 & \code{labtainer.network.ssh2}, scapy, SSH on port 22, HTTP on port 80, personal ports in 8000--8499 and 9000--9499, cluster on ports 7001--7016 & \code{monitor.py}, \code{detector.py}, \code{responder.py}, \code{testsvc.py}, \code{prestop}, reset and defense helpers \\
+\midrule
+Network & \multicolumn{3}{l}{\code{SLOWSCAN\_LAN} 172.20.0.0/24, gateway 172.20.0.100 for the Docker host} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Legitimate Traffic}
+
+The client starts its traffic generator as a systemd service at boot, so every student session and every grading session contains legitimate traffic.
+After a startup delay, the generator interleaves the five activities of Table~\ref{tab:benign}, each with intervals from its own seeded pseudo-random generator, so a run with the same seed repeats the same schedule.
+Each action and its outcome are written to a client log, which serves as the ground truth of the legitimate traffic.
+The client contacts one cluster endpoint at a time in rotating order, so it contacts only a few ports per minute, but within the proposed window it reaches more distinct ports than the highest threshold, and all of these connections succeed.
+The cluster therefore creates the legitimate case that a long window without the failure-share condition flags.
+The outage activity simulates a client that retries a retired service, which produces many failed attempts on one port only.
+
+\begin{table}[t]
+\centering
+\caption{Activities of the legitimate client}
+\label{tab:benign}
+\small
+\begin{tabularx}{\linewidth}{@{}l L l l@{}}
+\toprule
+Activity & Target and action & Interval (s) & Monitor result \\
+\midrule
+Web browsing & Four pages on port 80, in turn & 4--8 & OK \\
+SSH login & Password login on port 22, one command, logout & 80--125 & OK \\
+Health check & Ports 22, 80 and both personal ports & 55--65 per round & OK \\
+Application cluster & One of ports 7001--7016, rotating & 30--36 & OK \\
+Outage & Retired port 7999, retried for 120~s & 8--12, rounds every 720--960 & FAIL \\
+\midrule
+Startup delay & \multicolumn{3}{l}{30~s as a service, none in the recorded runs of Section~\ref{sec:method}} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Changes Since Milestone 2}
+
+The first version contained the topology, the victim services on fixed ports, the monitor, both detectors and an offline test suite.
+The final version adds the scanner, the traffic generator with the application cluster, and the responder with the defense and reset helpers.
+It replaces the fixed test ports and threshold with per-student parameters, and it adds the assessment hook with eight objectives, a reference solution script, and the scripts that record and evaluate the experimental runs.
+
+% =====================================================================
+\section{Attack Implementation}
+\label{sec:attack}
+
+The scanner \code{scan.py} is written for the laboratory instead of relying on an existing tool, so that students control and observe every timing parameter of the attack.
+It makes one ordinary \code{connect()} call per port and reports the port as open after a completed handshake, as closed after an RST, and as filtered when no answer arrives before its timeout.
+The probe gap is measured from the start of one probe to the start of the next, so waiting for an unanswered probe does not slow the scan further.
+A jitter option varies each gap by a uniform random fraction, a random-order option shuffles the ports, and a seed repeats both.
+Each probe is printed with its timestamp between a \code{START} and an \code{END} line, and Labtainers records this output for the instructor.
+The evasion option connects to a known open port before every probe.
+About half of the attempts then succeed, so the failure share stays below the limit of the proposed detector, which demonstrates the documented weakness of the proposed rule.
+The scanner refuses every target outside the lab subnet, and the Docker gateway, unless an explicit override is given, so that the exercise cannot be turned against systems outside the laboratory.
+
+Table~\ref{tab:presets} lists the presets of the student tasks, with the outcome that the window rule of Section~\ref{sec:problem} predicts for every threshold in the parameterized range.
+The fast preset covers the range of the personal ports and therefore discovers them.
+The too-slow preset uses a gap above the largest gap that the proposed detector can detect at any of these thresholds, which demonstrates the blind spot of the long window.
+The connect scan of nmap~\cite{nmap} with its fastest and its slowest timing template serves only as a comparison with an established tool.
+
+\begin{table}[t]
+\centering
+\caption{Scan presets and expected detector outcomes}
+\label{tab:presets}
+\small
+\begin{tabular}{@{}l l l l l@{}}
+\toprule
+Preset & Options of \code{scan.py} & Duration & Baseline & Proposed \\
+\midrule
+Fast & \code{--ports 1-9999 --delay 0.005} & about 1 min & alert & alert \\
+Slow & \code{--ports 20-40,75-83 --delay 10} & about 5 min & silent & alert \\
+Evasion & slow preset with \code{--evade 80} & about 10 min & silent & silent \\
+Too slow & \code{--ports 20-34 --delay 70} & about 16 min & silent & silent \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Detection and Defense}
+\label{sec:detect}
+
+This section presents the monitor, the three compared detectors, and the responder with its helpers, whose settings Table~\ref{tab:settings} lists.
+
+\subsection{Monitor}
+
+The monitor \code{monitor.py} on the victim captures TCP segments to and from the victim with scapy~\cite{scapy} and a Berkeley Packet Filter (BPF) expression, and it falls back to the output of tcpdump~\cite{tcpdump} if scapy cannot start.
+The first SYN of a source address, source port and destination port opens an attempt.
+The attempt becomes \code{OK} when the victim answers with SYN-ACK, \code{FAIL} when it answers with RST, and \code{TIMEOUT} when no answer arrives within the monitor timeout.
+A retransmitted SYN of a pending or recently timed-out attempt is not counted again, so one \code{connect()} call yields one line, whose format Appendix~\ref{app:logs} shows.
+Because the capture sees packets before the firewall drops them, the probes of a blocked source still appear in the log as \code{TIMEOUT}.
+
+\subsection{Detectors}
+
+Three detectors are compared, the baseline detector, the long-window variant and the proposed detector, because together they separate the effect of the window length from the effect of the failure-share condition.
+All three are modes of one script, \code{detector.py}, which keeps the attempts of each source within the window $(t-W,\,t]$, where $t$ is the time of the newest attempt in the log.
+A detector alerts on a source when the window contains at least $T$ distinct destination ports of that source, and the proposed detector additionally requires that a share of at least $\rho$ of these attempts failed, where \code{FAIL} and \code{TIMEOUT} both count as failures.
+After an alert, the same source is not alerted again for one window length.
+
+\textbf{Baseline detector.}
+The baseline detector uses a window of 60~s and represents the short-window threshold rule of commonly used scan detectors.
+Its largest detectable probe gap $W/(T-1)$ stays below 7~s at every threshold in the parameterized range.
+
+\textbf{Long-window variant.}
+The long-window variant uses the 600~s window of the proposed detector without the failure-share condition.
+It does not run live and is obtained by replaying a log with the failure-share limit set to zero, which shows what this condition contributes.
+
+\textbf{Proposed detector.}
+The proposed detector uses a window of 600~s and requires that at least 70\% of the attempts in the window failed, as set in the project proposal.
+Its largest detectable gap lies between 46~s and 67~s, above the gap of the slow preset, and the limit of 70\% lies well above the failure share of the legitimate client and below that of a scan over mostly closed ports, as Section~\ref{sec:results} confirms.
+
+The baseline and the proposed detector run as services that follow the growing log, survive its truncation and replacement, and write periodic heartbeat lines, so that the assessment can verify that a detector was running.
+The clock of a detector is the timestamp of the log lines, so replaying a recorded log yields the same alerts as following it live.
+An alert names the source, the victim, the counts of distinct ports and attempts, the failure share, the first attempt still in the window, and the detection delay from this attempt to the alert.
+
+\begin{table}[t]
+\centering
+\caption{Settings of the monitor, the detectors and the responder}
+\label{tab:settings}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabularx}{\linewidth}{@{}l c c c c L@{}}
+\toprule
+Detector & Window $W$ & Threshold $T$ & Failure share $\rho$ & $W/(T-1)$ at $T=10$ and $14$ & Deployment \\
+\midrule
+Baseline & 60~s & 10--14 & none & 6.7~s and 4.6~s & live service \\
+Long-window & 600~s & 10--14 & none & 66.7~s and 46.2~s & offline replay only \\
+Proposed & 600~s & 10--14 & 0.70 & 66.7~s and 46.2~s & live service \\
+\midrule
+Component & \multicolumn{5}{l}{Further settings} \\
+\midrule
+Detectors & \multicolumn{5}{l}{Re-alert pause of one window length, heartbeat every 30~s} \\
+Monitor & \multicolumn{5}{l}{Timeout 3~s, retransmission memory 30~s, scanner default timeout 1~s} \\
+Responder & \multicolumn{5}{l}{Block of 600~s per source, never the victim, the gateway, or the network and broadcast addresses} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Responder and Helpers}
+
+The responder \code{responder.py} follows the proposed detector's log and, for each alerted source, appends an iptables~\cite{iptables} \code{DROP} rule for TCP from that source to its own chain, to which a rule at the head of the \code{INPUT} chain jumps.
+It removes the rule after the block time and writes both steps as \code{BLOCK} and \code{UNBLOCK} lines to a response log.
+A \code{DROP} rule is used rather than \code{REJECT}, so the blocked scanner cannot tell open from closed ports and reports every later port as filtered.
+The client is not exempt from blocking, because a block of a falsely flagged legitimate host is the cost of the defense that the laboratory measures.
+The responder is off at boot, so that the detection tasks precede the defense task, and the student switches it with the \code{slowscan-defense} helper.
+The \code{slowscan-reset} helper removes the responder's rules, restarts both detectors with empty windows, writes a \code{RESET} marker into every log and restores the previous defense setting.
+Students run it before each new experiment, because the window and the re-alert pause of the proposed detector would otherwise carry the alert of one scan into the next.
+
+% =====================================================================
+\section{Automated Assessment and Parameterization}
+\label{sec:assess}
+
+This section describes the per-student parameters, the assessment mechanism, and the objectives with two graded sessions.
+
+\subsection{Parameterization}
+
+Labtainers derives three values from each student's identity with its \code{RAND\_REPLACE} mechanism~\cite{labtainers}, and Table~\ref{tab:params} lists them with the files in which they are substituted.
+The two personal ports differ for every student, so students have to scan to find them, and the threshold sets $T$ for both deployed detectors.
+The assessment hook receives the same values, so every session is graded against the student's own laboratory, and a solution copied from another student does not pass the first objective.
+The configured upper limits are one below the effective ones, because the Python implementation of \code{RAND\_REPLACE} can return its configured maximum plus one, which a unit test of the lab checks.
+
+\begin{table}[t]
+\centering
+\caption{Per-student parameters and fixed assessment constants}
+\label{tab:params}
+\small
+\begin{tabularx}{\linewidth}{@{}l l l L@{}}
+\toprule
+Value & Effective range & Configured & Substituted in or used by \\
+\midrule
+Personal port 1 (inventory) & 8000--8499 & 8000--8498 & \code{testsvc1} unit, client service, \code{prestop} \\
+Personal port 2 (backup) & 9000--9499 & 9000--9498 & \code{testsvc2} unit, client service, \code{prestop} \\
+Threshold $T$ & 10--14 & 10--13 & baseline and proposed detector units, \code{prestop} \\
+\midrule
+Idle gap that ends an episode & \multicolumn{2}{l}{120~s, fixed} & \code{prestop} \\
+Minimum median gap of a slow episode & \multicolumn{2}{l}{8~s, fixed} & \code{prestop} \\
+Margin of the alert deadline & \multicolumn{2}{l}{15~s, fixed} & \code{prestop} \\
+Time limit of the hook & \multicolumn{2}{l}{20~s, fixed} & Labtainers at \code{stoplab} and \code{checkwork} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Assessment Mechanism}
+
+When the student runs \code{stoplab} or \code{checkwork}, Labtainers runs the victim's \code{prestop} hook within a time limit.
+The hook reads the connection log, the logs of both detectors and of the responder, and the web server's log, and it prints one \code{yes} or \code{no} line per objective.
+The results configuration extracts these tokens, the goals configuration passes an objective whose token equals \code{yes}, and the raw logs are collected with the session, so the instructor can check every grade.
+A unit test confirms that the hook assesses the log of a scan over the full port range within the time limit.
+
+The hook first divides the attacker's attempts into episodes, which end at a \code{RESET} marker or at an idle gap longer than 120~s.
+An episode qualifies only if it reaches $T$ distinct ports, and it is slow if the median gap between its attempts is at least 8~s, both over the whole episode and up to its $T$-th distinct port, and fast otherwise.
+This minimum gap exceeds the largest gap that the baseline detector can detect at any threshold in Table~\ref{tab:settings}, so the baseline can never catch a slow episode.
+An alert counts for an episode only if it names the attacker and the victim, lies inside the episode and its reset segment, and reports a first attempt inside the episode, so alerts left over from an earlier experiment earn no credit.
+The proposed detector must alert within $(T-1)\,g + 15$~s of the episode's first attempt, where $g$ is the episode's median gap, which scales the expected delay of Section~\ref{sec:problem} with each student's threshold and speed.
+
+\subsection{Objectives and Graded Sessions}
+
+Table~\ref{tab:objectives} lists the eight objectives, which follow the course workflow from the discovery of the services and the detection of a fast scan, through the slow scan that only the proposed detector catches, to the defense and the verification that legitimate traffic still works.
+Unit tests on synthetic logs check that sessions without a slow scan, without a reset, without the personal ports or without the defense fail the corresponding objectives.
+
+\begin{table}[t]
+\centering
+\caption{Objectives and the results of two graded sessions}
+\label{tab:objectives}
+\small
+\begin{tabularx}{\linewidth}{@{}c p{3.7cm} L c c@{}}
+\toprule
+\# & Objective & Evidence computed by \code{prestop} & Full session & Fast scan only \\
+\midrule
+1 & Personal services reached & \code{OK} results of the attacker on both personal ports & pass & pass \\
+2 & Baseline detected a fast scan & Baseline alert on the attacker inside a fast episode & pass & pass \\
+3 & Slow scan performed & Episode with $T$ distinct ports and a median gap of at least 8~s & pass & -- \\
+4 & Baseline missed the slow scan & Baseline heartbeat inside the slow episode and no baseline alert on the attacker in it & pass & -- \\
+5 & Proposed detector caught the slow scan & Proposed alert on the attacker inside the slow episode within $(T-1)\,g + 15$~s of its first attempt & pass & -- \\
+6 & Legitimate traffic not flagged & Successful client requests in the web log, both detector logs present, no alert on the client & pass & pass \\
+7 & Defense stopped the slow scan & Block of the attacker inside a slow episode, later attempts during the block, all of them \code{TIMEOUT} & pass & -- \\
+8 & Legitimate traffic kept working & Successful client attempt during a block of the attacker, client never blocked & pass & -- \\
+\midrule
+& \multicolumn{2}{l}{Objectives passed} & 8 of 8 & 3 of 8 \\
+& \multicolumn{2}{l}{Personal ports and threshold $T$} & 8129, 9310, 14 & 8245, 9066, 11 \\
+& \multicolumn{2}{l}{Proposed alert delay at $d=10$~s, measured and expected $(T-1)\,d$} & 130~s, 130~s & -- \\
+& \multicolumn{2}{l}{Time from the alert to the block} & 1~s & -- \\
+& \multicolumn{2}{l}{Probes of the defended scan unanswered after the block} & 3 of 17 & -- \\
+& \multicolumn{2}{l}{Client connections during the block that succeeded} & 11 of 11 & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two sessions were graded with the Labtainers command \code{gradelab}, each in a newly built laboratory with a different student identity.
+In the full session, the student ran a fast scan, a slow scan, and a slow scan with the defense on, whereas the control session contained only the fast scan.
+As Table~\ref{tab:objectives} shows, the full session passed all eight objectives, and the control session passed only the three that a fast scan and the client's traffic can satisfy.
+In the full session, the proposed detector alerted exactly after the expected delay, the responder blocked the attacker one second later, and the remaining probes went unanswered while every client connection during the block succeeded.
+The sessions ran in Docker under amd64 emulation on an Apple Silicon host.
+The reference solution \code{tests/solve.sh} plays the full session through \code{docker exec}, runs \code{stoplab} and \code{gradelab}, and fails unless every objective passes.
+
+% =====================================================================
+\section{Experimental Methodology}
+\label{sec:method}
+
+This section states the evaluation questions, describes the recorded runs, and defines the detectors and metrics of the analysis.
+
+\subsection{Questions}
+
+The evaluation answers five questions, which extend the questions of the project proposal with the example questions of the course definition~\cite{coursedef}.
+\begin{enumerate}[label=Q\arabic*.,leftmargin=2.2em]
+\item Does the long window detect slow scans that the baseline detector misses, and how does detection change with the probe gap?
+\item Can the detectors distinguish the scan from legitimate traffic, and what does the failure-share condition contribute?
+\item How long after the first probe is a scan detected, and how does the delay depend on the threshold?
+\item If the alerted source is blocked, how much of the scan still succeeds, and how many legitimate connections are blocked?
+\item How accurately does the monitor record the connection attempts?
+\end{enumerate}
+
+\subsection{Recorded Runs}
+
+The runs were recorded in the running laboratory by \code{tests/record\_runs.sh}, which drives the containers from the host.
+During the recordings, the responder and the client's always-on service were stopped, and the client generator ran with the seed of each run and without a startup delay.
+In each scan run, the attacker scanned 16 ports of the victim in random order with jitter and the probe gap of the run, while the client generated its traffic for slightly longer than the scan.
+Only one of these ports is open, so 15 of the 16 probes of every scan fail.
+Sixteen ports exceed every threshold in the parameterized range, and a scan over them at the largest gap stays shorter than the proposed window.
+Each benign run contained the client's traffic only and lasted longer than the proposed window, so that the window filled completely.
+Every probe gap was combined with five seeds, and one benign run was recorded per seed.
+The connection log of every run was kept together with the scanner's output, the client's log and the run's ground-truth label, and Table~\ref{tab:runs} summarizes the recorded traffic.
+
+\begin{table}[t]
+\centering
+\caption{Recorded runs and their traffic}
+\label{tab:runs}
+\small
+\begin{tabular}{@{}l P{0.8cm} P{1.3cm} P{1.3cm} P{1.3cm} P{1.3cm} P{1.3cm} P{1.3cm} P{1.6cm}@{}}
+\toprule
+& & & \multicolumn{2}{c}{Attacker} & \multicolumn{4}{c}{Client} \\
+\cmidrule(lr){4-5}\cmidrule(l){6-9}
+Run type & Runs & Duration (s) & Attempts per run & Failed share & Attempts per run & Distinct ports per run & Failed share & Peak failed share in 600~s \\
+\midrule
+Scan, $d = 1$~s & 5 & 22--26 & 16 & 93.8\% & 11 & 5 & 0.0\% & 0.0\% \\
+Scan, $d = 10$~s & 5 & 175--182 & 16 & 93.8\% & 52 & 10 & 0.0\% & 0.0\% \\
+Scan, $d = 30$~s & 5 & 522--527 & 16 & 93.8\% & 159 & 21 & 7.7\% & 10.7\% \\
+Benign & 5 & 651--659 & -- & -- & 196 & 21 & 6.2\% & 10.7\% \\
+\midrule
+\multicolumn{9}{@{}p{\linewidth}@{}}{Scanned ports 20--35 of the victim, only port 22 open, random order, jitter 0.3, seeds 1--5, 20 runs in total, recorded on 19 and 20 December 2026.} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Detectors and Metrics}
+
+The script \code{tests/evaluate.py} replays every recorded log into the three detectors of Section~\ref{sec:detect}, all with $T=12$, the middle of the parameterized range and the value of the proposal.
+All detectors therefore see identical input, and because a detector's clock is the log's timestamps, a replay yields the alerts that a live detector would have raised at the same threshold.
+The decision unit is one source in one run under one detector.
+An alert on the attacker in a scan run is a true positive (TP) and its absence a false negative (FN), whereas an alert on the client in any run is a false positive (FP) and its absence a true negative (TN).
+The detection rate is the share of scan runs with a TP at a given probe gap, and the false-positive rate (FPR) is $\mathrm{FP}/(\mathrm{FP}+\mathrm{TN})$.
+Precision, recall and the F1 score follow from these counts as
+\begin{equation}
+\text{Precision} = \frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FP}},\qquad
+\text{Recall} = \frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FN}},\qquad
+\text{F1} = \frac{2\cdot\text{Precision}\cdot\text{Recall}}{\text{Precision}+\text{Recall}}.
+\end{equation}
+The detection delay is the time from the attacker's first probe to the first alert on it, with a resolution of one second because the log has whole-second timestamps.
+
+Three further analyses were computed by \code{report/report\_stats.py} from the same recordings and with the same detector code.
+The blocking analysis assumes that the first alert of a detector on a source blocks that source for the responder's block time, and it counts the attacker probes after the alert's second, the scans that found the open port before the block, and the client connections that would have fallen into a block of the client.
+The threshold sweep repeats the replay for every threshold from 10 to 14.
+The monitor check compares every probe result that the scanner printed and every action that the client logged with the monitor's line for the same port and outcome.
+
+% =====================================================================
+\section{Results}
+\label{sec:results}
+
+This section reports the detection across probe gaps, the role of the failure-share condition, the delay across thresholds, the blocking analysis and the accuracy of the monitor.
+
+\subsection{Detection Across Probe Gaps}
+
+Table~\ref{tab:detection} gives the detection rate and delay of each detector, where the delay is the mean over the detected scans of the five seeds, with the minimum and maximum in parentheses.
+All three detectors detected every scan at the 1~s gap, after 11~s on average.
+At the 10~s and 30~s gaps, the baseline detector missed all ten scans, whereas the long-window variant and the proposed detector detected all of them, after 111~s and 333~s on average.
+The two long-window detectors alerted at the same time in every scan run, because the failure share of the scan already exceeded the limit when the window reached the threshold.
+
+\begin{table}[t]
+\centering
+\caption{Detection rate and detection delay at $T=12$}
+\label{tab:detection}
+\small
+\begin{tabular}{@{}l c c c c c c@{}}
+\toprule
+& \multicolumn{3}{c}{Detection rate} & \multicolumn{3}{c}{Detection delay (s), mean (min--max)} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Detector & $d=1$~s & $d=10$~s & $d=30$~s & $d=1$~s & $d=10$~s & $d=30$~s \\
+\midrule
+Baseline & 5/5 & 0/5 & 0/5 & 11 (10--12) & -- & -- \\
+Long-window & 5/5 & 5/5 & 5/5 & 11 (10--12) & 111 (107--125) & 333 (321--374) \\
+Proposed & 5/5 & 5/5 & 5/5 & 11 (10--12) & 111 (107--125) & 333 (321--374) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Legitimate Traffic and the Failure-Share Condition}
+
+Fig.~\ref{fig:windows} follows the trailing windows of the attacker in the 10~s scan run and of the client in the benign run, both with seed~1, in one-second steps from each source's first attempt.
+As Fig.~\ref{fig:win-attacker} shows, the attacker never had more than 7 distinct ports in a 60~s window, whereas its 600~s window reached the threshold of 12 ports after 109~s.
+The client in Fig.~\ref{fig:win-client} also had at most 7 ports in a 60~s window, but its 600~s window reached 12 ports after 240~s because of the rotating cluster connections.
+Fig.~\ref{fig:win-fail} separates the two sources, because the attacker's failure share in the 600~s window exceeded 90\% from its tenth distinct port on, while the client's share stayed at or below 10\% even during the outage.
+
+\begin{figure}[t]
+\centering
+\pgfplotsset{every axis/.append style={width=\linewidth, height=4.4cm, tick label style={font=\scriptsize},
+  label style={font=\scriptsize}, legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85, text opacity=1},
+  legend cell align=left}}
+\begin{subfigure}[t]{0.325\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[xmin=0, xmax=150, ymin=0, ymax=23, xlabel={Time since first attempt (s)}, ylabel={Distinct ports in window},
+  legend pos=north west]
+\addplot[const plot, thick, cshort] coordinates {(0,1) (7,2) (19,3) (29,4) (41,5) (48,6) (57,7) (60,6) (67,5) (69,6) (77,7) (79,6) (89,5) (90,6) (101,5) (102,6) (108,5) (109,6) (127,7) (129,6) (137,5) (139,6) (149,7) (150,7)};
+\addlegendentry{60~s window}
+\addplot[const plot, thick, clong] coordinates {(0,1) (7,2) (19,3) (29,4) (41,5) (48,6) (57,7) (69,8) (77,9) (90,10) (102,11) (109,12) (117,13) (127,14) (139,15) (149,16) (150,16)};
+\addlegendentry{600~s window}
+\addplot[dashed, gray, thick] coordinates {(0,12) (150,12)};
+\addlegendentry{threshold $T$}
+\end{axis}
+\end{tikzpicture}
+\caption{Attacker, scan with $d=10$~s}
+\label{fig:win-attacker}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.325\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[xmin=0, xmax=660, ymin=0, ymax=23, xlabel={Time since first attempt (s)}, ylabel={Distinct ports in window},
+  legend pos=north west, xtick={0,200,400,600}]
+\addplot[const plot, thick, cshort] coordinates {(0,1) (2,2) (7,5) (34,6) (62,5) (67,3) (68,5) (69,6) (94,5) (102,6) (129,5) (138,6) (162,5) (171,6) (198,5) (204,6) (231,5) (240,6) (264,5) (275,6) (292,7) (298,5) (300,4) (303,6) (305,7) (335,6) (340,7) (365,6) (375,7) (400,6) (407,7) (435,6) (438,7) (464,6) (467,5) (473,6) (498,5) (508,6) (532,3) (533,2) (535,5) (543,6) (568,5) (576,6) (603,5) (611,6) (636,5) (645,6) (654,3) (655,6) (659,6)};
+\addlegendentry{60~s window}
+\addplot[const plot, thick, clong] coordinates {(0,1) (2,2) (7,5) (34,6) (69,7) (102,8) (138,9) (171,10) (204,11) (240,12) (275,13) (292,14) (305,15) (340,16) (375,17) (407,18) (438,19) (473,20) (508,21) (659,21)};
+\addlegendentry{600~s window}
+\addplot[dashed, gray, thick] coordinates {(0,12) (660,12)};
+\addlegendentry{threshold $T$}
+\end{axis}
+\end{tikzpicture}
+\caption{Client, benign run}
+\label{fig:win-client}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.325\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[xmin=0, xmax=660, ymin=0, ymax=105, xlabel={Time since first attempt (s)}, ylabel={Failed share in 600~s window (\%)},
+  legend style={at={(0.97,0.45)}, anchor=east}, xtick={0,200,400,600}]
+\addplot[const plot, thick, cattacker] coordinates {(0,0) (7,50) (19,67) (29,75) (41,80) (48,83) (57,86) (69,88) (77,89) (90,90) (102,91) (109,92) (127,93) (149,94)};
+\addlegendentry{attacker}
+\addplot[const plot, thick, cclient] coordinates {(0,0) (292,1) (302,2) (311,3) (323,4) (333,5) (343,6) (354,7) (358,6) (364,7) (376,8) (395,9) (404,10) (409,9) (462,8) (535,7) (659,7)};
+\addlegendentry{client}
+\addplot[dashed, gray, thick] coordinates {(0,70) (660,70)};
+\addlegendentry{limit $\rho$}
+\end{axis}
+\end{tikzpicture}
+\caption{Failure share of both sources}
+\label{fig:win-fail}
+\end{subfigure}
+\caption{Trailing windows of the attacker and the client, seed 1}
+\label{fig:windows}
+\end{figure}
+
+Table~\ref{tab:confusion} counts the decisions of all 20 runs.
+The long-window variant flagged the client in all five benign runs and in the five scan runs at the 30~s gap, which last long enough for the client to reach 12 distinct ports, but in none of the shorter scan runs.
+Its precision was therefore 0.60 at an FPR of 0.50, whereas the proposed detector reached a precision, recall and F1 score of 1.00 without a false positive.
+The baseline detector raised no false positive either, but its recall of 0.33 limited its F1 score to 0.50.
+As Table~\ref{tab:runs} shows, the client's failure share never exceeded 10.7\% in any 600~s window, which leaves a wide margin below the limit of 70\%.
+
+\begin{table}[t]
+\centering
+\caption{Decisions and derived metrics over the 20 runs at $T=12$}
+\label{tab:confusion}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l c c c c c c c c@{}}
+\toprule
+Detector & TP & FN & FP & TN & Precision & Recall & F1 score & FPR \\
+\midrule
+Baseline & 5 & 10 & 0 & 20 & 1.00 & 0.33 & 0.50 & 0.00 \\
+Long-window & 15 & 0 & 10 & 10 & 0.60 & 1.00 & 0.75 & 0.50 \\
+Proposed & 15 & 0 & 0 & 20 & 1.00 & 1.00 & 1.00 & 0.00 \\
+\midrule
+\multicolumn{9}{@{}l}{Positives are the attacker in the 15 scan runs, negatives the client in all 20 runs.} \\
+\multicolumn{9}{@{}l}{Long-window FP in 5 of 5 benign runs, 5 of 5 scan runs at $d=30$~s, 0 of 10 scan runs at $d=1$ and $10$~s.} \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{Detection Delay Across Thresholds}
+
+Table~\ref{tab:sweep} repeats the replay for every threshold in the parameterized range.
+The detection outcome did not depend on the threshold, because the baseline detector detected only the 1~s scans, the proposed detector detected all 15 scans without a false positive, and the long-window variant flagged the client in all five benign runs.
+The mean delay of the proposed detector grew linearly with the threshold and stayed close to the expected delay $(T-1)\,d$ of Section~\ref{sec:problem} at both slow gaps.
+Students with different thresholds therefore observe the same outcomes, while their alerts arrive at the delays that the assessment derives from their own threshold.
+
+\begin{table}[t]
+\centering
+\caption{Threshold sweep over the parameterized range}
+\label{tab:sweep}
+\small
+\begin{tabular}{@{}c c c c c c c c@{}}
+\toprule
+& \multicolumn{2}{c}{Scans detected} & \multicolumn{2}{c}{Benign runs flagged} & \multicolumn{3}{c}{Proposed delay (s), mean (expected $(T-1)\,d$)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-8}
+$T$ & Baseline & Proposed & Long-window & Proposed & $d=1$~s & $d=10$~s & $d=30$~s \\
+\midrule
+10 & 5/15 & 15/15 & 5/5 & 0/5 & 9 (9) & 91 (90) & 273 (270) \\
+11 & 5/15 & 15/15 & 5/5 & 0/5 & 10 (10) & 102 (100) & 305 (300) \\
+12 & 5/15 & 15/15 & 5/5 & 0/5 & 11 (11) & 111 (110) & 333 (330) \\
+13 & 5/15 & 15/15 & 5/5 & 0/5 & 12 (12) & 121 (120) & 361 (360) \\
+14 & 5/15 & 15/15 & 5/5 & 0/5 & 13 (13) & 131 (130) & 392 (390) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Blocking Analysis}
+
+Table~\ref{tab:blocking} applies the responder's block to the first alert of each detector.
+With the proposed detector, the four probes that follow the twelfth probe of every scan would have been dropped, which blocks 20 of the 80 probes at every gap.
+The scan still found the open port before the block in four of the five runs per gap, because the open port came after the twelfth probe in only one of the five random port orders.
+The baseline detector blocked the same probes at the 1~s gap but none at the slower gaps.
+The long-window variant blocked the attacker like the proposed detector, but its false alerts would also have blocked 457 of the 794 client connections in the 30~s scan runs and 641 of 978 in the benign runs.
+The graded session in Table~\ref{tab:objectives} confirms this behavior in the running laboratory, with the last probes of the defended scan unanswered and the client unaffected.
+
+\begin{table}[t]
+\centering
+\caption{Blocking analysis at $T=12$ with a block of 600~s}
+\label{tab:blocking}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l c c c c c c c c@{}}
+\toprule
+& \multicolumn{3}{c}{Attacker probes blocked} & \multicolumn{3}{c}{Scans that found the open port} & \multicolumn{2}{c}{Client connections blocked} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-9}
+Detector & $d=1$~s & $d=10$~s & $d=30$~s & $d=1$~s & $d=10$~s & $d=30$~s & Scan runs & Benign runs \\
+\midrule
+Baseline & 20/80 & 0/80 & 0/80 & 4/5 & 5/5 & 5/5 & 0/1107 & 0/978 \\
+Long-window & 20/80 & 20/80 & 20/80 & 4/5 & 4/5 & 4/5 & 457/1107 & 641/978 \\
+Proposed & 20/80 & 20/80 & 20/80 & 4/5 & 4/5 & 4/5 & 0/1107 & 0/978 \\
+\midrule
+\multicolumn{9}{@{}l}{The 457 client connections blocked in scan runs all belong to the runs at $d=30$~s, which contain 794 client connections.} \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{Monitor Accuracy}
+
+Table~\ref{tab:accuracy} compares the monitor's log with the hosts' own records.
+Each of the 240 probes that the scanner reported had a monitor line with the matching outcome, and all 2085 client actions appeared with the matching port and outcome, including the 122 failed outage retries.
+Every other legitimate action succeeded, so the services stayed available during all scans.
+
+\begin{table}[t]
+\centering
+\caption{Connection attempts reported by the hosts and matched by the monitor}
+\label{tab:accuracy}
+\small
+\begin{tabular}{@{}l r r r@{}}
+\toprule
+Source of the record & Attempts & Successful & Matched in the connection log \\
+\midrule
+Scanner output, all scan runs & 240 & 15 & 240 \\
+Client log, all runs & 2085 & 1963 & 2085 \\
+\quad of which outage retries & 122 & 0 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Discussion and Limitations}
+\label{sec:discussion}
+
+This section answers the evaluation questions, lists the limitations, and records the deviations from the proposal.
+
+\subsection{Discussion}
+
+For Q1, the 600~s window detected every scan at 10~s and 30~s that the 60~s window missed, and the rule $(T-1)\,d < W$ explains both outcomes.
+For Q2, the failure-share condition alone kept the client unflagged, because without it the long window flagged a client that used an application spread over many ports after about four minutes of ordinary traffic, as Fig.~\ref{fig:win-client} shows.
+For Q3, the delay followed $(T-1)\,d$ at every threshold, so a scan at 30~s needs more than five minutes before the alert.
+For Q4, a block at the alert stops only the probes after the threshold-th probe, so the defense limits the extent of a scan rather than its first discoveries, and a false alert cuts off most connections of a legitimate host, which makes precision the condition for an automatic block.
+For Q5, the monitor recorded every attempt that the hosts reported at the traffic rates of the laboratory.
+For teaching, each condition of the proposed rule has a visible effect in the logs, because the baseline misses the slow scan, the long window alone flags the client, and the failure share removes this alert.
+
+\subsection{Limitations}
+
+\begin{itemize}
+\item Scans with a probe gap of at least $W/(T-1)$ are missed by design, as the too-slow preset demonstrates.
+\item The evasion preset keeps the failure share near one half and evades the proposed detector, which unit tests confirm on synthetic traces for every threshold from 10 to 14, but no evasion run was recorded in the laboratory.
+\item The threat model covers one source over TCP without address spoofing, so distributed scans and scans over other protocols are not addressed.
+\item The legitimate traffic is a synthetic profile designed for the laboratory, so the absence of false positives holds for this profile and not for arbitrary networks, and the outage is simulated by the client.
+\item The student has administrator rights on the victim, which the helpers need, and could therefore change the logs that the assessment trusts.
+\item Other Labtainers labs use the same subnet, so only one of them can run at a time.
+\item Scans with gaps close to $W/(T-1)$, nmap scans, packet captures and the overhead of the monitor were planned for the evaluation but not measured, and the graded sessions ran under emulation.
+\end{itemize}
+
+\subsection{Deviations from the Proposal}
+
+The slow-scan objective uses the median gap instead of the mean gap and requires the episode to be slow up to its $T$-th distinct port.
+The fixed delay bound of the proposal was replaced by $(T-1)\,g + 15$~s, which scales with the threshold and the speed.
+The assessment grew from four to eight objectives, the application cluster was added so that the long window alone produces measurable false alerts, and the responder with its helpers was added so that the laboratory covers the defense and verification steps of the course workflow.
+
+% =====================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+This report presented \code{slow-scan}, a Labtainers laboratory in which students compare a short-window and a long-window scan detector against their own scanner while a client generates legitimate traffic.
+The most important finding is that the proposed detector, which combines a 600~s window with a failure-share condition, detected every recorded scan at probe gaps of 1, 10 and 30~s without flagging the client, whereas the baseline detector detected only the scans at 1~s.
+Without the failure-share condition, the long window flagged the client in half of the runs, and a block would have cut off most of the client's connections.
+The detection delay followed $(T-1)\,d$ at every threshold in the parameterized range, the monitor matched every connection that the hosts reported, and the eight objectives graded a full session as complete and a partial session as incomplete.
+These results come at the cost of detection delays of several minutes and of a blind spot for scans slower than $W/(T-1)$ or hidden behind successful connections.
+Our future work will turn the laboratory into the student manual and the instructor guide of the next milestone, record evasion scans and slower scans in the running laboratory, and measure the overhead of the monitor and the detectors.
+
+\section*{Acknowledgments}
+
+The laboratory builds on the Labtainers framework~\cite{labtainers} and the course repository~\cite{courserepo}.
+The victim's web server is a Python~3 port of the web server in the Labtainers designer templates, and its service units follow the pattern of the \code{iptables2} lab.
+The laboratory uses scapy~\cite{scapy}, tcpdump~\cite{tcpdump}, nmap~\cite{nmap} and iptables~\cite{iptables}, and its window rule follows the idea of the Zeek scan policy~\cite{zeekscan}.
+
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+\bibitem{labtainers}
+M.~F. Thompson and C.~E. Irvine, ``Individualizing cybersecurity lab exercises with Labtainers,'' \emph{IEEE Security \& Privacy}, vol.~16, no.~2, pp.~91--95, 2018.
+
+\bibitem{courserepo}
+CENG 519 course Labtainers repository, \url{https://github.com/cengwins/Labtainers}.
+
+\bibitem{bhuyan}
+M.~H. Bhuyan, D.~K. Bhattacharyya, and J.~K. Kalita, ``Surveying port scans and their detection methodologies,'' \emph{The Computer Journal}, vol.~54, no.~10, pp.~1565--1581, 2011.
+
+\bibitem{zeekscan}
+The Zeek Project, ``TCP scan detection policy, \code{policy/misc/scan.zeek},'' \url{https://docs.zeek.org/en/v6.0.9/scripts/policy/misc/scan.zeek.html}.
+
+\bibitem{bro}
+V.~Paxson, ``Bro, a system for detecting network intruders in real-time,'' \emph{Computer Networks}, vol.~31, no.~23--24, pp.~2435--2463, 1999.
+
+\bibitem{staniford}
+S.~Staniford, J.~A. Hoagland, and J.~M. McAlerney, ``Practical automated detection of stealthy portscans,'' \emph{Journal of Computer Security}, vol.~10, no.~1--2, pp.~105--136, 2002.
+
+\bibitem{jung}
+J.~Jung, V.~Paxson, A.~W. Berger, and H.~Balakrishnan, ``Fast portscan detection using sequential hypothesis testing,'' in \emph{Proc. IEEE Symposium on Security and Privacy}, 2004, pp.~211--225.
+
+\bibitem{snort}
+M.~Roesch, ``Snort, lightweight intrusion detection for networks,'' in \emph{Proc. 13th USENIX Conference on System Administration (LISA)}, 1999, pp.~229--238.
+
+\bibitem{nmap}
+G.~F. Lyon, \emph{Nmap Network Scanning}. Sunnyvale, CA, USA, Insecure.Com LLC, 2009.
+
+\bibitem{scapy}
+P.~Biondi and the Scapy community, ``Scapy,'' \url{https://scapy.net}.
+
+\bibitem{iptables}
+The netfilter.org project, ``iptables,'' \url{https://www.netfilter.org/projects/iptables/}.
+
+\bibitem{tcpdump}
+The Tcpdump Group, ``tcpdump and libpcap,'' \url{https://www.tcpdump.org}.
+
+\bibitem{systemd}
+The systemd project, ``systemd, system and service manager,'' \url{https://systemd.io}.
+
+\bibitem{docker}
+Docker Inc., ``Docker,'' \url{https://www.docker.com}.
+
+\bibitem{coursedef}
+CENG 519 Network Security, ``Graduate network security term project, reusable lab development using Labtainers,'' course document, 2026.
+\end{thebibliography}
+
+% =====================================================================
+\clearpage
+\appendix
+\section{Reproducing the Results}
+\label{app:repro}
+
+The commands below rebuild the laboratory, play and grade the reference session, and recompute every result of this report.
+The first group runs on a Linux host with Labtainers, and the second group runs anywhere with Python~3.
+
+\begin{small}
+\begin{verbatim}
+export LABTAINER_DIR=~/Labtainers
+cd $LABTAINER_DIR/scripts/labtainer-student
+rebuild slow-scan -f                        # build and start the lab
+bash $LABTAINER_DIR/labs/slow-scan/tests/runtime_check.sh --slow
+bash $LABTAINER_DIR/labs/slow-scan/tests/solve.sh   # full session, stoplab, gradelab
+bash $LABTAINER_DIR/labs/slow-scan/tests/record_runs.sh <out>   # about 2 hours
+
+python3 labs/slow-scan/tests/check_lab.py              # static checks
+python3 -m unittest discover -s labs/slow-scan/tests   # offline tests
+python3 labs/slow-scan/tests/evaluate.py labs/slow-scan/tests/evaluation
+python3 report/report_stats.py              # Tables 9 and 11 to 13
+python3 report/report_stats.py --figure     # coordinates of Fig. 2
+\end{verbatim}
+\end{small}
+
+\section{Log Formats}
+\label{app:logs}
+
+The lines below show the formats of the connection log, a detector heartbeat, an alert and the responder's entries.
+The two connection lines and the alert come from the recorded run with $d=10$~s and seed~1, replayed into the proposed detector, whereas the other lines show their format with placeholders.
+
+\begin{small}
+\begin{verbatim}
+2026-12-19T22:03:58 src=172.20.0.10 sport=36430 dst=172.20.0.30 dport=22 result=OK
+2026-12-19T22:04:05 src=172.20.0.10 sport=60710 dst=172.20.0.30 dport=30 result=FAIL
+<time> HEARTBEAT mode=proposed window=600 threshold=12 fail_ratio=0.70 events=<n>
+2026-12-19T22:05:47 ALERT mode=proposed src=172.20.0.10 dst=172.20.0.30 ports=12
+    attempts=12 fail=0.92 first_seen=2026-12-19T22:03:58 delay=109
+<time> BLOCK src=172.20.0.10 reason=<alert line>
+<time> UNBLOCK src=172.20.0.10 reason=expired
+<time> RESET
+\end{verbatim}
+\end{small}
+
+\end{document}

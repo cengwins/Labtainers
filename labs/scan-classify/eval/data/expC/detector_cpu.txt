@@ -1,0 +1,1 @@
+   1017     181        2 python3 detector.py --alerts /home/ubuntu/alerts_c.log

@@ -70,6 +70,7 @@ def main():
     conf = load_conf(os.path.join(HERE, 'target.conf'))
     port = int(conf.get('covert_port', 9000))
     field = cc.field_by_id(int(conf.get('field_id', 0)))
+    channel_key = conf.get('channel_key', '')
     attacker_ip = conf.get('attacker_ip', '0.0.0.0')
     out_file = conf.get('out_file', '/home/admin/received_secret.txt')
     log_file = conf.get('log_file', '/var/log/covert_recv.log')
@@ -88,8 +89,8 @@ def main():
     start_listener(port, lambda msg: log(logfh, msg))
     log(logfh, f'RECV START port={port} field={field.name} filter_src={attacker_ip}')
 
-
     buffers = {}
+    seen_seqs = {}
     last_secret = {}
 
     while True:
@@ -107,14 +108,19 @@ def main():
         tcp = tcpkit.parse_tcp(ip['payload'])
         if tcp is None or tcp['dport'] != port:
             continue
-
-        is_covert, value = field.extract(tcp)
-        if not is_covert:
+        if not tcp['flag_ack'] or not tcp['payload']:
             continue
+
         key = (ip['src'], tcp['sport'])
+        seen = seen_seqs.setdefault(key, set())
+        if tcp['seq'] in seen:
+            continue
+        seen.add(tcp['seq'])
+
+        value = field.extract(tcp, channel_key=channel_key)
         buf = buffers.setdefault(key, [])
         buf.append(value)
-        secret = cc.decode(buf, field)
+        secret = cc.decode_candidates(buf, field)
         if secret is not None and last_secret.get(key) != secret:
             last_secret[key] = secret
             text = secret.decode('utf-8', 'replace')
@@ -123,10 +129,9 @@ def main():
                     f.write(text + '\n')
             except Exception as e:
                 log(logfh, f'WARN could not write {out_file}: {e}')
-            log(logfh, f'RECONSTRUCTED from {ip["src"]}:{tcp["sport"]} secret="{text}" ({len(secret)} bytes, {len(buf)} covert segments)')
+            log(logfh, f'RECONSTRUCTED from {ip["src"]}:{tcp["sport"]} secret="{text}" ({len(secret)} bytes, {len(buf)} data segments)')
             buffers[key] = []
 
 
 if __name__ == '__main__':
     main()
-

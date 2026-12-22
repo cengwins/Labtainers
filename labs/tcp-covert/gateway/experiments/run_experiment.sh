@@ -12,10 +12,18 @@ echo
 echo "############################################################"
 echo "# Part A2: sensitivity to the detector threshold"
 echo "############################################################"
-for T in 8 15 24; do
+for T in 30 40 50; do
     echo "--- threshold = $T ---"
     python3 sweep_eval.py --threshold "$T" --out "$OUT/sweep_t$T.csv"
 done
+
+echo
+echo "############################################################"
+echo "# Part A3: RL benchmark (Stat vs Linear Q vs DQN)"
+echo "############################################################"
+python3 rl_env.py --benchmark --episodes 1500 --eval-episodes 300 --out-dir "$OUT"
+python3 sweep_eval.py --policy "$OUT/linear_policy.json" --out "$OUT/sweep_linear.csv"
+python3 sweep_eval.py --policy "$OUT/dqn_policy.json" --out "$OUT/sweep_dqn.csv"
 
 echo
 echo "############################################################"
@@ -23,7 +31,8 @@ echo "# Part B: live end-to-end trials (manual, reproduces the trend)"
 echo "############################################################"
 cat <<'EOF'
   1. gateway : sudo ./detector.py            (leave running; detect only)
-  2. attacker: for P in 1 4 16 32 64; do
+               (or: sudo ./detector.py --policy experiments/rl_policy.json)
+  2. attacker: for P in 1 2 4 8 16; do
                  sudo ./covert_send.py --stego-period $P
                done
   3. gateway : Ctrl-C the detector, then  ./analyze.py

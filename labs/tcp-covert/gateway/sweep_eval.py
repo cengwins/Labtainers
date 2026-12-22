@@ -8,6 +8,7 @@ import random
 
 import covert_channel as cc
 import covert_features as cf
+import rl_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -21,39 +22,25 @@ def load_conf(path):
     return conf
 
 
-def covert_segments(secret, field, redundancy, stego_period, seg_delay):
-    values = cc.encode(secret, field, redundancy=redundancy)
-    t = 0.0
-    for v in values:
-        for _ in range(stego_period - 1):
-            yield {'flag_urg': 0, 'urg_ptr': 0, 'reserved': 0, 'flag_psh': 1}, t
-            t += seg_delay
-        h = {'flag_urg': 0, 'urg_ptr': 0, 'reserved': 0, 'flag_psh': 1}
-        field.embed(h, v)
-        yield h, t
-        t += seg_delay
-
-
-def benign_segments(n, seg_delay):
-    t = 0.0
-    for _ in range(n):
-        yield {'flag_urg': 0, 'urg_ptr': 0, 'reserved': 0, 'flag_psh': 1}, t
-        t += seg_delay
-
-
-def run_connection(segments, decider, threshold, window):
+def run_connection(segments, decider, window, eval_stride=4):
     win = collections.deque()
     first_ts = None
-    for tcp, t in segments:
+    seen = 0
+    for w, t, _ in segments:
         if first_ts is None:
             first_ts = t
-        feats = cf.extract(tcp)
-        if decider.is_anomalous(feats):
-            win.append(t)
-            while win and win[0] < t - window:
-                win.popleft()
-            if len(win) >= threshold:
-                return True, t - first_ts
+        win.append((t, w))
+        while win and win[0][0] < t - window:
+            win.popleft()
+        seen += 1
+        if len(win) < decider.min_segs:
+            continue
+        if seen % eval_stride != 0:
+            continue
+        feats = cf.extract_window_features([x for _, x in win])
+        action, _ = decider.decide(feats, len(win), mitigate=True)
+        if action in (1, 2):
+            return True, t - first_ts
     return False, None
 
 
@@ -61,46 +48,48 @@ def main():
     conf = load_conf(os.path.join(HERE, 'detector.conf'))
     ap = argparse.ArgumentParser()
     ap.add_argument('--threshold', type=int,
-                    default=int(conf['threshold']) if conf.get('threshold', '').isdigit() else 15)
+                    default=int(conf['threshold']) if conf.get('threshold', '').isdigit() else 40)
+    ap.add_argument('--min-segs', type=int, default=int(conf.get('min_segs', 12)))
     ap.add_argument('--window', type=float, default=float(conf.get('window', 10)))
-    ap.add_argument('--field', type=int, default=0)
-    ap.add_argument('--redundancy', type=int, default=5)
+    ap.add_argument('--field', type=int, default=0, help='0=win_lsb4 1=win_lsb2 2=win_lsb1')
+    ap.add_argument('--redundancy', type=int, default=2)
     ap.add_argument('--seg-delay', type=float, default=0.02)
-    ap.add_argument('--periods', default='1,2,4,8,16,32,40,48,64')
+    ap.add_argument('--periods', default='1,2,4,8,16,32')
     ap.add_argument('--covert-trials', type=int, default=20)
     ap.add_argument('--benign-trials', type=int, default=40)
-    ap.add_argument('--benign-segs', type=int, default=40)
+    ap.add_argument('--benign-segs', type=int, default=64)
+    ap.add_argument('--policy', default='')
     ap.add_argument('--out', default=os.path.join(HERE, 'experiments', 'sweep_results.csv'))
     args = ap.parse_args()
 
-    random.seed(20251221)
+    rng = random.Random(20251221)
     field = cc.field_by_id(args.field)
-    features = [f.strip() for f in conf.get('features', 'urg,reserved').split(',')]
-    decider = cf.Decision(features, args.threshold, args.window)
+    policy = cf.load_policy(args.policy) if args.policy and os.path.isfile(args.policy) else None
+    decider = cf.Decision(args.threshold, args.window, min_segs=args.min_segs, policy=policy)
     periods = [int(x) for x in args.periods.split(',')]
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     rows = []
-    print(f'threshold={args.threshold} window={args.window:.0f}s field={field.name}')
+    mode = f'rl({args.policy})' if policy is not None else f'threshold={args.threshold}'
+    print(f'{mode} min_segs={args.min_segs} window={args.window:.0f}s field={field.name}')
     print(f'{"period":<7} {"density":<9} {"TP":>4} {"FP":>4} {"TN":>4} {"FN":>4} {"precision":>9} {"recall":>7} {"F1":>6} {"delay(s)":>10}')
     for p in periods:
         tp = fp = tn = fn = 0
         delays = []
         density = 1.0 / p
         for _ in range(args.covert_trials):
-            secret = f'{random.randrange(16 ** 12):012x}'.encode()
-            flagged, delay = run_connection(
-                covert_segments(secret, field, args.redundancy, p, args.seg_delay),
-                decider, args.threshold, args.window)
+            segs = rl_env.generate_covert_flow(
+                rng, field, redundancy=args.redundancy,
+                stego_period=p, seg_delay=args.seg_delay)
+            flagged, delay = run_connection(segs, decider, args.window)
             if flagged:
                 tp += 1
                 delays.append(delay)
             else:
                 fn += 1
         for _ in range(args.benign_trials):
-            flagged, _ = run_connection(
-                benign_segments(args.benign_segs, args.seg_delay),
-                decider, args.threshold, args.window)
+            segs = rl_env.generate_benign_flow(rng, n_segs=args.benign_segs, seg_delay=args.seg_delay)
+            flagged, _ = run_connection(segs, decider, args.window)
             if flagged:
                 fp += 1
             else:

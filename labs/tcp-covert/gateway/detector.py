@@ -44,7 +44,7 @@ def in_subnet(ip, prefix):
 
 class Conn:
     __slots__ = ('total', 'anom', 'win', 'alerted', 'mitigated',
-                 'first_ts', 'first_anom_ts', 'alert_ts', 'feature')
+                 'first_ts', 'alert_ts', 'max_score')
 
     def __init__(self):
         self.total = 0
@@ -53,26 +53,28 @@ class Conn:
         self.alerted = False
         self.mitigated = False
         self.first_ts = None
-        self.first_anom_ts = None
         self.alert_ts = None
-        self.feature = '-'
+        self.max_score = 0.0
 
 
 class Detector:
     def __init__(self, conf, args):
-        default_threshold = int(conf['threshold']) if conf.get('threshold', '').isdigit() else 15
+        default_threshold = int(conf['threshold']) if conf.get('threshold', '').isdigit() else 40
         self.threshold = args.threshold if args.threshold else default_threshold
+        self.min_segs = int(conf.get('min_segs', 12))
         self.window = float(conf.get('window', 10))
-        self.features = [f.strip() for f in conf.get('features', 'urg,reserved').split(',')]
         self.internal_ip = conf.get('internal_ip', '172.25.10.10')
         self.internal_prefix = self.internal_ip.rsplit('.', 1)[0] + '.'
         self.benign_ip = conf.get('benign_ip', '')
         self.mitigate = args.mitigate or conf.get('mitigate', '0') == '1'
         self.log_file = conf.get('log_file', '/var/log/covert_detector.log')
         self.stats_file = conf.get('stats_file', '/home/admin/detector_stats.csv')
-        self.decider = cf.Decision(self.features, self.threshold, self.window)
+        policy_path = getattr(args, 'policy', '') or conf.get('policy', '')
+        self.policy_path = policy_path
+        policy = cf.load_policy(policy_path) if policy_path and os.path.isfile(policy_path) else None
+        self.decider = cf.Decision(self.threshold, self.window, min_segs=self.min_segs, policy=policy)
         self.conns = {}
-        self.src_anom = collections.Counter()
+        self.src_flagged = collections.Counter()
         self.src_total = collections.Counter()
         self.start_cpu = time.process_time()
         self.start_wall = time.monotonic()
@@ -116,48 +118,55 @@ class Detector:
         c.total += 1
         self.src_total[src] += 1
 
-        feats = cf.extract(tcp)
-        if self.decider.is_anomalous(feats):
+        if tcp.get('flag_syn', 0):
+            return
+
+        c.win.append((now, tcp.get('window', 0)))
+        while c.win and c.win[0][0] < now - self.window:
+            c.win.popleft()
+
+        windows = [w for _, w in c.win]
+        feats = cf.extract_window_features(windows)
+        action, sc = self.decider.decide(feats, len(c.win), mitigate=self.mitigate)
+        if sc > c.max_score:
+            c.max_score = sc
+        if sc >= self.threshold:
             c.anom += 1
-            self.src_anom[src] += 1
-            if c.first_anom_ts is None:
-                c.first_anom_ts = now
-                c.feature = self.decider.which(feats)
-            c.win.append(now)
-            while c.win and c.win[0] < now - self.window:
-                c.win.popleft()
-            if not c.alerted and len(c.win) >= self.threshold:
-                c.alerted = True
-                c.alert_ts = now
-                anom_delay = now - c.first_anom_ts
-                detect_delay = now - c.first_ts
-                self.log(
-                    f'ALERT CONN {src}:{tcp["sport"]}->{dst}:{tcp["dport"]} '
-                    f'feature={c.feature} window_count={len(c.win)} '
-                    f'threshold={self.threshold} detect_delay={detect_delay:.2f}s '
-                    f'first_anomaly_delay={anom_delay:.2f}s'
-                )
-                if self.mitigate and not c.mitigated:
-                    if self.install_drop(src, tcp['dport']):
-                        c.mitigated = True
-                        self.log(
-                            f'MITIGATION installed FORWARD DROP src={src} dport={tcp["dport"]} '
-                            f'({src}:{tcp["sport"]}->{dst}:{tcp["dport"]})'
-                        )
+
+        if not c.alerted and action in (1, 2):
+            c.alerted = True
+            c.alert_ts = now
+            self.src_flagged[src] += 1
+            detect_delay = now - c.first_ts
+            mode = 'rl' if self.decider.policy is not None else 'stat'
+            self.log(
+                f'ALERT CONN {src}:{tcp["sport"]}->{dst}:{tcp["dport"]} '
+                f'mode={mode} action={cf.ACTIONS[action]} score={sc:.1f} '
+                f'threshold={self.threshold} window_segs={len(c.win)} '
+                f'detect_delay={detect_delay:.2f}s'
+            )
+            if self.mitigate and action == 2 and not c.mitigated:
+                if self.install_drop(src, tcp['dport']):
+                    c.mitigated = True
+                    self.log(
+                        f'MITIGATION installed FORWARD DROP src={src} dport={tcp["dport"]} '
+                        f'({src}:{tcp["sport"]}->{dst}:{tcp["dport"]})'
+                    )
 
     def summary(self):
         wall = max(time.monotonic() - self.start_wall, 1e-6)
         cpu = time.process_time() - self.start_cpu
         cpu_pct = 100.0 * cpu / wall
+        mode = 'rl' if self.decider.policy is not None else 'stat'
         self.log(
-            f'SUMMARY connections={len(self.conns)} mitigate={self.mitigate} '
-            f'threshold={self.threshold} window={self.window:.0f}s '
+            f'SUMMARY connections={len(self.conns)} mode={mode} mitigate={self.mitigate} '
+            f'threshold={self.threshold} min_segs={self.min_segs} window={self.window:.0f}s '
             f'cpu={cpu:.3f}s wall={wall:.3f}s cpu_pct={cpu_pct:.2f}%'
         )
         try:
             with open(self.stats_file, 'w') as f:
                 f.write('src,sport,dst,dport,total,anomalous,ratio,flagged,'
-                        'first_ts,alert_ts,detect_delay\n')
+                        'first_ts,alert_ts,detect_delay,max_score\n')
                 for (src, sp, dst, dp), c in sorted(self.conns.items()):
                     ratio = c.anom / c.total if c.total else 0
                     delay = (c.alert_ts - c.first_ts) if c.alert_ts else ''
@@ -165,26 +174,27 @@ class Detector:
                     delay_s = f'{delay:.3f}' if delay != '' else ''
                     f.write(
                         f'{src},{sp},{dst},{dp},{c.total},{c.anom},{ratio:.3f},'
-                        f'{1 if c.alerted else 0},{c.first_ts:.3f},{alert_s},{delay_s}\n'
+                        f'{1 if c.alerted else 0},{c.first_ts:.3f},{alert_s},{delay_s},{c.max_score:.2f}\n'
                     )
         except Exception as e:
             self.log(f'STATS_ERROR {e}')
         if self.benign_ip:
-            a = self.src_anom.get(self.benign_ip, 0)
+            flagged = self.src_flagged.get(self.benign_ip, 0)
             t = self.src_total.get(self.benign_ip, 0)
             if t == 0:
                 self.log(f'BENIGN_UNOBSERVED src={self.benign_ip} segments=0')
-            elif a == 0:
+            elif flagged == 0:
                 self.log(f'BENIGN_CLEAN src={self.benign_ip} segments={t} anomalies=0 (not flagged)')
             else:
-                self.log(f'BENIGN_FLAGGED src={self.benign_ip} anomalies={a}')
+                self.log(f'BENIGN_FLAGGED src={self.benign_ip} flagged_conns={flagged}')
 
 
 def main():
     conf = load_conf(os.path.join(HERE, 'detector.conf'))
-    ap = argparse.ArgumentParser(description='Gateway covert-channel detector')
+    ap = argparse.ArgumentParser(description='Gateway TCP window LSB covert-channel detector')
     ap.add_argument('--mitigate', action='store_true', help='block flagged connections')
-    ap.add_argument('--threshold', type=int, default=0, help='override configured threshold')
+    ap.add_argument('--threshold', type=int, default=0, help='override configured score threshold (0-100)')
+    ap.add_argument('--policy', default='', help='optional trained RL policy JSON path')
     args = ap.parse_args()
 
     det = Detector(conf, args)
@@ -200,10 +210,10 @@ def main():
         print('ERROR: AF_PACKET needs root. Re-run with sudo.', file=sys.stderr)
         sys.exit(1)
 
+    mode = f'rl({det.policy_path})' if det.decider.policy is not None else f'stat(threshold={det.threshold})'
     det.log(
         f'DETECTOR START iface={ifname}({det.internal_ip}) '
-        f'threshold={det.threshold} window={det.window:.0f}s '
-        f'features={"+".join(det.features)} mitigate={det.mitigate}'
+        f'mode={mode} min_segs={det.min_segs} window={det.window:.0f}s mitigate={det.mitigate}'
     )
 
     stop = {'flag': False}

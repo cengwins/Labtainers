@@ -153,8 +153,8 @@ scan; you will need it in Task~7.
 
 \begin{enumerate}[nosep]
   \item On \cmd{router}, list the firewall rules with \cmd{sudo iptables -S}.
-  \item On each server, list the listening TCP ports with \cmd{ss -ltn} (or \cmd{netstat -ltn}).
-  \item On \cmd{scan1}, read the beginning of \cmd{coordinator.py} and run
+  \item On each server, list the listening TCP ports with \cmd{netstat -ltn}.
+  \item On \cmd{scan1}, read \cmd{coordinator.py} and run
     \cmd{./coordinator.py --help}.
   \item On \cmd{web}, look at the sensor's source,
     \cmd{/usr/local/bin/sensor.py}, and find its local detection rule.

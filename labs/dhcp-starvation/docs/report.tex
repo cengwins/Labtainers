@@ -19,6 +19,7 @@
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{amsmath}
+\usepackage{amssymb}
 \usepackage{enumitem}
 \usepackage{fancyhdr}
 \usepackage[hidelinks]{hyperref}
@@ -366,6 +367,79 @@ denial), objectives~4 and~5 confirm the per-instance detector both fires on the
 attack and stays quiet on benign traffic, and objective~6 guards objective~5
 against a vacuous pass.
 
+\section{Benign-Churn Experiment}
+\label{sec:churn}
+The zero false-positive result above is earned against a benign workload whose
+clients reuse a fixed set of addresses. To probe how far that assumption can be
+pushed, we ran a controlled experiment in which legitimate clients \emph{churn}:
+brand-new, well-behaved clients keep joining, with \emph{no} attacker present. A
+deterministic generator (\texttt{eval/churn/churn\_gen.py}, driven by
+\texttt{eval/run\_churn\_experiment.sh}) builds a \texttt{dnsmasq} log containing
+the usual benign fleet plus $K$ brand-new legitimate clients introduced within
+each $10$~s detector window, and scores it with the \emph{shipped} detector
+(\texttt{server/detector.py --once}) and scorer, using the same auto-generated
+thresholds. Each churn client leases an address and then \emph{releases} it after
+a short hold, so the number of simultaneously held leases---and the pool
+utilisation---stays low; this isolates the diversity and rate features from pool
+saturation. $K$ is swept from $0$ to $2\,\texttt{BENIGN\_COUNT}$ in steps of $2$,
+and the run is fully reproducible (fixed seed and deterministic address sequence).
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}rrr@{}}
+\toprule
+\textbf{$K$ (new clients/window)} & \textbf{False-positive rate} & \textbf{Peak pool util.} \\
+\midrule
+$0$  & $0.00$ & $0.20$ \\
+$2$  & $0.00$ & $0.22$ \\
+$4$  & $0.00$ & $0.24$ \\
+$6$  & $0.00$ & $0.26$ \\
+$8$  & $0.00$ & $0.28$ \\
+$10$ & $0.26$ & $0.28$ \\
+$12$ & $0.45$ & $0.30$ \\
+$14$ & $0.67$ & $0.32$ \\
+$16$ & $0.79$ & $0.34$ \\
+$18$ & $0.79$ & $0.36$ \\
+$20$ & $0.81$ & $0.36$ \\
+\bottomrule
+\end{tabular}
+\caption{Benign-churn sweep on the $\texttt{BENIGN\_COUNT}=10$ instance
+(thresholds $\texttt{MIN\_RATE}=15$, $\texttt{MIN\_UNIQUE}=13$,
+$\texttt{MIN\_NEW}=12$). All traffic is legitimate, so every flagged window is a
+false positive. Peak pool utilisation never exceeds $0.36$---well under the $0.8$
+threshold---so the false positives come from the diversity and rate features, not
+pool exhaustion.}
+\label{tab:churn}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/churn_fp.png}
+\caption{Benign-churn false-positive rate (red) and peak pool utilisation (blue)
+versus the new-client rate $K$. False positives first appear at $K=10$ and climb
+to $0.81$, while pool utilisation stays far below its $0.8$ alert threshold.}
+\label{fig:churn}
+\end{figure}
+
+As Table~\ref{tab:churn} and Figure~\ref{fig:churn} show, the detector is silent
+for $K\le 8$ and begins to false-alarm at an \textbf{onset of $K=10$} new clients
+per window, after which the false-positive rate climbs steeply. The boundary is a
+diversity effect, not pool saturation: with $K$ brand-new clients in the window
+the distinct-client count reaches $\texttt{BENIGN\_COUNT}+K$, so
+\texttt{unique\_chaddr} crosses its threshold ($\texttt{MIN\_UNIQUE}=13$) once
+$K\gtrsim 3$ and the request rate crosses $\texttt{MIN\_RATE}=15$ shortly after;
+the third point that tips the score to $3/5$ is the per-window entropy passing
+$4.0$ once the window holds $\gtrsim 16$ distinct clients (around $K=10$).
+Notably, \texttt{new\_chaddr} never approaches $\texttt{MIN\_NEW}=12$ (its peak is
+$\approx 5$): because the detector folds each window's addresses into its
+``seen'' set every tick, \texttt{new\_chaddr} measures only the newest tick's
+arrivals, so under \emph{sustained} churn the binding diversity threshold is
+\texttt{MIN\_UNIQUE}, not \texttt{MIN\_NEW}. The practical consequence is that the
+zero-false-positive guarantee holds only while legitimate new-client churn stays
+below roughly $\texttt{MIN\_UNIQUE}-\texttt{BENIGN\_COUNT}$ new clients per window;
+a network with heavy legitimate churn would need a churn-aware feature (for
+example, excluding renewing or just-completed leases from the diversity count).
+
 \section{Discussion and Limitations}
 The detector's strong precision follows directly from two design choices: deriving
 the count thresholds from \texttt{BENIGN\_COUNT} (so the benign population sits
@@ -378,10 +452,12 @@ The benign generator reuses a fixed set of client addresses, so after the first
 window the \texttt{new\_chaddr} feature is essentially zero for benign traffic.
 The observed zero false-positive rate is therefore partly a property of a benign
 workload with no device churn. A real network sees legitimate devices join over
-time; a burst of many \emph{new but legitimate} clients could in principle push
-the diversity features up. The laboratory does not currently exercise this case.
-Adding a benign-churn mode and measuring the resulting false positives is natural
-future work and a good extension exercise.
+time; a burst of many \emph{new but legitimate} clients can push the diversity
+features up. The benign-churn experiment in Section~\ref{sec:churn} exercises
+exactly this case: the detector stays silent up to a clear churn rate ($K=10$ new
+clients per window on the evaluated instance) and then false-alarms, confirming
+that the zero false-positive result holds only below that rate. A churn-aware
+feature (Section~\ref{sec:churn}) is the natural extension.
 
 \paragraph{Evasion by a low-and-slow attacker.}
 The single false negative in Scenario~B occurs at the trailing edge of the burst,

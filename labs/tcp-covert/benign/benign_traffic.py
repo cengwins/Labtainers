@@ -37,16 +37,16 @@ def main():
 
     log = lambda msg: logMessage(logfh, msg)
 
-    log(f"BENIGN START url={url} interval={interval}s"
+    log(f"BENIGN START url={url} interval={interval}s")
     n = 0
     while True:
         n += 1
         try:
             with urllib.request.urlopen(url, timeout=5) as req:
                 req.read()
-                log(f"BENIGN_OK {req.status} req#{n}"
+                log(f"BENIGN_OK {req.status} req#{n}")
         except Exception as e:
-            log(f"BENIGN_FAIL req#{n} {str(e)}"
+            log(f"BENIGN_FAIL req#{n} {str(e)}")
         time.sleep(interval)
 
 if __name__ == "__main__":

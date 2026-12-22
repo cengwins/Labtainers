@@ -1,0 +1,19 @@
+{
+  "iface_a": "eth0",
+  "iface_b": "eth1",
+  "receiver_ip": "172.26.0.10",
+  "window": 128,
+  "min_window_for_score": 16,
+  "bin_width": 4,
+  "hist_lo": 0,
+  "hist_hi": 520,
+  "learning_packets": 400,
+  "learning_seconds": 90,
+  "detect_threshold": __DETECT_THRESH__,
+  "pad_mode": __PAD_MODE__,
+  "pad_fixed_len": 48,
+  "pad_random_min": 16,
+  "pad_random_max": 280,
+  "nat_id_base": 2000,
+  "alert_min_interval_sec": 2.0
+}

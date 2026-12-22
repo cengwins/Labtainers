@@ -1,0 +1,7 @@
+{
+  "receiver_ip": "172.26.0.10",
+  "codebook_exponent": __CODEBOOK_EXP__,
+  "base_len": 8,
+  "step": 8,
+  "interval_sec": 0.08
+}

@@ -1,0 +1,14 @@
+[Unit]
+Description=pktlen-covert: monitor router + IDS (detector.py)
+After=waitparam.service pktlen-netsetup.service network.target
+Requires=pktlen-netsetup.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/monitor/detector.py
+WorkingDirectory=/home/monitor
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

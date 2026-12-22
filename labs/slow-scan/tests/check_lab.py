@@ -43,7 +43,7 @@ import types
 
 LAB_NAME = 'slow-scan'
 
-# ---- The spec from MILESTONE2_PLAN.md sections 4 and 5 ----------------------
+# ---- Lab spec: network, containers, required files, Dockerfiles -----------
 NETWORK = 'SLOWSCAN_LAN'
 SUBNET = '172.20.0.0/24'
 GATEWAY = '172.20.0.100'
@@ -74,7 +74,7 @@ TEMPLATE_LINES = [
 ]
 INIT_CMD = 'CMD ["/bin/bash", "-c", "exec /sbin/init --log-target=journal 3>&1"]'
 
-# ---- Step 3: victim services (MILESTONE2_PLAN.md section 6) ----------------
+# ---- Step 3: victim services ---------------------------------------------
 VICTIM_SYS = 'victim/_system'
 UNIT_DIR = 'etc/systemd/system'
 SERVICES = {
@@ -92,7 +92,7 @@ PY2_IDIOMS = [r'^\s*print\s+["\']', r'import\s+SimpleHTTPServer', r'import\s+Soc
               r'\bexcept\s+\w+\s*,\s*\w+\s*:']
 MIN_PYTHON = (3, 8)                 # python3 on Ubuntu 20.04 (base2)
 
-# ---- Steps 4-5: monitor and detectors (MILESTONE2_PLAN.md section 7) ------
+# ---- Steps 4-5: monitor and detectors ------------------------------------
 VICTIM_IP = EXPECTED['victim']['ip']
 CONN_LOG = '/var/log/slowscan/conn.log'
 DETECTION_UNITS = {

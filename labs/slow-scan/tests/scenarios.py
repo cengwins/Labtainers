@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Synthetic conn.log traffic for the detector tests (MILESTONE2_PLAN.md 7.3/7.4).
+Synthetic conn.log traffic for the detector tests.
 
 Every scenario returns conn.log lines exactly as monitor.py writes them
 (whole-second ISO timestamps). EXPECTED says what each detector mode must do.

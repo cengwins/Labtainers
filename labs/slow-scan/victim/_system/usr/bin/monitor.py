@@ -3,7 +3,7 @@
 slow-scan connection monitor (Milestone 2, Step 4).
 
 Watches TCP traffic to the victim and writes one line per inbound connection
-attempt to /var/log/slowscan/conn.log (format frozen in MILESTONE2_PLAN.md 7.1):
+attempt to /var/log/slowscan/conn.log (fixed format: the detectors parse it):
 
     2026-11-20T10:15:03 src=172.20.0.10 sport=40312 dst=172.20.0.30 dport=22 result=OK
 

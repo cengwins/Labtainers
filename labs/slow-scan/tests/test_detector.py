@@ -6,7 +6,7 @@ Runs anywhere with Python 3 (no containers):
 
     python3 -m unittest discover -s labs/slow-scan/tests -v
 
-  * decision logic `update()` on the scenarios of MILESTONE2_PLAN.md 7.3/7.4
+  * decision logic `update()` on the scenarios in scenarios.py
   * window edges, failure-ratio edge, cooldown, out-of-order TIMEOUT lines
   * --replay on tests/fixtures/*.log, fixtures in sync with scenarios.py
   * --follow as a real process: tail from the end, file created later,
@@ -88,7 +88,7 @@ class ConfigTests(unittest.TestCase):
 
 
 class Scenarios(unittest.TestCase):
-    """MILESTONE2_PLAN.md 7.4, first alert per source."""
+    """Scenarios from scenarios.py, first alert per source."""
 
     def check(self, name):
         _, want_base, want_prop = scenarios.SCENARIOS[name]

@@ -52,24 +52,26 @@ disrupting legitimate connections.
 
 \section{Channel and detector internals}
 \paragraph{Frame format (\file{covert\_channel.py}).} The secret is wrapped as
-\cmd{PREAMBLE(0xA5) | LEN | SECRET | CRC8}, serialised MSB-first and chopped into
-$k{-}1$-bit groups, where $k$ is the field width; the top bit of the field is a
-``covert present'' marker so a zero field is unambiguously an ordinary segment.
-The whole frame is retransmitted \cmd{redundancy} times; the receiver scans the
-reassembled bit stream for the first CRC-valid copy. This makes recovery robust
-to loss, reordering and interleaved cover segments without any feedback channel.
-\paragraph{Fields.} \cmd{urgptr} (urgent pointer with URG=0, 15 data bits),
-\cmd{urgptr8} (7 bits), \cmd{reserved4} (reserved bits, 3 bits). All have the
-conformant value 0, so one detection rule covers all three.
-\paragraph{Detector (\file{detector.py} + \file{covert\_features.py}).} Sniffs the
-gateway's internal interface with \cmd{AF\_PACKET}, extracts conformance features
-(non-zero urgent pointer while URG=0; non-zero reserved bits), and keeps a
-per-connection sliding-window count of anomalous segments. A connection is
-flagged once the count reaches \cmd{threshold} within \cmd{window} seconds; with
-\cmd{--mitigate} it installs \cmd{iptables -I FORWARD -s <src> -p tcp --dport
-<dport> -j DROP}. The detector never uses any host address in its decision (it is
-``blind''); \cmd{benign\_ip} in the config is used only for the end-of-run
-\cmd{BENIGN\_CLEAN} report.
+\cmd{PREAMBLE(0xA55A) | LEN | SECRET | CRC16}, serialised MSB-first and chopped
+into $k$-bit groups ($k \in \{4, 2, 1\}$). Each group is XOR-whitened with a
+\cmd{blake2s} keystream derived from the shared \cmd{channel\_key} and segment
+\cmd{seq}, then written into the lowest $k$ bits of the TCP \cmd{window} field
+with no marker bit. Cover segments repeat the preceding window value so higher
+\cmd{stego\_period} values genuinely reduce window jitter. The receiver scans
+candidate decimation strides (\cmd{decode\_candidates}) for the first CRC16-valid
+frame.
+\paragraph{Fields.} \cmd{win\_lsb4} (4 bits/seg), \cmd{win\_lsb2} (2 bits/seg),
+and \cmd{win\_lsb1} (1 bit/seg). Every segment is 100\% RFC 9293 conformant.
+\paragraph{Detector and RL environment (\file{detector.py},
+\file{covert\_features.py}, \file{rl\_env.py}).} Sniffs the gateway's internal
+interface with \cmd{AF\_PACKET} and computes 9 normalized sliding-window features
+(segment count, 1/2/4-bit LSB entropies, LSB change rate, small-delta rate,
+sign-flip oscillation rate, unique LSB4 ratio, and delta standard deviation).
+The baseline scores a flow on 0--100 and alerts at \cmd{threshold} (after
+\cmd{min\_segs} segments); alternatively, \cmd{--policy} loads a JSON policy
+trained in \file{rl\_env.py}'s Gymnasium-style \cmd{CovertChannelEnv}
+(actions: \cmd{OBSERVE}, \cmd{ALERT}, \cmd{MITIGATE}). With \cmd{--mitigate} it
+installs and verifies \cmd{iptables -I/-C FORWARD -s <src> -p tcp --dport <dport> -j DROP}.
 
 \section{Reference solution (expected student actions)}
 \begin{enumerate}[nosep]
@@ -103,29 +105,27 @@ anomaly, so any \cmd{ALERT} necessarily belongs to the attacker; the
 and not flagged. Grade with \cmd{gradelab tcp-covert} (use \cmd{-d} to debug).
 
 \section{Expected results}
-A loud attack (\cmd{stego\_period=1}) is detected within a fraction of a second
-(\cmd{first\_anomaly\_delay} $\approx 0.3$\,s in testing) with
-precision = recall = $F_1$ = 1.0 and zero false positives against the benign
-baseline. \file{sweep\_eval.py} with the default threshold 15 and window 10\,s
-shows recall holding at 1.0 up to \cmd{stego\_period} $\approx 32$ (anomaly
-density $\approx 0.03$), then dropping sharply to 0 by \cmd{stego\_period} 48, as
-fewer than \cmd{threshold} covert segments fall inside one window. Detection
-delay grows with \cmd{stego\_period} toward the window length just before the
-knee. These numbers are reproducible via \file{experiments/run\_experiment.sh}.
+Against realistic noisy benign flows, a loud \cmd{win\_lsb4} attack
+(\cmd{stego\_period=1}) is detected in ${\approx}0.22$\,s with
+precision = recall = $F_1$ = 1.0 and zero false positives at the default score
+threshold 40. The baseline statistical detector holds recall $\ge 0.95$ through
+\cmd{stego\_period} $=4$ before dropping to 0 by \cmd{stego\_period} $=8$,
+whereas a \cmd{LinearQAgent} policy trained in \file{rl\_env.py} maintains high
+recall even on stealthier periods at the cost of a small non-zero false-positive
+rate. These numbers are reproducible via \file{experiments/run\_experiment.sh}.
 
 \section{Individualization}
 \file{config/parameter.config} randomizes, from the lab instance seed:
 the \textbf{secret} (\cmd{covert\_secret}, 12 hex chars), the \textbf{covert
 port} (9000--9999), the \textbf{covert field} (sampled uniformly across
-\cmd{0--299} and mapped via \cmd{field\_by\_id()} modulo 3 so selection is
-insensitive to \cmd{ParameterParser.py}'s \cmd{compatRandInt} upper-bound
-offset), the detector \textbf{threshold} (12--24), and the last octets of the
-\textbf{attacker} (\cmd{172.25.10.40--90}) and \textbf{target}
-(\cmd{203.0.113.40--90}) addresses. The port and field are written identically
-to the attacker and the receiver (one \cmd{RAND\_REPLACE} line, deterministic
-seeding), so they always agree while the detector is never told either value.
-The parameterized \cmd{attacker\_ip} in \file{detector.conf} is used only by
-\file{analyze.py} as ground truth, never by \file{detector.py}.
+\cmd{0--299} and mapped via \cmd{field\_by\_id()} modulo 3 to
+\cmd{win\_lsb4}/\cmd{win\_lsb2}/\cmd{win\_lsb1}), the shared \textbf{whitening
+key} (\cmd{channel\_key}, 16 hex chars), the detector score \textbf{threshold}
+(30--48), and the last octets of the \textbf{attacker} (\cmd{172.25.10.40--90})
+and \textbf{target} (\cmd{203.0.113.40--90}) addresses. The port, field, and
+whitening key are shared by attacker and receiver while the detector is blind to
+all three. The parameterized \cmd{attacker\_ip} in \file{detector.conf} is used
+only by \file{analyze.py} as ground truth, never by \file{detector.py}.
 
 \section{Known limitations}
 \begin{itemize}[nosep]

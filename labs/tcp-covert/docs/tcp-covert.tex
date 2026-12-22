@@ -17,14 +17,14 @@
 \section{Learning objectives}
 After completing this lab you should be able to:
 \begin{itemize}[nosep]
-  \item Explain how a \emph{storage covert channel} hides data in normally-unused
-        fields of a protocol header, and why payload inspection does not see it.
-  \item Identify which TCP header fields can carry hidden data without breaking a
-        connection, and state the protocol-conformance rule each one violates.
-  \item Observe a working covert channel on the wire and distinguish its segments
-        from legitimate traffic.
-  \item Configure and run a gateway detector that separates the covert connection
-        from benign traffic, and reason about its threshold and detection window.
+  \item Explain how a protocol-conformant \emph{storage covert channel} hides
+        key-whitened data in the least-significant bits of the TCP window field
+        without violating single-packet conformance rules.
+  \item Observe a working \cmd{win\_lsb} covert channel on the wire and contrast
+        its TCP window dynamics against legitimate Linux TCP traffic.
+  \item Configure and run a gateway detector using sliding-window statistical
+        features (or a trained RL policy from \file{rl\_env.py}), and reason
+        about the threshold, detection window, and false-positive trade-off.
   \item Enable a mitigation and confirm it blocks the channel without harming
         legitimate traffic.
   \item Measure a detector quantitatively: true/false positives and negatives,
@@ -41,18 +41,16 @@ plausible payload, correct checksums --- a middlebox that only scans the
 \emph{payload} (for example an HTTP content filter) never notices that a few bits
 of a secret are riding in the header of each segment.
 
-Two header locations matter in this lab, both of which a conforming sender leaves
-at zero:
-\begin{itemize}[nosep]
-  \item \textbf{Urgent pointer} (16 bits). It is only meaningful when the URG
-        control flag is set. With URG=0 a conforming sender sends 0, so a
-        \emph{non-zero urgent pointer while URG=0} is unused and anomalous.
-  \item \textbf{Reserved bits} (4 bits after the data-offset field). They must be
-        sent as 0, so any non-zero value is a conformance violation.
-\end{itemize}
-An unmodified operating-system TCP stack never puts data in either place. That is
-the detector's opening: benign traffic is \emph{conformant}, the covert channel is
-not.
+This lab uses a protocol-conformant storage channel: \textbf{TCP window-size
+LSB modulation} (\cmd{win\_lsb}). Every TCP segment legitimately advertises a
+16-bit receive window. Instead of breaking protocol conformance, the sender
+modulates the lowest 1, 2, or 4 bits of the window (\cmd{win\_lsb1},
+\cmd{win\_lsb2}, \cmd{win\_lsb4}) around a realistic baseline using a shared
+whitening key (no marker bit). Because every individual segment is RFC-valid, a
+single-packet rule cannot catch it; the gateway detector instead inspects
+per-connection statistical features (LSB entropy, small-delta rate, and
+sign-flip oscillation) over a sliding window, or delegates the observe/alert/block
+decision to an RL policy trained in \file{rl\_env.py}.
 
 \section{Laboratory topology}
 \begin{Verbatim}[frame=single]
@@ -84,7 +82,8 @@ On each container the lab files are in the login user's home directory.
    \file{tcpkit.py} the shared libraries; \file{secret.txt} this instance's
    secret; \file{attacker.conf} its configuration; \file{run\_attack.sh}.\\
 \textbf{gateway} & \file{detector.py} the detector; \file{covert\_features.py}
-   the feature/decision module; \file{analyze.py} scores a live run;
+   statistical features + RL policy loader; \file{rl\_env.py} Gymnasium-style RL
+   environment and trainer; \file{analyze.py} scores a live run;
    \file{sweep\_eval.py} sweeps the attack rate; \file{test\_covert.py} offline
    self-check; \file{detector.conf}; \file{run\_detector.sh};
    \file{experiments/run\_experiment.sh}.\\
@@ -169,7 +168,10 @@ Measure the detector and the bandwidth/stealth trade-off. The attacker's
 \cmd{--stego-period N} sends one covert segment per \cmd{N} segments, so the
 per-connection anomaly density is $1/N$: larger \cmd{N} is stealthier but slower.
 \begin{Verbatim}[frame=single]
-gateway> ./sweep_eval.py                       # precision/recall/F1 vs rate
+gateway> ./rl_env.py --benchmark               # benchmark Stat vs Linear Q vs DQN
+gateway> ./sweep_eval.py                       # statistical detector vs rate
+gateway> ./sweep_eval.py --policy experiments/linear_policy.json
+gateway> ./sweep_eval.py --policy experiments/dqn_policy.json
 gateway> ./experiments/run_experiment.sh       # full report sweep -> CSVs
 \end{Verbatim}
 For a live confusion matrix of one run, with the detector stopped:

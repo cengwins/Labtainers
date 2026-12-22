@@ -103,9 +103,10 @@ The lab runs four containers on one LAN (\texttt{192.168.1.0/24}):
 clients are individualised---your instance may differ from a classmate's.
 
 \section{Getting Started}
-Copy the \texttt{dhcp-starvation} folder into \texttt{\$LABTAINER\_DIR/labs}. Then,
-from \texttt{\$LABTAINER\_DIR/scripts/labtainer-student}:
+Copy the \texttt{dhcp-starvation} folder into \texttt{\$LABTAINER\_DIR/labs}. Then
+run the lab commands from the \texttt{labtainer-student} directory:
 \begin{lstlisting}
+cd $LABTAINER_DIR/scripts/labtainer-student
 rebuild dhcp-starvation     # first time only: builds the images and starts the lab
 labtainer dhcp-starvation   # every later start
 \end{lstlisting}
@@ -142,27 +143,31 @@ high \texttt{rate}, \texttt{unique} and \texttt{new} get during \emph{normal}
 operation. The benign network is realistic: besides the steady clients that renew
 their leases, new legitimate devices occasionally join and then leave, so
 \texttt{unique} and \texttt{new} stay small but are not always zero. The detector
-should still stay \emph{silent}: benign traffic sits below its thresholds. Let the benign generator run for \textbf{at least one minute} of
+should still stay \emph{silent}: a renewal burst may briefly touch the
+request-rate threshold, but the client-diversity features (\texttt{unique},
+\texttt{new}, entropy) stay well below theirs, so the score never reaches the
+three points an alert needs. Let the benign generator run for \textbf{at least one minute} of
 benign-only activity (and keep it running through the later tasks): the
 evaluation in Task~4 needs a good stretch of benign traffic to score, and the
 assessment requires more than $20$ benign windows.
 
 \subsection*{Task 2 --- Reproduce the attack}
-Leave benign traffic and the verbose detector running. On the \texttt{attacker}:
-\begin{lstlisting}
-sudo python3 attack.py
-\end{lstlisting}
-\textbf{Observe:} the attacker acquiring many leases in quick succession and the
-lease table on the server filling up. Once the pool is exhausted, check whether a
-\emph{brand-new} legitimate client can still join, using the probe (a fresh client
-that has never held a lease):
-The generator and the detector keep their terminals busy, so open a second
-terminal for each from the host:
+Leave benign traffic and the verbose detector running. The generator and the
+detector keep their terminals busy, so \emph{first} open a second terminal for
+each from the host:
 \begin{lstlisting}
 moreterm.py dhcp-starvation client
 moreterm.py dhcp-starvation server
 \end{lstlisting}
-In the new server terminal, count the leases (one line per lease):
+With those terminals ready, launch the attack on the \texttt{attacker}:
+\begin{lstlisting}
+sudo python3 attack.py
+\end{lstlisting}
+\textbf{Observe:} the attacker acquiring many leases in quick succession and the
+lease table on the server filling up. \textbf{Run the probe immediately after the
+attack finishes}, while the pool is still exhausted, to check whether a
+\emph{brand-new} legitimate client (one that has never held a lease) can still
+join. In the new server terminal, count the leases (one line per lease):
 \begin{lstlisting}
 sudo wc -l /var/lib/misc/dnsmasq.leases
 \end{lstlisting}

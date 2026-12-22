@@ -19,6 +19,8 @@
 \usepackage{enumitem}
 \usepackage{fancyhdr}
 \usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\emergencystretch=3em
 
 \definecolor{codebg}{gray}{0.96}
 \lstset{
@@ -73,9 +75,9 @@ Four containers share one virtual LAN (\texttt{192.168.1.0/24}, gateway
   \item \texttt{server/\_system/etc/rc.local} --- deletes the lease file before
     \texttt{dnsmasq} starts (clean-state reproducibility).
   \item \texttt{monitor/\_system/etc/rc.local} --- starts \texttt{tcpdump} on UDP
-    67/68 to \verb|/home/ubuntu/pcap/dhcp.pcap| (truncated each boot).
+    67/68 to \texttt{/home/\allowbreak ubuntu/\allowbreak pcap/\allowbreak dhcp.pcap} (truncated each boot).
   \item \texttt{*/\_bin/fixlocal.sh} --- apply per-student parameters (below).
-  \item Student code: \texttt{attacker/attack.py}, \texttt{client/traffic\_gen.py},
+  \item Project code: \texttt{attacker/attack.py}, \texttt{client/traffic\_gen.py},
     \texttt{server/detector.py}, \texttt{server/analyze.py},
     \texttt{server/plot\_eval.py}.
   \item Assessment: \texttt{instr\_config/goals.config},
@@ -85,7 +87,7 @@ Four containers share one virtual LAN (\texttt{192.168.1.0/24}, gateway
 \paragraph{Why \texttt{no-ping}.}
 By default \texttt{dnsmasq} sends an ICMP ping before offering an address it has not
 recently probed, to check the address is free; each such probe delays that first
-\textsc{offer} by up to about a second. This is not a sustained throttle:
+\textsc{offer} by up to $3$\,s. This is not a sustained throttle:
 \texttt{dnsmasq} rate-limits its own probes and stops pinging once it has used more
 than $60\%$ of the checks its ping-cache window allows (roughly six probes per
 $30$\,s), so the main effect is on the attack's \emph{onset} rather than its steady
@@ -123,8 +125,9 @@ tuning step. The student runs the lab, confirms the detector fires on the attack
 but not on benign traffic, and evaluates it. The intended path:
 \begin{enumerate}[leftmargin=1.6em,itemsep=3pt]
   \item Start benign traffic (on \texttt{client}) and watch the detector (on
-    \texttt{server}); it stays \emph{silent}, as benign traffic is below the
-    thresholds:
+    \texttt{server}); it stays \emph{silent}: a renewal burst may briefly touch
+    the request-rate threshold, but the diversity features stay low, so the
+    score never reaches $3/5$:
 \begin{lstlisting}
 sudo python3 traffic_gen.py --renew 15
 sudo python3 detector.py --verbose
@@ -152,8 +155,11 @@ sudo python3 analyze.py --csv /var/log/detector_windows.csv \
 \paragraph{Auto-generated threshold values.}
 \texttt{fixlocal.sh} writes, for an instance with benign count $B$,
 $\texttt{MIN\_RATE}=B+5$, $\texttt{MIN\_UNIQUE}=B+3$, $\texttt{MIN\_NEW}=B+2$
-(e.g.\ $15/13/12$ for $B=10$): comfortably above the benign level (at most $B$
-slowly paced clients) and below the attack burst. The $+5/+3/+2$ margins are not
+(e.g.\ $15/13/12$ for $B=10$): set so benign traffic cannot raise an alert---a
+renewal burst may briefly reach \texttt{MIN\_RATE}, but the diversity thresholds
+(\texttt{MIN\_UNIQUE}, \texttt{MIN\_NEW}) stay above anything the benign fleet (at
+most $B$ slowly paced clients) produces, so the score never reaches $3/5$---while
+the attack's burst crosses several thresholds at once. The $+5/+3/+2$ margins are not
 arbitrary---the band has a real lower edge: replaying the Scenario-B log with
 all-ones thresholds ($\texttt{MIN\_RATE}=\texttt{MIN\_UNIQUE}=\texttt{MIN\_NEW}=1$)
 yields $109$ false positives across the benign windows, so thresholds set at or near
@@ -200,8 +206,9 @@ substituted into each container's \verb|/home/ubuntu/lab_params|.
   \item the \texttt{dnsmasq} range \texttt{.20..(.20+POOL\_SIZE$-$1)};
   \item the attack cap \texttt{ATTACK\_COUNT = POOL\_SIZE $-$ BENIGN\_COUNT $+$ 5};
   \item the detector's three count thresholds
-    \texttt{MIN\_RATE=BENIGN\_COUNT+5}, \texttt{MIN\_UNIQUE=BENIGN\_COUNT+3},
-    \texttt{MIN\_NEW=BENIGN\_COUNT+2}, written to \verb|detector.conf| (marked
+    \texttt{MIN\_RATE=\allowbreak BENIGN\_COUNT+5},
+    \texttt{MIN\_UNIQUE=\allowbreak BENIGN\_COUNT+3},
+    \texttt{MIN\_NEW=\allowbreak BENIGN\_COUNT+2}, written to \verb|detector.conf| (marked
     auto-generated; the student does not edit it);
   \item \texttt{POOL\_SIZE} and \texttt{BENIGN\_COUNT} recorded in
     \verb|lab_defaults| (the detector uses \texttt{POOL\_SIZE} for the
@@ -227,16 +234,17 @@ scored enough benign traffic.
 \begin{table}[h]
 \centering
 \small
-\begin{tabular}{@{}p{3.1cm}p{5.4cm}p{3.6cm}@{}}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{3.5cm}p{5.2cm}p{3.3cm}@{}}
 \toprule
 \textbf{Objective} & \textbf{Result extracted (\texttt{results.config})} & \textbf{Goal test} \\
 \midrule
-attack\_traffic\_generated & \texttt{FILE\_REGEX} \verb|02:aa...no address available| in \texttt{dnsmasq.log} (pool drained) & \texttt{is\_true} \\
-benign\_traffic\_generated & count of \texttt{02:bb} leases in \texttt{dnsmasq.leases} & \texttt{integer\_greater}, 8 \\
-dos\_observed & \texttt{FILE\_REGEX} \verb|02:bb...no address available| in \texttt{dnsmasq.log} (new client denied) & \texttt{is\_true} \\
-detector\_detected\_attack & \verb|"detected": true| in \texttt{detector\_metrics.json} & \texttt{is\_true} \\
-detector\_no\_false\_alarms & \verb|"FP": 0| in \texttt{detector\_metrics.json} & \texttt{is\_true} \\
-enough\_benign\_windows & \texttt{GROUP} of \verb|"benign_windows": <N>| in \texttt{detector\_metrics.json} & \texttt{integer\_greater}, 20 \\
+attack\_\allowbreak traffic\_\allowbreak generated & \texttt{FILE\_REGEX} \texttt{02:aa... no address available} in \texttt{dnsmasq.log} (pool drained) & \texttt{is\_true} \\
+benign\_\allowbreak traffic\_\allowbreak generated & count of \texttt{02:bb} leases in \texttt{dnsmasq.leases} & \texttt{integer\_\allowbreak greater}, 8 \\
+dos\_observed & \texttt{FILE\_REGEX} \texttt{02:bb... no address available} in \texttt{dnsmasq.log} (new client denied) & \texttt{is\_true} \\
+detector\_\allowbreak detected\_\allowbreak attack & \verb|"detected": true| in \texttt{detector\_metrics.json} & \texttt{is\_true} \\
+detector\_\allowbreak no\_\allowbreak false\_\allowbreak alarms & \verb|"FP": 0| in \texttt{detector\_metrics.json} & \texttt{is\_true} \\
+enough\_\allowbreak benign\_\allowbreak windows & \texttt{GROUP} of \verb|"benign_windows": <N>| in \texttt{detector\_metrics.json} & \texttt{integer\_\allowbreak greater}, 20 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -245,9 +253,12 @@ enough\_benign\_windows & \texttt{GROUP} of \verb|"benign_windows": <N>| in \tex
 only when a forged client meets a \emph{full} pool, which the attack must cause
 (its cap is just above the free capacity) and benign traffic cannot
 (\texttt{POOL\_SIZE}$\ge$\texttt{BENIGN\_COUNT}$+$headroom); it means the pool was
-truly drained, not merely that packets arrived. \texttt{dos\_observed} needs the
-student's \verb|--probe| (a brand-new \texttt{02:bb} client) \emph{after}
-exhaustion---an already-leased client would just renew. The detector metrics are
+truly drained, not merely that packets arrived. \texttt{dos\_observed} looks for a
+brand-new \texttt{02:bb} client being refused \emph{after} the pool is
+full---an already-leased client would just renew. The student's \verb|--probe|
+guarantees such an attempt, but with the benign generator running it is not
+strictly required: churn clients that join after exhaustion are new
+\texttt{02:bb} addresses and are refused too, which satisfies the goal as well. The detector metrics are
 produced by \texttt{analyze.py} (Reference Solution, step~4) on the per-instance
 detector: objective~4 confirms it fired on the attack (\verb|detected=true|) and
 objective~5 that it raised no false alarm on benign windows (\verb|FP=0|). Because
@@ -314,6 +325,53 @@ Peak pool utilisation   & $0.318$ & $1.00$ \\
 \texttt{eval/plots/} show the score crossing the threshold (Scenario~B) and staying
 low (Scenario~A).
 
+\section{Answers to the Student Questions}
+Model answers to the six questions in the student manual; two sentences each,
+drawn from the finished project and the technical report.
+\begin{enumerate}[leftmargin=1.6em,itemsep=4pt]
+  \item \textbf{Why the full DORA.} \texttt{dnsmasq} commits an address only on
+    \textsc{ack}, so a \textsc{discover}-only flood draws \textsc{offer}s but never
+    holds a lease or drains the pool. Completing
+    \textsc{discover}/\textsc{offer}/\textsc{request}/\textsc{ack} for each forged
+    \texttt{chaddr} is what actually consumes an address.
+  \item \textbf{Behavioural features; why not identity.} The detector scores request
+    rate, unique \texttt{chaddr}s, never-seen \texttt{chaddr}s, \texttt{chaddr}
+    entropy and pool utilisation---all volume and diversity signals, never the MAC
+    prefix or hostname. Keying on the \texttt{02:aa} prefix or a missing hostname
+    would be a signature an attacker defeats by randomising those fields, and it
+    would not generalise to any real attack that does not carry the lab's label.
+  \item \textbf{What differs and why it separates them.} Per packet the two are
+    identical; what differs per window is the request rate and, decisively, the
+    number of distinct and never-before-seen client addresses (and the resulting
+    entropy). A fast flood packs many new, forged \texttt{chaddr}s into a short
+    window, so the diversity and novelty features rise far above the
+    small, mostly recurring benign fleet even though no single field does.
+  \item \textbf{Evaluation.} On the evaluated instance (Scenario~B) the detector
+    scores precision $1.000$, recall $0.667$, $F_1=0.800$ and false-positive
+    rate $0$, firing within one $2$\,s tick; the confusion matrix is TP\,$6$ /
+    FP\,$0$ / TN\,$147$ / FN\,$3$. The three false negatives are the trailing edge of
+    the $10$\,s attack label \emph{after} the flood has stopped---those windows carry
+    a forged packet in the lookback but only benign live traffic---so they are a
+    label-granularity artifact, not a missed attack. A student's own numbers will
+    differ---pool size, client count and run timing are individualised---but the
+    pattern should hold: zero false positives (precision 1) and a recall typically
+    below 1, with the misses confined to the attack's trailing edge.
+  \item \textbf{An evading attack.} A low-and-slow attacker that drips only a few
+    forged clients per window (one every $2$--$5$\,s) keeps the rate and diversity
+    features under threshold: the robustness sweep drains the pool to full
+    utilisation yet never scores above $2/5$, so $0$ of $4$ paced runs are detected.
+    The attacker gives up speed---exhausting the pool takes minutes instead of the
+    few seconds a fast flood needs---which widens the window for any other defence to
+    act.
+  \item \textbf{An active defence.} Rate-limiting new leases per switch
+    port---for example port security (a per-port MAC limit) or DHCP snooping with a
+    per-port request-rate limit---caps how fast one attacker can consume the
+    pool and blunts the flood. The drawbacks are that it can reject legitimate bursts
+    (e.g.\ a room of machines booting at once) and that port or MAC controls add
+    configuration and can be sidestepped by an attacker who forges within the allowed
+    set.
+\end{enumerate}
+
 \section{Known Limitations}
 \begin{itemize}[leftmargin=1.5em]
   \item \textbf{Benign churn (bounded robustness).} The benign generator includes
@@ -325,7 +383,7 @@ low (Scenario~A).
     shipped rate---so a network with much heavier legitimate churn would need a
     churn-aware feature.
   \item \textbf{Low-and-slow evasion (demonstrated).} The attack-speed sweep
-    (\texttt{eval/attack\_robustness/}) catches all five fast floods immediately but
+    (\texttt{eval/\allowbreak attack\_\allowbreak robustness/}) catches all five fast floods immediately but
     misses every paced attack: at $2$\,s or $5$\,s between forged clients the pool
     still drains---to full utilisation ($1.00$) when benign traffic runs
     alongside---yet the per-window client-diversity features (unique, new, entropy)
@@ -346,7 +404,7 @@ low (Scenario~A).
     component; active mitigation (rate-limiting, blocking unseen \texttt{chaddr}s
     on alert) is left as an extension.
   \item \textbf{Trust in the student-produced verdict.} The detector metrics in
-    \verb|detector_metrics.json| are produced by the student-run \texttt{analyze.py}
+    \texttt{detector\_\allowbreak metrics.json} are produced by the student-run \texttt{analyze.py}
     and checked with simple \texttt{grep}-style tests. A student with root in the
     container could forge the file, or edit \texttt{detector.py} to key on the
     \texttt{02:aa} prefix instead of behaviour, and still pass objectives~4--6. This

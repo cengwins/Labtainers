@@ -1,0 +1,13 @@
+[Unit]
+Description=Covert channel receiver (reconstructs the exfiltrated secret)
+After=waitparam.service network.target
+Wants=waitparam.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/admin/covert_recv.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

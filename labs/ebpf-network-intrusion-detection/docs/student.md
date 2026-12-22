@@ -15,9 +15,10 @@ Use the original Labtainers terminal in `scripts/labtainer-student` for
 | 4. Check | Host | `checkwork ebpf-network-intrusion-detection` | Five `Y` marks. |
 | 5. Stop | Host | `stoplab ebpf-network-intrusion-detection` | A `.lab` submission archive. |
 
-For [optional analysis](#optional-analysis), keep the terminals open after
-step 4 and save the run ID from the client. For copyable command blocks
-and instructor grading, see the [full quick start](../README.md#quick-start).
+To [watch decisions live](#watch-the-detector-live), start `sudo lab-watch`
+on both A nodes before step 3. For [optional analysis](#optional-analysis),
+save the run ID from the client and keep the terminals open after step 4.
+For instructor grading, see the [full quick start](../README.md#quick-start).
 
 ## Troubleshooting
 
@@ -29,6 +30,44 @@ and instructor grading, see the [full quick start](../README.md#quick-start).
 * **Incomplete evidence?** Check both agent logs and repeat steps 3 and 4.
   Starting another exercise replaces the previous attempt for grading.
   For a delivery failure, compare the run and sequence with the receiver log.
+
+## Watch the detector live
+
+Before starting `sudo lab-exercise` on the client, run this on both
+`a-blue` and `a-green` and keep their terminals side by side.
+
+```sh
+sudo lab-watch
+```
+
+The viewer skips old records and ordinary background traffic. It prints
+the run ID and one line per outgoing decision. For example, in the first
+[recorded experiment](evaluation/README.md) Green crossed the limit here.
+
+```text
+a-green  #390  I=3  O=4 OK
+a-green  #391  I=3  O=5 ALERT
+```
+
+The numbers are counts in the current window. With three incoming
+connections, the detector allows four outgoing attempts. The fifth
+triggers an alert. The viewer reads the recorded decision from the agent.
+Your run may flag either instance.
+
+After the first alert, run this on the `orchestrator`.
+
+```sh
+sudo lab-report
+```
+
+Check that `report.run` matches the client before comparing `node`,
+`sequence`, `incoming` and `outgoing` with the opening alert. The command
+shows the most recent receipt across all runs. If it is missing or from
+an earlier run, allow time for delivery and try again. Several alerts
+can belong to one incident.
+
+Press Ctrl+C in the two viewer terminals to stop watching. The agents
+continue running. Let the client finish before starting `checkwork`.
 
 ## Optional analysis
 

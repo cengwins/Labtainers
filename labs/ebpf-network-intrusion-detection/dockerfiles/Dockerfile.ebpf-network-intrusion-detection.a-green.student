@@ -87,6 +87,7 @@ USER root
 # root-owned snapshot before enabling the privileged service.
 RUN cd "$HOME/.local/bin" \
     && install -m 644 exercise.py /usr/local/bin/ \
+    && install -m 755 lab-watch /usr/local/bin/ \
     && install -d /usr/local/lib/connection-agent \
     && install -m 644 agent.py incidents.py agent_loader.py count_sockops.c \
         detector.h stream.h publish.h /usr/local/lib/connection-agent/ \

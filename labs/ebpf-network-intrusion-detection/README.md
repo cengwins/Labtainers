@@ -25,6 +25,10 @@ systemctl is-active service-a connection-agent
 
 Expect two `active` lines in each terminal.
 
+Optional for a [live demonstration](docs/student.md#watch-the-detector-live):
+start `sudo lab-watch` on both A nodes now. After the first `ALERT`, run
+`sudo lab-report` on the orchestrator to see the latest incident receipt.
+
 ### 3. Run the experiment — `client`
 
 ```sh

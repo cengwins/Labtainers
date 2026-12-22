@@ -1,0 +1,540 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,frame=single,framerule=0.3pt,
+        xleftmargin=4pt,xrightmargin=4pt,breaklines=true}
+\newcommand{\TBD}{\textcolor{red}{\textbf{[TBD]}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\graphicspath{{../../eval/results/}}
+
+\title{\textbf{tls-fingerprint-c2}\\[2pt]
+\large Detecting TLS Command-and-Control Beacons Without Decryption:\\
+a Reusable Labtainers Laboratory}
+\author{Ceren Karaoğlan (2580686)\\[2pt]
+\small CENG519 Network Security, Middle East Technical University}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Command-and-control (C2) channels increasingly hide inside ordinary HTTPS on
+port 443, where payload inspection is impossible and port-based filtering is
+useless. This project contributes a new Labtainers laboratory in which a
+student detects such a channel using only the metadata a passive gateway can
+see: the cleartext TLS ClientHello, summarised as JA3 and JA4 fingerprints,
+and the timing of successive connections. The lab contains a four-container,
+two-network topology, a student-written implant with three evasion levels, a
+benign traffic workload, a from-scratch ClientHello parser and fingerprinter, a
+two-signal detector with dynamic iptables blocking, six automatically assessed
+objectives and per-student parameterisation. An automated experiment replays
+six attack conditions through four detector configurations and several timing
+thresholds. The results show the expected arms race: JA3 fails against cipher
+shuffling (F$_1$ 0 vs.\ 1.00 for JA4), both fingerprints fail against a beacon
+that reuses a legitimate TLS library, and the timing signal, which still
+catches that beacon after five handshakes, degrades as jitter grows and flags
+a legitimate periodic client at every threshold unless its destination is
+declared trusted.
+
+\medskip
+\noindent\textbf{Keywords:} TLS fingerprinting, JA3, JA4, command and control,
+beaconing, network intrusion detection, Labtainers
+\end{abstract}
+
+\section{Introduction}
+
+The goal of the term project is a reusable hands-on exercise that follows the
+workflow \emph{benign operation $\rightarrow$ attack $\rightarrow$ observation
+$\rightarrow$ detection $\rightarrow$ defense $\rightarrow$ verification}. This
+lab applies that workflow to a problem that defenders face daily: a
+compromised internal host contacts an attacker's server over TLS, and the
+defender must decide, without decrypting anything, which of many encrypted
+connections belongs to the implant.
+
+The educational value is twofold. First, students learn what a TLS handshake
+reveals in cleartext and how fingerprinting methods such as JA3~\cite{ja3} and
+JA4~\cite{ja4} turn it into a detection signal. Second, the lab deliberately
+shows where each signal breaks, so that students leave with an accurate
+picture of what passive TLS analysis can and cannot do.
+
+No existing exercise in the course repository computes TLS client fingerprints
+or uses handshake metadata as a detection signal. The closest labs are
+\code{ssl} (certificate creation and mutual authentication), \code{snort}
+(signature rules over packet content), \code{pcapanalysis} (finding a login in
+a capture with tshark) and \code{netflow}; none of them addresses encrypted C2.
+
+\section{Security Problem}
+
+A TLS~1.2 or~1.3 session begins with a ClientHello that is sent before any key
+is established and is therefore readable by any on-path observer~\cite{rfc8446}.
+It lists the client's supported cipher suites, extensions, supported groups,
+signature algorithms and, usually, the requested server name (SNI). These
+choices are made by the client's TLS library, not by the application, so two
+programs built on different stacks produce visibly different ClientHellos even
+when they request the same URL. JA3 hashes the version, ciphers, extensions,
+groups and point formats in the order they appear; JA4 sorts ciphers and
+extensions before hashing and adds a readable prefix (protocol, version, SNI
+flag, counts, ALPN), which makes it robust to order randomisation. Both ignore
+GREASE values~\cite{rfc8701}, which clients insert at random to keep servers
+tolerant of unknown values.
+
+A C2 implant also behaves differently in time. It must poll its server for
+commands, and the simplest implementation does so at a fixed interval. Human
+browsing, in contrast, is bursty.
+
+The security problem is therefore: given only handshake metadata and
+connection timing at an egress gateway, identify and block the implant's flow
+while leaving legitimate encrypted traffic untouched.
+
+\section{Threat Model}
+
+\begin{description}
+\item[Protected system.] An internal LAN whose hosts reach external services
+  only through a gateway.
+\item[Attacker.] Controls an implant already running on one internal
+  workstation and operates an external C2 server listening on TCP~443 under an
+  innocuous-looking name (\code{cdn-update.lab}).
+\item[Capabilities.] Chooses the implant's TLS parameters (cipher list and
+  order, TLS version, SNI), may reuse the same TLS library as legitimate
+  software, and chooses the beacon interval and jitter. Cannot break TLS and
+  has no access to the gateway.
+\item[Objective.] Maintain a persistent, covert channel over port 443 without
+  being blocked.
+\item[Assumptions.] The implant is already installed (initial access is out of
+  scope); payloads are encrypted and not decrypted; every outbound handshake
+  crosses the gateway.
+\item[Violated property.] The egress policy and the integrity of the internal
+  host, which is under external control; the channel can carry exfiltrated
+  data.
+\item[Defender.] Sees passive packets at the gateway, extracts handshake
+  features, flags the implant and installs a targeted block while keeping
+  legitimate TLS working. The defender knows which external services are
+  sanctioned but does not know the implant's fingerprint in advance.
+\end{description}
+
+\section{Laboratory Architecture}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  host/.style={draw, rounded corners=2pt, align=center, minimum width=3.1cm,
+               minimum height=1.45cm, font=\footnotesize, fill=white},
+  net/.style={draw, dashed, rounded corners=4pt, inner sep=7pt},
+  lbl/.style={font=\scriptsize\itshape, text=black!70},
+  link/.style={thick}]
+\node[host] (ws) {\textbf{workstation}\\172.25.1.10\\\texttt{traffic\_gen.py}\\\texttt{beacon.py}};
+\node[host, right=1.3cm of ws, minimum height=2.1cm] (gw)
+  {\textbf{gateway}\\172.25.1.1 \,|\, 198.51.100.1\\\texttt{fingerprint.py}\\\texttt{detector.py}\\iptables / reject route};
+\node[host, right=1.3cm of gw, yshift=0.85cm] (web) {\textbf{webserver}\\198.51.100.20\\nginx, TLS 443};
+\node[host, right=1.3cm of gw, yshift=-0.85cm] (c2) {\textbf{c2server}\\198.51.100.30\\\texttt{c2\_server.py}, 443};
+\draw[link] (ws) -- (gw);
+\draw[link] (gw.east) -- ++(0.55,0) |- (web.west);
+\draw[link] (gw.east) -- ++(0.55,0) |- (c2.west);
+\begin{scope}[on background layer]
+\node[net, fit=(ws), label={[lbl]above:INTERNAL 172.25.1.0/24}] {};
+\node[net, fit=(web)(c2), label={[lbl]above:EXTERNAL 198.51.100.0/24}] {};
+\end{scope}
+\end{tikzpicture}
+\caption{Lab topology. Both directions of every flow cross the gateway.}
+\label{fig:topology}
+\end{figure}
+
+The lab is built on the Labtainers framework~\cite{labtainers} and consists
+of four containers on two Docker networks
+(Figure~\ref{fig:topology}). The workstation's default route is the gateway's
+internal address and both servers' default route is the gateway's external
+address (\code{LAB\_GATEWAY} in \code{start.config}), so the gateway sees, and
+can drop, both directions of every flow. IP forwarding is enabled on the
+gateway at start-up. Names are resolved through \code{/etc/hosts} entries
+rather than a DNS server, which keeps the number of moving parts small:
+\code{www.example.lab} and \code{updates.example.lab} point to the web server
+and \code{cdn-update.lab} to the C2 server.
+
+All containers build from the Labtainers \code{network2} base image, which
+already provides \code{tcpdump}, \code{iptables} and \code{openssl}; the
+Dockerfiles add only \code{iproute2}, Python packages and nginx. The web
+server's certificate is generated at start-up, so no key material is stored
+in the repository. The whole environment is created by \code{rebuild
+tls-fingerprint-c2} with no manual configuration.
+
+\paragraph{Automated assessment.} Six objectives are checked by the
+Labtainers assessment mechanism from log files that the lab's tools and servers write:
+(1)~the C2 server logged a check-in from the workstation;
+(2)~\code{fingerprint.py} printed the expected JA4 for a supplied capture;
+(3)~the detector raised a fingerprint alert;
+(4)~the detector raised a timing alert;
+(5)~the detector installed a block for the C2 address;
+(6)~the web server kept serving the workstation.
+
+\paragraph{Parameterisation.} Each student receives a different beacon
+interval (4--9\,s) derived from the Labtainers per-student seed, which changes
+the timing evidence and the threshold the student has to justify.
+
+\section{Attack Implementation}
+
+The implant, \code{beacon.py}, connects to the C2 server, sends a short HTTP
+request inside TLS and sleeps. It has three modes of increasing evasion
+strength and an optional jitter:
+
+\begin{description}
+\item[naive.] Python's \code{ssl} module with TLS~1.2 pinned and a fixed,
+  unusual cipher list. Its ClientHello differs from every benign client.
+\item[shuffle.] The same stack, but the cipher list is randomly permuted
+  before every connection. The set of ciphers is unchanged, only their order.
+\item[mimic.] Uses the \code{requests} library, exactly like one of the benign
+  clients, so its ClientHello is byte-for-byte equivalent to legitimate
+  traffic.
+\item[jitter $j$.] Each sleep is $T + U(-j, j)\cdot T$, where $T$ is the
+  interval. For uniform jitter the coefficient of variation (CV) of the gaps
+  is $j/\sqrt{3}$, i.e.\ 0.14, 0.29 and 0.58 for $j = 0.25, 0.5, 1.0$.
+\end{description}
+
+Mimicking a real browser would require control over extension order and
+GREASE, which Python's \code{ssl} does not expose; reusing a legitimate
+library achieves the same effect for this network and keeps the attack within
+the student's reach.
+
+\paragraph{Benign traffic.} \code{traffic\_gen.py} runs automatically on the
+workstation and produces HTTPS requests from three different TLS stacks
+(\code{requests}, \code{curl}, \code{openssl s\_client}) with exponentially
+distributed gaps (mean 7.5\,s, CV~$\approx 1$), plus a deliberately periodic
+``update checker'' that polls \code{updates.example.lab} at a fixed interval.
+The update checker is the realistic false-positive case for any timing
+detector.
+
+\section{Detection and Defense}
+
+\subsection{Fingerprint extraction}
+
+\code{fingerprint.py} is written from scratch without third-party parsing
+libraries. It reads packets from a pcap file (Ethernet, Linux cooked v1/v2 and
+raw IP link types) or a live \code{AF\_PACKET} socket on the gateway's
+internal interface, which it finds automatically. Because a ClientHello may
+span several TCP segments, the tool keeps per-flow state from the SYN, places
+each payload at its sequence offset and parses only once the contiguous
+prefix holds a complete TLS record. This matters in practice: a ClientHello
+that offers the hybrid post-quantum group X25519MLKEM768 carries a 1216-byte
+key share~\cite{mlkem} and no longer fits in one segment; a per-packet parser
+would silently miss every such client.
+
+From the parsed hello it computes JA3 (MD5 over version, ciphers, extensions,
+groups and point formats in wire order) and JA4\_a\_b\_c (version, SNI flag,
+cipher and extension counts and ALPN; truncated SHA-256 over the sorted cipher
+list; truncated SHA-256 over the sorted extensions without SNI and ALPN, plus
+the signature algorithms), removing GREASE values from both, and reports
+whether a post-quantum group is offered. Correctness was checked against a
+reference implementation on the same captures.
+
+\subsection{Detector}
+
+\code{detector.py} consumes the handshakes and applies two independent
+signals:
+
+\begin{enumerate}
+\item \textbf{Fingerprint.} A handshake is flagged if its JA3 (mode
+  \code{ja3}) or JA4 (mode \code{ja4}) is on a blocklist built by the student
+  from an observed implant.
+\item \textbf{Timing.} Handshakes are grouped by
+  (source, destination, SNI, JA4), which approximates one application talking
+  to one service. For the last $w = 10$ handshakes of a group the detector
+  computes the gaps $g_i$ and their coefficient of variation
+  \begin{equation}
+    \mathrm{CV} = \frac{\sigma(g)}{\mu(g)}.
+  \end{equation}
+  Once at least five handshakes are seen, a group with
+  $\mathrm{CV} < \theta$ is flagged as periodic. CV is scale-free, so the
+  same threshold works for any beacon interval. Destinations listed as
+  trusted are exempt.
+\end{enumerate}
+
+Mode \code{combined} raises an alert if either signal fires. With
+\code{--block} the detector inserts
+\begin{lstlisting}
+iptables -I FORWARD -s <src> -d <dst> -p tcp --dport 443 -j DROP
+\end{lstlisting}
+which stops only the offending pair; other flows from the same host continue.
+If \code{iptables} is unavailable, the destination is blocked with a
+reject route (\code{route add -host <dst> reject}).
+
+\section{Experimental Methodology}
+
+The experiment is fully scripted (\code{eval/run\_all.sh}) and runs against
+the live lab. For each of six conditions --- naive, shuffle, mimic, and mimic
+with jitter 0.25, 0.5 and 1.0 --- the script starts a capture on the
+gateway's internal interface, runs a controlled benign workload (the
+three irregular clients plus an update checker every 6\,s) and the beacon
+with $T = 3$\,s for 20 check-ins, then saves the capture.
+
+The blocklist is built automatically from the naive capture (its JA3 and
+JA4), mirroring what a student does in the lab. Every capture is then
+replayed through \code{evaluate.py} in all four modes at
+$\theta \in \{0.1, 0.2, 0.3, 0.5\}$, and once more at $\theta = 0.3$ with the
+web server as a trusted destination.
+
+Ground truth is per handshake: a handshake is malicious if its destination is
+the C2 address. We report TP, FP, TN, FN, precision, recall,
+$F_1 = 2PR/(P+R)$, false-positive rate and detection delay, defined as the
+number of C2 handshakes observed before the first alert on the C2 flow.
+Because the timing signal needs five handshakes, its recall on a 20-handshake
+run is at most $16/20 = 0.8$ and its delay at least five.
+
+The questions are: (Q1)~can each signal separate beacon handshakes from
+benign ones; (Q2)~does JA4 survive the evasion that breaks JA3; (Q3)~how fast
+is the beacon caught; (Q4)~how does detection degrade with jitter, and what
+does a higher threshold cost in false positives.
+
+\section{Results}
+
+All six captures were taken in one scripted run (20 check-ins per condition,
+$T = 3$\,s, benign update checker every 6\,s). Table~\ref{tab:main} shows the
+main configuration ($\theta = 0.3$, web server trusted) and
+Table~\ref{tab:threshold} the timing detector across thresholds.
+
+\begin{table}[h]
+\centering
+\caption{Detection per condition and detector mode ($\theta = 0.3$, web server
+trusted). Cells: $F_1$ / detection delay in C2 handshakes; ``--'' means the
+beacon was never flagged. No benign handshake was flagged in any cell.}
+\label{tab:main}
+\begin{tabular}{lcccc}
+\toprule
+Condition & JA3 & JA4 & Timing & Combined \\
+\midrule
+naive           & 1.00 / 1 & 1.00 / 1 & 0.89 / 5  & 1.00 / 1 \\
+shuffle         & 0.00 / -- & 1.00 / 1 & 0.89 / 5  & 1.00 / 1 \\
+mimic           & 0.00 / -- & 0.00 / -- & 0.89 / 5  & 0.89 / 5 \\
+mimic, $j=0.25$ & 0.00 / -- & 0.00 / -- & 0.89 / 5  & 0.89 / 5 \\
+mimic, $j=0.5$  & 0.00 / -- & 0.00 / -- & 0.57 / 13 & 0.57 / 13 \\
+mimic, $j=1.0$  & 0.00 / -- & 0.00 / -- & 0.33 / 5  & 0.33 / 5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Timing detector: recall on C2 handshakes / benign handshakes flagged,
+per threshold. The maximum recall is 0.80 because the first four handshakes
+of a flow are never judged.}
+\label{tab:threshold}
+\begin{tabular}{lcccccc}
+\toprule
+$\theta$ & naive & shuffle & mimic & $j=0.25$ & $j=0.5$ & $j=1.0$ \\
+\midrule
+0.1          & 0.80 / 7 & 0.80 / 7 & 0.80 / 7 & 0.05 / 7 & 0.00 / 6 & 0.00 / 7 \\
+0.2          & 0.80 / 7 & 0.80 / 7 & 0.80 / 7 & 0.80 / 7 & 0.00 / 6 & 0.00 / 7 \\
+0.3          & 0.80 / 7 & 0.80 / 7 & 0.80 / 7 & 0.80 / 7 & 0.40 / 6 & 0.20 / 7 \\
+0.5          & 0.80 / 8 & 0.80 / 7 & 0.80 / 8 & 0.80 / 7 & 0.80 / 6 & 0.80 / 7 \\
+0.3, trusted & 0.80 / 0 & 0.80 / 0 & 0.80 / 0 & 0.80 / 0 & 0.40 / 0 & 0.20 / 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Q1 and Q2: fingerprints.} The naive implant is caught on its first
+handshake by both fingerprints. Shuffling the cipher order changes the JA3 of
+every connection, so the JA3 blocklist misses all 20 check-ins, while the JA4,
+which sorts ciphers, stays constant and is caught on the first handshake. Once
+the implant reuses the \code{requests} library, its JA3 and JA4 equal those of
+legitimate traffic and neither fingerprint can flag it without also flagging
+benign clients.
+
+\paragraph{Q3: speed.} Fingerprint detection is immediate (delay 1). The
+timing signal needs five handshakes before it judges a flow, i.e.\ about
+15\,s at a 3\,s interval, and its recall is therefore capped at 0.80 on a
+20-handshake run. Combining both signals gives immediate detection whenever a
+fingerprint is known and falls back to timing otherwise.
+
+\paragraph{Q4: jitter and threshold.} Detection degrades as predicted by the
+gap CV. With $j = 0.25$ (expected CV 0.14) the beacon passes $\theta = 0.1$
+almost entirely but is caught at $\theta = 0.2$. With $j = 0.5$ (expected
+0.29) it sits on the boundary of $\theta = 0.3$ and only 40\,\% of its
+handshakes are flagged, after a delay of 13. With $j = 1.0$ (expected 0.58)
+it is still caught at $\theta = 0.5$. This is lower than the uniform-jitter
+prediction because each check-in also spends a roughly constant time $c$ on
+the TCP and TLS handshake, which adds to every gap's mean but not to its
+spread:
+\begin{equation}
+  \mathrm{CV}_{\text{eff}} = \frac{j\,T/\sqrt{3}}{T + c},
+\end{equation}
+which for $T = 3$\,s and $c \approx 1$\,s under emulation gives
+$\approx 0.43 < 0.5$ at $j = 1.0$.
+
+\paragraph{False positives.} Without the trusted list, every threshold flags
+6--8 benign handshakes. They all belong to the update checker, whose gaps are
+as regular as a naive beacon's; no threshold separates the two. At
+$\theta = 0.5$ one extra benign handshake from an irregular client is also
+flagged in two conditions, the first sign that a high threshold starts to
+reach human-like traffic. Declaring the web server a trusted destination
+removes every false positive without changing recall.
+
+\begin{figure}[h]
+\centering
+\IfFileExists{../../eval/results/f1_matrix.png}
+  {\includegraphics[width=0.48\linewidth]{f1_matrix.png}}
+  {\fbox{\parbox[c][4cm][c]{0.45\linewidth}{\centering f1\_matrix.png \TBD}}}
+\hfill
+\IfFileExists{../../eval/results/jitter_recall.png}
+  {\includegraphics[width=0.48\linewidth]{jitter_recall.png}}
+  {\fbox{\parbox[c][4cm][c]{0.45\linewidth}{\centering jitter\_recall.png \TBD}}}
+\caption{Left: $F_1$ per mode and condition. Right: recall of the timing
+detector against beacon jitter for each threshold.}
+\label{fig:results}
+\end{figure}
+
+\section{Discussion and Limitations}
+
+\paragraph{The arms race.} Each signal is defeated by a specific, cheap
+attacker action. A blocklisted JA3 is defeated by permuting the cipher list,
+because JA3 hashes ciphers in wire order; JA4 sorts them and is unaffected.
+Both fingerprints are defeated by reusing a legitimate client library, after
+which the implant is indistinguishable from benign traffic at the handshake
+level and only behaviour remains. Timing then catches the fixed-interval
+beacon, but uniform jitter raises its gap CV to $j/\sqrt{3}$; once that
+exceeds the threshold, the beacon disappears.
+
+\paragraph{Threshold trade-off.} Raising $\theta$ recovers jittered beacons
+but approaches the CV of bursty human traffic ($\approx 1$) and, more
+importantly, always flags legitimate periodic software such as update checkers,
+telemetry and health probes. Regularity is evidence of automation, not of
+malice. Behavioural data alone cannot separate a malicious automaton from a
+benign one; that requires context, such as knowing which destinations are
+sanctioned. The trusted-destination list in the detector is the minimal form
+of that context, and it removes the update-checker false positive.
+
+\paragraph{Further signals.} An implant that beats fingerprinting and timing
+can still be exposed by request and response size regularity (an idle
+check-in returns the same small response every time), by fingerprinting the
+server side (JA4S, certificate age and issuer), or by destination prevalence
+(how many internal hosts talk to this server). Each has its own evasion:
+padding, fronting behind a popular CDN, or abusing a popular service. The
+only defense that is independent of attacker behaviour is policy: an egress
+allowlist that permits TLS only to sanctioned destinations stops every
+condition in this lab, at the cost of administrative overhead and
+usability.
+
+\paragraph{Post-quantum TLS.} Hybrid post-quantum key exchange is now
+standardised for TLS~1.3~\cite{mlkem} and is being deployed in clients, and NSA's December 2026 advisory urges an
+inventory of cryptographic dependencies, including TLS~\cite{nsa2026}. The
+same gateway parser can serve as a passive inventory tool by recording, per
+flow, whether a post-quantum group is offered. It also changes fingerprinting:
+the larger ClientHello spans multiple segments (requiring reassembly), and a
+client that claims to be a modern browser without a post-quantum key share is
+itself suspicious.
+
+\subsection{Portability to ARM hosts}
+\label{sec:portability}
+
+Labtainers images contain x86 binaries. On an ARM host such as an Apple
+Silicon laptop they run under qemu user-mode emulation: every system call an
+x86 program makes is translated by qemu and executed by the host's ARM
+kernel. The containers and the host share that kernel, so packet capture and
+blocking still happen in the same place; what can fail is the translation of
+the request. qemu translates simple calls and the data structures it knows,
+and rejects the rest. Since peer reviewers may use such hardware, each tool's
+kernel interface was tested on an ARM host (Table~\ref{tab:portability}).
+
+\begin{table}[h]
+\centering
+\caption{Kernel interface of each tool and whether it works under qemu
+user-mode emulation (tested on an ARM host).}
+\label{tab:portability}
+\begin{tabularx}{\linewidth}{lXc}
+\toprule
+Tool & Interface used & Works \\
+\midrule
+\code{fingerprint.py}, \code{detector.py} & \code{AF\_PACKET} socket, plain \code{recv} & yes \\
+\code{tcpdump} & \code{AF\_PACKET} with a BPF filter program and a shared ring buffer & no \\
+\code{capture.py} (this lab) & same as \code{fingerprint.py}; filtering done in Python & yes \\
+\code{iptables} (legacy) & whole rule table as a large kernel structure via \code{setsockopt} & no \\
+\code{iptables} (nft) & nf\_tables over netlink & no \\
+\code{ip rule} & routing-policy change over rtnetlink & no \\
+\code{route add -host \dots{} reject} & one \code{ioctl} with a small structure (\code{rtentry}) & yes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The lab uses this to work unchanged on both architectures. Capture tasks use
+the working socket path; \code{capture.py} replaces \code{tcpdump} where
+needed. The detector tries \code{iptables} first, because a FORWARD rule can
+target exactly the (source, destination, port) triple. If that fails it
+installs a reject route for the C2 address: the gateway's routing lookup then
+returns ``unreachable'' for that host, the packet is dropped and an ICMP
+host-unreachable message is returned, so the implant fails immediately with
+\emph{No route to host} while traffic to the web server is unaffected. The
+reject route is coarser, as it blocks the destination for every internal host,
+which is equivalent in a lab with one workstation. In both cases the detector
+prints \code{BLOCKED \dots{} 198.51.100.30}, followed by the mechanism used,
+so the \code{block\_effective} objective is assessed identically on both
+architectures.
+
+The experiment script is a separate case: to collect the evaluation data on
+an ARM host it runs \code{capture.py} natively on the host inside the
+gateway's network namespace (\code{nsenter}), avoiding emulation altogether.
+
+\subsection{Limitations}
+\begin{itemize}
+\item The benign clients are Python, curl and OpenSSL; no real browser runs in
+  the lab, so extension shuffling and GREASE are exercised by the parser and
+  test capture but not by live traffic.
+\item The base images' OpenSSL does not offer ML-KEM, so post-quantum key
+  shares appear only in the supplied test capture.
+\item The timing key includes destination and SNI; an implant that rotates
+  them per check-in splits its own history.
+\item On ARM hosts the fallback block covers the C2 destination for all
+  internal hosts rather than one source (Section~\ref{sec:portability}).
+\item The \code{legit\_preserved} objective checks that the web server served
+  the workstation but not the ordering relative to the block.
+\end{itemize}
+
+\section{Conclusion}
+
+The lab gives students a complete, reproducible experience of detecting
+encrypted C2: they read a ClientHello, compute fingerprints with their own
+tool, catch a naive implant, see JA3 fail where JA4 succeeds, see both fail
+against library reuse, fall back to behaviour, and finally see behaviour fail
+and produce false positives. The central lesson is that passive TLS
+metadata is a strong but bounded signal, and that a robust defense combines
+detection with policy. All code, configuration, assessment definitions,
+documentation and the scripted evaluation are published in the course
+repository.
+
+\begin{thebibliography}{9}
+\bibitem{ja3} J.~Althouse, J.~Atkinson, J.~Atkins, ``JA3 -- a method for
+  profiling SSL/TLS clients,'' Salesforce, 2017. [Online]. Available:
+  \url{https://github.com/salesforce/ja3}
+\bibitem{ja4} FoxIO, ``JA4+ network fingerprinting,'' 2023. [Online].
+  Available: \url{https://github.com/FoxIO-LLC/ja4}
+\bibitem{rfc8446} E.~Rescorla, ``The Transport Layer Security (TLS) Protocol
+  Version~1.3,'' RFC~8446, IETF, 2018. [Online]. Available:
+  \url{https://www.rfc-editor.org/rfc/rfc8446}
+\bibitem{rfc8701} D.~Benjamin, ``Applying Generate Random Extensions And
+  Sustain Extensibility (GREASE) to TLS extensibility,'' RFC~8701, IETF, 2020.
+  [Online]. Available: \url{https://www.rfc-editor.org/rfc/rfc8701}
+\bibitem{mlkem} IETF, ``Post-quantum hybrid ECDHE-MLKEM key agreement for
+  TLS~1.3,'' RFC~10024. [Online]. Available:
+  \url{https://datatracker.ietf.org/doc/rfc10024/}
+\bibitem{nsa2026} National Security Agency, ``Immediate actions to push toward
+  post-quantum,'' Cybersecurity Advisory PP-26-4956, Dec. 2026. [Online].
+  Available: \url{https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF}
+\bibitem{labtainers} M.~Thompson and C.~Irvine, ``Labtainers: a framework for
+  parameterized cybersecurity labs using containers,'' Naval Postgraduate
+  School. [Online]. Available: \url{https://github.com/mfthomps/Labtainers}
+\end{thebibliography}
+
+
+\end{document}

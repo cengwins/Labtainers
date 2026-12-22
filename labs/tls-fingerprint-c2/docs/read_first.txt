@@ -1,0 +1,11 @@
+TLS Fingerprint C2 Detection Lab (tls-fingerprint-c2)
+
+Open the student lab manual (student_guide.md in the docs directory) for the
+full walkthrough. In short, you will:
+
+  1. Capture and inspect TLS ClientHellos at the gateway.
+  2. Run your JA3/JA4 fingerprint extractor on a known capture.
+  3. Detect a C2 beacon under three evasion modes (naive, shuffle, mimic).
+  4. Block the implant with iptables while keeping legitimate traffic working.
+
+Containers: workstation, gateway, webserver, c2server.

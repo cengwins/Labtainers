@@ -1,0 +1,4 @@
+Detect command-and-control (C2) beaconing hidden in TLS traffic on port 443
+without decryption. Students fingerprint the TLS ClientHello (JA3/JA4) and
+analyze beacon timing at a gateway, then defend against three levels of
+attacker evasion: naive, cipher-shuffling, and browser-mimicking.

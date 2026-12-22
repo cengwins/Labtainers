@@ -1,0 +1,10 @@
+[Unit]
+Description=Lab C2 server
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/ubuntu/c2_server.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

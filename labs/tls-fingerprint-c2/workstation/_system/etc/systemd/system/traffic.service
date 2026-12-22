@@ -1,0 +1,11 @@
+[Unit]
+Description=Benign HTTPS traffic generator
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/usr/bin/python3 /home/ubuntu/traffic_gen.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
